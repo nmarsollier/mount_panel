@@ -541,6 +541,33 @@
         </div>
       </div>
 
+      <!-- Temperature, on the same 5-minute time axis as the vibration chart
+           above. Two sensors: ambient (amb module) and primary mirror (fan). -->
+      <div class="panel">
+        <div class="panel-header"><strong>Temperature</strong><span class="hint">last 5 minutes</span></div>
+        <div class="vib-wrap" @mousemove="tempHoverAt($event)" @mouseleave="tempHoverClear()">
+          <div class="vib-chart">
+            <template x-for="t in tempTicks()" :key="t.v">
+              <div class="temp-tick" :style="{ top: (t.y / 220 * 100) + '%' }">
+                <span class="temp-tick-label" x-text="t.v + '°'"></span>
+              </div>
+            </template>
+            <svg viewBox="0 0 600 220" preserveAspectRatio="none">
+              <polyline class="temp-line-mirror" :points="tempMirrorPoints()"></polyline>
+              <polyline class="temp-line-ambient" :points="tempAmbientPoints()"></polyline>
+            </svg>
+            <div class="vib-empty" x-show="tempSamples().length < 2">Collecting samples…</div>
+          </div>
+          <div class="vib-readout">
+            <span class="vib-value" x-text="tempHoverText()"></span>
+            <span class="vib-legend">
+              <i class="temp-dot temp-dot-ambient"></i> Ambient
+              <i class="temp-dot temp-dot-mirror"></i> Mirror
+            </span>
+          </div>
+        </div>
+      </div>
+
     </section>
 
   </div>

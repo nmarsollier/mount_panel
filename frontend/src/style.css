@@ -842,3 +842,59 @@ input::placeholder {
 .vib-legend {
     color: var(--text-dim);
 }
+
+/* ═══ Temperature chart ═══ */
+
+.temp-line-ambient {
+    fill: none;
+    stroke: #fb923c;
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.temp-line-mirror {
+    fill: none;
+    stroke: #60a5fa;
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.temp-tick {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px dashed #241f3a;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.temp-tick-label {
+    position: absolute;
+    left: 4px;
+    top: -7px;
+    font-size: 9px;
+    color: #5c5380;
+    font-family: var(--mono);
+}
+
+.temp-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    vertical-align: middle;
+    margin-right: 3px;
+}
+
+.temp-dot-ambient {
+    background: #fb923c;
+}
+
+.temp-dot-mirror {
+    background: #60a5fa;
+    margin-left: 10px;
+}

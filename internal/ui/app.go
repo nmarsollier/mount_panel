@@ -4,6 +4,8 @@ package ui
 
 import (
 	"context"
+	"sync"
+	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/amb"
 	"github.com/nmarsollier/mount_panel/internal/eaf"
@@ -12,7 +14,10 @@ import (
 )
 
 // App is the Wails binding between the Alpine.js frontend and the mount.
-type App struct{}
+type App struct {
+	mu          sync.Mutex
+	temperature []TemperatureSample
+}
 
 // NewApp builds the binding struct handed to wails.Run.
 func NewApp() *App {
@@ -289,6 +294,12 @@ func (a *App) EAFStatus() eafStatus {
 		HumidityPct: ast.Environment.HumidityPct,
 		DewPointC:   ast.Environment.DewPointC,
 	}
+
+	a.temperatureAppend(TemperatureSample{
+		TsMs:    time.Now().UnixMilli(),
+		Ambient: st.Environment.AmbientC,
+		Mirror:  st.Mirror.MirrorC,
+	})
 
 	return st
 }

@@ -851,6 +851,62 @@ input::placeholder {
 .vib-legend {
     color: var(--text-dim);
 }
+
+/* ═══ Temperature chart ═══ */
+
+.temp-line-ambient {
+    fill: none;
+    stroke: #fb923c;
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.temp-line-mirror {
+    fill: none;
+    stroke: #60a5fa;
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.temp-tick {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px dashed #241f3a;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.temp-tick-label {
+    position: absolute;
+    left: 4px;
+    top: -7px;
+    font-size: 9px;
+    color: #5c5380;
+    font-family: var(--mono);
+}
+
+.temp-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    vertical-align: middle;
+    margin-right: 3px;
+}
+
+.temp-dot-ambient {
+    background: #fb923c;
+}
+
+.temp-dot-mirror {
+    background: #60a5fa;
+    margin-left: 10px;
+}
 </style>
 </head>
 
@@ -936,7 +992,7 @@ input::placeholder {
           <button @click="home()" :disabled="isError">HOME</button>
           <button @click="park()" x-show="!isParked" :disabled="isError">PARK</button>
           <button @click="unpark()" x-show="isParked" :disabled="isError">UNPARK</button>
-          <button @click="toggleMotors()" :disabled="isError"
+          <button @click="toggleMotors()" :disabled="isError" x-show="motorsSwitch"
             x-text="motorsEnabled ? 'DISABLE MOTORS' : 'ENABLE MOTORS'"></button>
           <button class="danger" @click="reset()">RESET</button>
         </div>
@@ -1385,6 +1441,33 @@ input::placeholder {
         </div>
       </div>
 
+      <!-- Temperature, on the same 5-minute time axis as the vibration chart
+           above. Two sensors: ambient (amb module) and primary mirror (fan). -->
+      <div class="panel">
+        <div class="panel-header"><strong>Temperature</strong><span class="hint">last 5 minutes</span></div>
+        <div class="vib-wrap" @mousemove="tempHoverAt($event)" @mouseleave="tempHoverClear()">
+          <div class="vib-chart">
+            <template x-for="t in tempTicks()" :key="t.v">
+              <div class="temp-tick" :style="{ top: (t.y / 220 * 100) + '%' }">
+                <span class="temp-tick-label" x-text="t.v + '°'"></span>
+              </div>
+            </template>
+            <svg viewBox="0 0 600 220" preserveAspectRatio="none">
+              <polyline class="temp-line-mirror" :points="tempMirrorPoints()"></polyline>
+              <polyline class="temp-line-ambient" :points="tempAmbientPoints()"></polyline>
+            </svg>
+            <div class="vib-empty" x-show="tempSamples().length < 2">Collecting samples…</div>
+          </div>
+          <div class="vib-readout">
+            <span class="vib-value" x-text="tempHoverText()"></span>
+            <span class="vib-legend">
+              <i class="temp-dot temp-dot-ambient"></i> Ambient
+              <i class="temp-dot temp-dot-mirror"></i> Mirror
+            </span>
+          </div>
+        </div>
+      </div>
+
     </section>
 
   </div>
@@ -1403,6 +1486,7 @@ input::placeholder {
         mountConnected: false,
         hasPower: true,
         motorsEnabled: true,
+        motorsSwitch: false,
         debug: {},
         serverSettings: {lat: 0, lon: 0, elevation: 0},
         settingsDraft: {lat: 0, lon: 0, elevation: 0},
@@ -1427,8 +1511,10 @@ input::placeholder {
         focusStep: 100,
         vibHistory: { samples: [], stats: {} },
         moveHistory: { intervals: [] },
+        tempHistory: { samples: [] },
         mountMoving: false,
         vibHover: null,
+        tempHover: null,
 
         /* Run a binding promise and refresh status. */
         run(promise) {
@@ -1451,6 +1537,7 @@ input::placeholder {
                 this.mountConnected = (j.status !== 'disconnected');
                 this.hasPower = (j.power !== false);
                 this.motorsEnabled = (j.motors_enabled !== false);
+                this.motorsSwitch = (j.motors_switch === true);
                 // "slewing" only: the mount reports a nonzero speed while
                 // sidereal tracking, which is not a movement event.
                 this.mountMoving = (j.status === 'slewing');
@@ -1631,6 +1718,14 @@ input::placeholder {
         fetchVibrationHistory() {
             app().VibrationHistory().then(j => {
                 if (j) this.vibHistory = j;
+            }).catch(() => {
+            });
+        },
+
+        /* --- Temperature history --- */
+        fetchTemperatureHistory() {
+            app().TemperatureHistory().then(j => {
+                if (j) this.tempHistory = j;
             }).catch(() => {
             });
         },
@@ -1824,13 +1919,88 @@ input::placeholder {
             }).filter(b => b.width > 0);
         },
 
+        /* --- Temperature chart (inline SVG, no library) ---
+         * Same 5-minute time axis as the vibration chart, but the y-axis is
+         * auto-scaled to the data (ambient + mirror) with a small padding and a
+         * 4°C minimum span so a flat trace does not bounce around. */
+        tempSamples() {
+            return this.tempHistory.samples || [];
+        },
+        tempRange() {
+            const samples = this.tempSamples();
+            let lo = Infinity, hi = -Infinity;
+            for (const s of samples) {
+                if (s.ambient_c != null) { lo = Math.min(lo, s.ambient_c); hi = Math.max(hi, s.ambient_c); }
+                if (s.mirror_c != null) { lo = Math.min(lo, s.mirror_c); hi = Math.max(hi, s.mirror_c); }
+            }
+            if (!isFinite(lo)) return { lo: 0, hi: 30 };
+            const pad = Math.max(1, (hi - lo) * 0.1);
+            lo -= pad; hi += pad;
+            if (hi - lo < 4) { const mid = (lo + hi) / 2; lo = mid - 2; hi = mid + 2; }
+            return { lo, hi };
+        },
+        tempY(v) {
+            const r = this.tempRange();
+            const top = 12, bottom = 20, H = 220;
+            return top + (1 - (v - r.lo) / (r.hi - r.lo)) * (H - top - bottom);
+        },
+        niceStep(raw) {
+            if (!isFinite(raw) || raw <= 0) return 1;
+            const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+            const frac = raw / pow;
+            let n = 1;
+            if (frac > 1) n = 2;
+            if (frac > 2) n = 5;
+            if (frac > 5) n = 10;
+            return n * pow;
+        },
+        tempTicks() {
+            const r = this.tempRange();
+            const step = this.niceStep((r.hi - r.lo) / 4);
+            const ticks = [];
+            for (let v = Math.ceil(r.lo / step) * step; v <= r.hi + 1e-9; v += step) {
+                ticks.push({ v: Math.round(v * 10) / 10, y: this.tempY(v) });
+            }
+            return ticks;
+        },
+        tempSeriesPoints(field) {
+            const samples = this.tempSamples();
+            const pts = [];
+            for (const s of samples) {
+                const v = s[field];
+                if (v != null) pts.push(`${this.chartX(s.ts_ms).toFixed(1)},${this.tempY(v).toFixed(1)}`);
+            }
+            return pts.join(' ');
+        },
+        tempAmbientPoints() { return this.tempSeriesPoints('ambient_c'); },
+        tempMirrorPoints() { return this.tempSeriesPoints('mirror_c'); },
+        tempHoverAt(e) {
+            const samples = this.tempSamples();
+            if (samples.length < 2) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const frac = (e.clientX - rect.left) / rect.width;
+            const idx = Math.max(0, Math.min(samples.length - 1, Math.round(frac * (samples.length - 1))));
+            this.tempHover = samples[idx];
+        },
+        tempHoverClear() { this.tempHover = null; },
+        tempHoverText() {
+            if (!this.tempHover) return '';
+            const d = new Date(this.tempHover.ts_ms);
+            const pad = n => String(n).padStart(2, '0');
+            const t = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+            const a = this.tempHover.ambient_c != null ? this.tempHover.ambient_c.toFixed(1) + '°' : '—';
+            const m = this.tempHover.mirror_c != null ? this.tempHover.mirror_c.toFixed(1) + '°' : '—';
+            return `${t} · Ambient ${a} · Mirror ${m}`;
+        },
+
         init() {
             this.fetchStatus();
             this.fetchEAFStatus();
             this.fetchMoveSpeeds();
             this.fetchVibrationHistory();
             this.fetchMovementHistory();
-            setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); }, 1000);
+            this.fetchTemperatureHistory();
+            setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); }, 1000);
         }
     }
 }

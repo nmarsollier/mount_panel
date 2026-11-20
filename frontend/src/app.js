@@ -37,8 +37,10 @@ function mountApp() {
         focusStep: 100,
         vibHistory: { samples: [], stats: {} },
         moveHistory: { intervals: [] },
+        tempHistory: { samples: [] },
         mountMoving: false,
         vibHover: null,
+        tempHover: null,
 
         /* Run a binding promise and refresh status. */
         run(promise) {
@@ -246,6 +248,14 @@ function mountApp() {
             });
         },
 
+        /* --- Temperature history --- */
+        fetchTemperatureHistory() {
+            app().TemperatureHistory().then(j => {
+                if (j) this.tempHistory = j;
+            }).catch(() => {
+            });
+        },
+
         /* --- Mount movement history (chart overlay) --- */
         fetchMovementHistory() {
             app().MovementHistory().then(j => {
@@ -435,13 +445,88 @@ function mountApp() {
             }).filter(b => b.width > 0);
         },
 
+        /* --- Temperature chart (inline SVG, no library) ---
+         * Same 5-minute time axis as the vibration chart, but the y-axis is
+         * auto-scaled to the data (ambient + mirror) with a small padding and a
+         * 4°C minimum span so a flat trace does not bounce around. */
+        tempSamples() {
+            return this.tempHistory.samples || [];
+        },
+        tempRange() {
+            const samples = this.tempSamples();
+            let lo = Infinity, hi = -Infinity;
+            for (const s of samples) {
+                if (s.ambient_c != null) { lo = Math.min(lo, s.ambient_c); hi = Math.max(hi, s.ambient_c); }
+                if (s.mirror_c != null) { lo = Math.min(lo, s.mirror_c); hi = Math.max(hi, s.mirror_c); }
+            }
+            if (!isFinite(lo)) return { lo: 0, hi: 30 };
+            const pad = Math.max(1, (hi - lo) * 0.1);
+            lo -= pad; hi += pad;
+            if (hi - lo < 4) { const mid = (lo + hi) / 2; lo = mid - 2; hi = mid + 2; }
+            return { lo, hi };
+        },
+        tempY(v) {
+            const r = this.tempRange();
+            const top = 12, bottom = 20, H = 220;
+            return top + (1 - (v - r.lo) / (r.hi - r.lo)) * (H - top - bottom);
+        },
+        niceStep(raw) {
+            if (!isFinite(raw) || raw <= 0) return 1;
+            const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+            const frac = raw / pow;
+            let n = 1;
+            if (frac > 1) n = 2;
+            if (frac > 2) n = 5;
+            if (frac > 5) n = 10;
+            return n * pow;
+        },
+        tempTicks() {
+            const r = this.tempRange();
+            const step = this.niceStep((r.hi - r.lo) / 4);
+            const ticks = [];
+            for (let v = Math.ceil(r.lo / step) * step; v <= r.hi + 1e-9; v += step) {
+                ticks.push({ v: Math.round(v * 10) / 10, y: this.tempY(v) });
+            }
+            return ticks;
+        },
+        tempSeriesPoints(field) {
+            const samples = this.tempSamples();
+            const pts = [];
+            for (const s of samples) {
+                const v = s[field];
+                if (v != null) pts.push(`${this.chartX(s.ts_ms).toFixed(1)},${this.tempY(v).toFixed(1)}`);
+            }
+            return pts.join(' ');
+        },
+        tempAmbientPoints() { return this.tempSeriesPoints('ambient_c'); },
+        tempMirrorPoints() { return this.tempSeriesPoints('mirror_c'); },
+        tempHoverAt(e) {
+            const samples = this.tempSamples();
+            if (samples.length < 2) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const frac = (e.clientX - rect.left) / rect.width;
+            const idx = Math.max(0, Math.min(samples.length - 1, Math.round(frac * (samples.length - 1))));
+            this.tempHover = samples[idx];
+        },
+        tempHoverClear() { this.tempHover = null; },
+        tempHoverText() {
+            if (!this.tempHover) return '';
+            const d = new Date(this.tempHover.ts_ms);
+            const pad = n => String(n).padStart(2, '0');
+            const t = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+            const a = this.tempHover.ambient_c != null ? this.tempHover.ambient_c.toFixed(1) + '°' : '—';
+            const m = this.tempHover.mirror_c != null ? this.tempHover.mirror_c.toFixed(1) + '°' : '—';
+            return `${t} · Ambient ${a} · Mirror ${m}`;
+        },
+
         init() {
             this.fetchStatus();
             this.fetchEAFStatus();
             this.fetchMoveSpeeds();
             this.fetchVibrationHistory();
             this.fetchMovementHistory();
-            setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); }, 1000);
+            this.fetchTemperatureHistory();
+            setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); }, 1000);
         }
     }
 }
