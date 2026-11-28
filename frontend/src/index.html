@@ -81,7 +81,7 @@
     <section class="tab-content" x-show="tab === 'principal'">
 
       <div class="panel">
-        <div class="panel-header"><strong>Status</strong></div>
+        <div class="panel-header"><strong>Status</strong><span class="hint" x-show="mountName" x-text="'· ' + mountName"></span></div>
         <div class="status" :class="mountStatusClass()" x-text="mountStatusText()"></div>
       </div>
 

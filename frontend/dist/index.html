@@ -981,7 +981,7 @@ input::placeholder {
     <section class="tab-content" x-show="tab === 'principal'">
 
       <div class="panel">
-        <div class="panel-header"><strong>Status</strong></div>
+        <div class="panel-header"><strong>Status</strong><span class="hint" x-show="mountName" x-text="'· ' + mountName"></span></div>
         <div class="status" :class="mountStatusClass()" x-text="mountStatusText()"></div>
       </div>
 
@@ -1479,6 +1479,7 @@ input::placeholder {
     return {
         tab: 'principal',
         status: {ra: '--:--:--', dec: '--:--:--'},
+        mountName: '',
         lst: '--:--:--',
         pierSide: '--',
         isError: false,
@@ -1527,6 +1528,7 @@ input::placeholder {
         fetchStatus() {
             app().Status().then(j => {
                 this.status = {ra: j.ra || '--:--:--', dec: j.dec || '--:--:--'};
+                this.mountName = j.name || '';
                 this.lst = j.lst || '--:--:--';
                 this.pierSide = j.pier_side || '--';
                 this.mountTime = j.time || '--';

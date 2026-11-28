@@ -5,6 +5,7 @@ function mountApp() {
     return {
         tab: 'principal',
         status: {ra: '--:--:--', dec: '--:--:--'},
+        mountName: '',
         lst: '--:--:--',
         pierSide: '--',
         isError: false,
@@ -53,6 +54,7 @@ function mountApp() {
         fetchStatus() {
             app().Status().then(j => {
                 this.status = {ra: j.ra || '--:--:--', dec: j.dec || '--:--:--'};
+                this.mountName = j.name || '';
                 this.lst = j.lst || '--:--:--';
                 this.pierSide = j.pier_side || '--';
                 this.mountTime = j.time || '--';

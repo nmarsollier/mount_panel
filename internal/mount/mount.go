@@ -28,8 +28,9 @@ type Mount struct {
 
 	selectedTrackingRate int // ASCOM DriveRates: 0 sidereal, 1 lunar, 2 solar
 	connected            bool
-	meridianFlip         bool // true = German equatorial (flips); false = fork
-	motorsSwitch         bool // true = firmware exposes the motors enable/disable switch
+	name                 string // mount identity name from the capabilities handshake
+	meridianFlip         bool   // true = German equatorial (flips); false = fork
+	motorsSwitch         bool   // true = firmware exposes the motors enable/disable switch
 
 	// manualUTC is non-nil when the client set an explicit clock value. While
 	// set, the periodic time sync is disabled so it is not silently overwritten.
@@ -137,6 +138,8 @@ func (m *Mount) tryConnect() (*mountproto.Client, error) {
 
 	m.mu.Lock()
 	m.conn = c
+	// The name identifies the device in the UI header.
+	m.name = caps.Name
 	// Absent meridian_flip (old firmware) means German equatorial, which flips.
 	m.meridianFlip = caps.Capabilities.Caps.MeridianFlip == nil || *caps.Capabilities.Caps.MeridianFlip
 	// Absent motors_switch (or an explicit false) means the firmware cannot
@@ -217,6 +220,14 @@ func (m *Mount) MotorsSwitch() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.motorsSwitch
+}
+
+// Name reports the mount's identity name from the capabilities handshake. It is
+// empty until the first successful connection.
+func (m *Mount) Name() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.name
 }
 
 // timeSyncLoop re-sends the UTC clock hourly to correct the ESP RTC drift. It

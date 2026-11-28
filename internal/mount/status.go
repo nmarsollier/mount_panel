@@ -12,18 +12,19 @@ import (
 // Status is a coherent snapshot of the mount formatted for the UI, mirroring
 // the firmware's GET /api/status shape.
 type Status struct {
+	Name          string `json:"name"`
 	Status        string `json:"status"`
 	Tracking      string `json:"tracking"`
 	Power         bool   `json:"power"`
 	MotorsEnabled bool   `json:"motors_enabled"`
 	MotorsSwitch  bool   `json:"motors_switch"`
-	Ra       string `json:"ra"`
-	Dec      string `json:"dec"`
-	Lst      string `json:"lst"`
-	PierSide string `json:"pier_side"`
-	Time     string `json:"time"`
-	IsHome   bool   `json:"is_home"`
-	Settings struct {
+	Ra            string `json:"ra"`
+	Dec           string `json:"dec"`
+	Lst           string `json:"lst"`
+	PierSide      string `json:"pier_side"`
+	Time          string `json:"time"`
+	IsHome        bool   `json:"is_home"`
+	Settings      struct {
 		Lat       float64 `json:"lat"`
 		Lon       float64 `json:"lon"`
 		Elevation int     `json:"elevation"`
@@ -64,6 +65,7 @@ func (m *Mount) Status() Status {
 		Time:     "",
 	}
 	st.Debug.Microsteps = 64 // MOTORS_MICROSTEPS (firmware build constant)
+	st.Name = m.Name()
 	st.MotorsSwitch = m.MotorsSwitch()
 
 	if s != nil {
