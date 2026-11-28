@@ -62,7 +62,7 @@ func responseDetails(family string, id uint32, env envelope, out any) events.Mou
 		resp.CapSync = boolPtr(caps.Sync)
 		resp.CapMeridianFlip = caps.MeridianFlip
 		resp.CapPierSide = boolPtr(caps.PierSide)
-		resp.Capabilities = marshalArrays(o.Capabilities)
+		resp.Capabilities = marshalCaps(o.Capabilities)
 	case *StateResponse:
 		resp.State = strPtr(o.State)
 		resp.Tracking = strPtr(o.Tracking)
@@ -99,19 +99,35 @@ func responseDetails(family string, id uint32, env envelope, out any) events.Mou
 	return resp
 }
 
-// marshalArrays keeps only the array-valued capabilities (the caps booleans are
-// already columns) as raw JSON for the capabilities_json column.
-func marshalArrays(c MountCaps) json.RawMessage {
+// marshalCaps keeps the non-boolean capabilities (the caps booleans are already
+// columns) as raw JSON for the capabilities_json column.
+func marshalCaps(c MountCaps) json.RawMessage {
 	b, _ := json.Marshal(struct {
-		Axes              []string  `json:"axes"`
-		SlewSpeedsDps     []float64 `json:"slew_speeds_dps"`
-		MoveAxisSpeedsDps []float64 `json:"move_axis_speeds_dps"`
-		TrackingModes     []string  `json:"tracking_modes"`
+		Axes                []string  `json:"axes"`
+		Geometry            string    `json:"geometry"`
+		GearRatio           float64   `json:"gear_ratio"`
+		FullStepDeg         float64   `json:"full_step_deg"`
+		CanonicalMicrosteps uint      `json:"canonical_microsteps"`
+		SlewMicrosteps      uint      `json:"slew_microsteps"`
+		SlewSpeedsDps       []float64 `json:"slew_speeds_dps"`
+		MoveAxisSpeedsDps   []float64 `json:"move_axis_speeds_dps"`
+		TrackingModes       []string  `json:"tracking_modes"`
+		Slew                SlewRamp  `json:"slew"`
+		MechanicalLimits    LimitsDeg `json:"mechanical_limits_deg"`
+		DefaultLimits       LimitsDeg `json:"default_limits_deg"`
 	}{
-		Axes:              c.Axes,
-		SlewSpeedsDps:     c.SlewSpeedsDps,
-		MoveAxisSpeedsDps: c.MoveAxisSpeedsDps,
-		TrackingModes:     c.TrackingModes,
+		Axes:                c.Axes,
+		Geometry:            c.Geometry,
+		GearRatio:           c.GearRatio,
+		FullStepDeg:         c.FullStepDeg,
+		CanonicalMicrosteps: c.CanonicalMicrosteps,
+		SlewMicrosteps:      c.SlewMicrosteps,
+		SlewSpeedsDps:       c.SlewSpeedsDps,
+		MoveAxisSpeedsDps:   c.MoveAxisSpeedsDps,
+		TrackingModes:       c.TrackingModes,
+		Slew:                c.Slew,
+		MechanicalLimits:    c.MechanicalLimits,
+		DefaultLimits:       c.DefaultLimits,
 	})
 	return b
 }

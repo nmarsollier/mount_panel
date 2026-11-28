@@ -21,11 +21,19 @@ type CapabilitiesResponse struct {
 
 // MountCaps is the mount-specific part of the capabilities response.
 type MountCaps struct {
-	Axes              []string  `json:"axes"`
-	SlewSpeedsDps     []float64 `json:"slew_speeds_dps"`
-	MoveAxisSpeedsDps []float64 `json:"move_axis_speeds_dps"`
-	TrackingModes     []string  `json:"tracking_modes"`
-	Caps              struct {
+	Axes                []string  `json:"axes"`
+	Geometry            string    `json:"geometry"`
+	GearRatio           float64   `json:"gear_ratio"`
+	FullStepDeg         float64   `json:"full_step_deg"`
+	CanonicalMicrosteps uint      `json:"canonical_microsteps"`
+	SlewMicrosteps      uint      `json:"slew_microsteps"`
+	SlewSpeedsDps       []float64 `json:"slew_speeds_dps"`
+	MoveAxisSpeedsDps   []float64 `json:"move_axis_speeds_dps"`
+	TrackingModes       []string  `json:"tracking_modes"`
+	Slew                SlewRamp  `json:"slew"`
+	MechanicalLimits    LimitsDeg `json:"mechanical_limits_deg"`
+	DefaultLimits       LimitsDeg `json:"default_limits_deg"`
+	Caps                struct {
 		Guide    bool `json:"guide"`
 		Home     bool `json:"home"`
 		Park     bool `json:"park"`
@@ -40,6 +48,26 @@ type MountCaps struct {
 		PierSide     bool  `json:"pier_side"`
 		MotorsSwitch bool  `json:"motors_switch"`
 	} `json:"caps"`
+}
+
+// SlewRamp is the slew acceleration/deceleration envelope, read straight from
+// the firmware's mount profile so the client can predict slew duration.
+type SlewRamp struct {
+	MinSpeedDps       float64 `json:"min_speed_dps"`
+	ShortDistanceDeg  float64 `json:"short_distance_deg"`
+	GentleDistanceDeg float64 `json:"gentle_distance_deg"`
+	GentleMaxDps      float64 `json:"gentle_max_dps"`
+	AccelDistanceDeg  float64 `json:"accel_distance_deg"`
+	DecelDistanceDeg  float64 `json:"decel_distance_deg"`
+}
+
+// LimitsDeg is a per-axis envelope in degrees (mechanical or default), also read
+// from the mount profile.
+type LimitsDeg struct {
+	RaMin  float64 `json:"ra_min"`
+	RaMax  float64 `json:"ra_max"`
+	DecMin float64 `json:"dec_min"`
+	DecMax float64 `json:"dec_max"`
 }
 
 // Capabilities asks the mount for its identity and static capabilities.
