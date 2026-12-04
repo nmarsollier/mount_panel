@@ -16,8 +16,6 @@ type Status struct {
 	Status        string `json:"status"`
 	Tracking      string `json:"tracking"`
 	Power         bool   `json:"power"`
-	MotorsEnabled bool   `json:"motors_enabled"`
-	MotorsSwitch  bool   `json:"motors_switch"`
 	Ra            string `json:"ra"`
 	Dec           string `json:"dec"`
 	Lst           string `json:"lst"`
@@ -66,13 +64,11 @@ func (m *Mount) Status() Status {
 	}
 	st.Debug.Microsteps = 64 // MOTORS_MICROSTEPS (firmware build constant)
 	st.Name = m.Name()
-	st.MotorsSwitch = m.MotorsSwitch()
 
 	if s != nil {
 		st.Status = s.State
 		st.Tracking = s.Tracking
 		st.Power = s.Power
-		st.MotorsEnabled = s.MotorsEnabled
 		st.Ra = formatHours(s.Ra)
 		st.Dec = formatDec(s.Dec)
 		st.IsHome = s.AtHome

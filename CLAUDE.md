@@ -7,7 +7,7 @@ Keep this file in a simple format so it can be read and edited quickly.
 This gateway talks to four ESP32-S3 devices over USB CDC-ACM. Each firmware lives
 in its own local repo:
 
-- **`~/Dev/bft_firmware`** — mount firmware (the BFT fork mount). Serial protocol
+- **`~/Dev/mount_firmware`** — mount firmware (the BFT fork mount). Serial protocol
   spec in `main/proto/README.md`, rules in `CLAUDE.md`.
 - **`~/Dev/eaf_firmware`** — focuser firmware (`device_id="eaf"`). Serial protocol
   spec in `main/proto/README.md`.
@@ -22,12 +22,12 @@ exact message formats or what each device exposes — look there.
 
 ## Project definition
 
-- Desktop gateway and UI for the BFT mount (the `bft_firmware` firmware).
+- Desktop gateway and UI for the BFT mount (the `mount_firmware` firmware).
 - Replaces the HTTP/Alpaca server that currently runs inside the ESP32-S3.
 - Talks to the mount and the three accessory controllers (focuser, fan,
   temperature/vibration) over **USB CDC-ACM serial protocols** (length + JSON)
   and exposes **ASCOM Alpaca** (N.I.N.A., PHD2) + a **desktop UI (Wails)**.
-- The protocol specs live in the firmware: `bft_firmware/main/proto/README.md`,
+- The protocol specs live in the firmware: `mount_firmware/main/proto/README.md`,
   `eaf_firmware/main/proto/README.md`, etc.
 
 ## Architecture
