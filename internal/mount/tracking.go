@@ -1,10 +1,6 @@
 package mount
 
-import (
-	"errors"
-
-	"github.com/nmarsollier/mount_panel/internal/mountproto"
-)
+import "github.com/nmarsollier/mount_panel/internal/mountproto"
 
 // rateToMode maps an ASCOM DriveRates value to the protocol tracking mode.
 func rateToMode(rate int) string {
@@ -43,7 +39,7 @@ func (m *Mount) SelectedTrackingRate() int {
 // it immediately. It does not start tracking on its own.
 func (m *Mount) SetTrackingRate(rate int) error {
 	if rate < 0 || rate > 2 {
-		return errors.New("Tracking rate out of range [0..2]")
+		return invalidValue("Tracking rate out of range [0..2]")
 	}
 
 	m.mu.Lock()

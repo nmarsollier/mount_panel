@@ -62,7 +62,6 @@ func (m *Mount) Status() Status {
 		PierSide: "Unknown",
 		Time:     "",
 	}
-	st.Debug.Microsteps = 64 // MOTORS_MICROSTEPS (firmware build constant)
 	st.Name = m.Name()
 
 	if s != nil {
@@ -83,6 +82,7 @@ func (m *Mount) Status() Status {
 		st.Debug.RaSpeed = s.RaSpeedDps
 		st.Debug.DecSpeed = s.DecSpeedDps
 		st.Debug.Guiding = s.Guiding
+		st.Debug.Microsteps = int(s.Microsteps)
 		st.Debug.Limits.RaMin = s.Limits.RaMin
 		st.Debug.Limits.RaMax = s.Limits.RaMax
 		st.Debug.Limits.DecMin = s.Limits.DecMin

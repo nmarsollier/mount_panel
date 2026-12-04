@@ -14,6 +14,13 @@ import (
 // link to the mount is down.
 var errNotConnected = errors.New("mount not connected")
 
+// invalidValue reports a local validation rejection: the requested value is out
+// of the documented range. It maps to the Alpaca invalid-value error rather than
+// not-connected (E212).
+func invalidValue(msg string) error {
+	return &mountproto.Error{Code: mountproto.ResultInvalidRequest, Name: msg}
+}
+
 // Mount is the model of the telescope: it manages the serial connection and
 // translates high-level operations into protocol calls. It does not cache the
 // ESP state — every read fetches a fresh snapshot over the serial link.
@@ -30,6 +37,8 @@ type Mount struct {
 	connected            bool
 	name                 string // mount identity name from the capabilities handshake
 	meridianFlip         bool   // true = German equatorial (flips); false = fork
+	bootID               uint32 // firmware boot identity, for restart detection
+	bootIDSet            bool   // bootID is valid (boot_id may legitimately be zero)
 
 	// manualUTC is non-nil when the client set an explicit clock value. While
 	// set, the periodic time sync is disabled so it is not silently overwritten.
@@ -139,8 +148,10 @@ func (m *Mount) tryConnect() (*mountproto.Client, error) {
 	m.conn = c
 	// The name identifies the device in the UI header.
 	m.name = caps.Name
-	// Absent meridian_flip (old firmware) means German equatorial, which flips.
-	m.meridianFlip = caps.Capabilities.Caps.MeridianFlip == nil || *caps.Capabilities.Caps.MeridianFlip
+	// German equatorial mounts flip at the meridian; forks do not.
+	m.meridianFlip = caps.Capabilities.Caps.MeridianFlip
+	m.bootID = caps.BootID
+	m.bootIDSet = true
 	m.mu.Unlock()
 
 	logx.Info(mountCtx(), "connected on "+c.PortName())
@@ -152,14 +163,20 @@ func (m *Mount) tryConnect() (*mountproto.Client, error) {
 	return c, nil
 }
 
-// disconnect closes the client and clears the connection.
+// disconnect closes the client. When the client is still the current session, it
+// also clears the connection, the logical Alpaca link and the session-owned
+// transient state (E201). An obsolete client (a previous session that is no
+// longer current) is only closed and must not modify the current session's state.
 func (m *Mount) disconnect(c *mountproto.Client) {
 	c.Close()
 	m.mu.Lock()
 	if m.conn == c {
 		m.conn = nil
+		m.connected = false
+		m.targetRa, m.targetDec = 0, 0
+		m.manualUTC = nil
+		m.movement = nil
 	}
-	m.movement = nil
 	m.mu.Unlock()
 }
 
@@ -179,7 +196,9 @@ func (m *Mount) action(req mountproto.ActionRequest) error {
 	if err != nil {
 		return err
 	}
-	return c.Action(req)
+	err = c.Action(req)
+	m.onSessionError(c, err)
+	return err
 }
 
 // control sends a control request on the current connection.
@@ -188,7 +207,19 @@ func (m *Mount) control(req mountproto.ControlRequest) error {
 	if err != nil {
 		return err
 	}
-	return c.Control(req)
+	err = c.Control(req)
+	m.onSessionError(c, err)
+	return err
+}
+
+// onSessionError invalidates the session when err means the firmware no longer
+// authorises it (HANDSHAKE_REQUIRED), so the next connect re-handshakes (E201).
+// It is a no-op for every other error, including plain transport errors, which
+// the reader already tears down.
+func (m *Mount) onSessionError(c *mountproto.Client, err error) {
+	if isHandshakeRequired(err) {
+		m.disconnect(c)
+	}
 }
 
 // IsConnected reports whether the serial link to the mount is up.
@@ -235,13 +266,49 @@ func (m *Mount) timeSyncLoop() {
 	}
 }
 
-// fetchState returns a fresh state snapshot.
+// fetchState returns a fresh state snapshot, and detects a firmware restart
+// (a changed boot_id): it invalidates the protocol session (and, with it, the
+// session-owned transient state) so the next operation re-handshakes (E201).
 func (m *Mount) fetchState() (*mountproto.StateResponse, error) {
 	c, err := m.getConn()
 	if err != nil {
 		return nil, err
 	}
-	return c.State()
+	s, err := c.State()
+	if err != nil {
+		m.onSessionError(c, err)
+		return nil, err
+	}
+	// The STATE round trip may have overlapped a teardown and a fresh reconnect:
+	// if c is no longer the current client, its snapshot is stale and must not
+	// touch the newer session's boot identity (E201).
+	m.mu.Lock()
+	if m.conn != c {
+		m.mu.Unlock()
+		return nil, errNotConnected
+	}
+	restarted := m.bootIDSet && s.BootID != m.bootID
+	if restarted {
+		m.bootID = s.BootID
+	}
+	m.bootIDSet = true
+	m.mu.Unlock()
+
+	if restarted {
+		// A changed boot_id means the firmware reset mid-session: invalidate the
+		// session and report the loss to the current consumer rather than a
+		// stale-successful snapshot (E201).
+		m.disconnect(c)
+		return nil, errNotConnected
+	}
+	return s, nil
+}
+
+// isHandshakeRequired reports whether err is the firmware's HANDSHAKE_REQUIRED
+// result (the session is no longer authorised).
+func isHandshakeRequired(err error) bool {
+	var pe *mountproto.Error
+	return errors.As(err, &pe) && pe.Code == mountproto.ResultHandshakeRequired
 }
 
 // fetchConfig returns the current configuration.
@@ -250,7 +317,9 @@ func (m *Mount) fetchConfig() (*mountproto.ConfigResponse, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.ConfigGet()
+	cfg, err := c.ConfigGet()
+	m.onSessionError(c, err)
+	return cfg, err
 }
 
 // fetchCaps returns the mount capabilities.
@@ -259,7 +328,9 @@ func (m *Mount) fetchCaps() (*mountproto.CapabilitiesResponse, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.Capabilities()
+	caps, err := c.Capabilities()
+	m.onSessionError(c, err)
+	return caps, err
 }
 
 // provideTime sends the current UTC clock so GOTO works now that the mount has
@@ -279,6 +350,7 @@ func (m *Mount) provideTime() error {
 		utc = *manual
 	}
 	_, err = c.ConfigSet(mountproto.ConfigRequest{Utc: &utc})
+	m.onSessionError(c, err)
 	return err
 }
 

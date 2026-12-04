@@ -33,3 +33,13 @@ func (m *Mount) MaxMoveAxisSpeed() (float64, error) {
 	}
 	return c.Capabilities.MoveAxisSpeedsDps[len(c.Capabilities.MoveAxisSpeedsDps)-1], nil
 }
+
+// MoveAxisMax returns the continuous MoveAxis functional limit (deg/s), the
+// authoritative AxisRates maximum (E163).
+func (m *Mount) MoveAxisMax() (float64, error) {
+	c, err := m.fetchCaps()
+	if err != nil {
+		return 0, err
+	}
+	return c.Capabilities.MoveAxisMaxDps, nil
+}

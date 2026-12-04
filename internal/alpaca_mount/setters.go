@@ -19,7 +19,7 @@ func putTracking(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().SetTracking(enabled); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -31,7 +31,7 @@ func putTrackingRate(c *gin.Context) {
 
 	rate, _ := server.ParamInt(c, "TrackingRate")
 	if err := mount.Get().SetTrackingRate(rate); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -47,7 +47,7 @@ func putUTCDate(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().SetUTCDate(val); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -63,7 +63,7 @@ func putSiteLatitude(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().SetSiteLatitude(v); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -79,7 +79,7 @@ func putSiteLongitude(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().SetSiteLongitude(v); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -95,7 +95,7 @@ func putSiteElevation(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().SetSiteElevation(v); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -111,7 +111,7 @@ func putTargetRightAscension(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().SetTargetRA(v); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -127,7 +127,7 @@ func putTargetDeclination(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().SetTargetDec(v); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -176,7 +176,7 @@ func putGuideRateDeclination(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().SetGuideRateDec(rate); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -201,7 +201,7 @@ func putGuideRateRightAscension(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().SetGuideRateRA(rate); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)

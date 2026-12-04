@@ -33,5 +33,6 @@ func (m *Mount) configWrite(req mountproto.ConfigRequest) error {
 		return err
 	}
 	_, err = c.ConfigSet(req)
+	m.onSessionError(c, err)
 	return err
 }

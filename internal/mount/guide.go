@@ -1,10 +1,6 @@
 package mount
 
-import (
-	"errors"
-
-	"github.com/nmarsollier/mount_panel/internal/mountproto"
-)
+import "github.com/nmarsollier/mount_panel/internal/mountproto"
 
 var guideDirections = [...]string{"north", "south", "east", "west"}
 
@@ -12,7 +8,7 @@ var guideDirections = [...]string{"north", "south", "east", "west"}
 // 2 East, 3 West) for the given duration in milliseconds.
 func (m *Mount) PulseGuide(direction int, durationMs int) error {
 	if direction < 0 || direction > 3 {
-		return errors.New("Invalid guide direction")
+		return invalidValue("Invalid guide direction")
 	}
 	d := uint32(durationMs)
 	return m.action(mountproto.ActionRequest{

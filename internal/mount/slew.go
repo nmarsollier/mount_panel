@@ -1,7 +1,6 @@
 package mount
 
 import (
-	"errors"
 	"math"
 
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
@@ -16,10 +15,10 @@ func (m *Mount) SlewToCoordinates(ra, dec float64) error {
 // (RA in hours, DEC in degrees) at the requested speed profile (1..4).
 func (m *Mount) SlewTo(ra, dec float64, speed int) error {
 	if !isFinite(ra) || ra < 0 || ra >= 24 {
-		return errors.New("RightAscension out of range [0,24)")
+		return invalidValue("RightAscension out of range [0,24)")
 	}
 	if !isFinite(dec) || dec < -90 || dec > 90 {
-		return errors.New("Declination out of range [-90,90]")
+		return invalidValue("Declination out of range [-90,90]")
 	}
 	return m.action(mountproto.ActionRequest{Action: "goto", Ra: &ra, Dec: &dec, Speed: &speed})
 }
@@ -31,7 +30,7 @@ func (m *Mount) SlewToTarget() error {
 	m.mu.RUnlock()
 
 	if ra == 0 && dec == 0 {
-		return errors.New("Target not set")
+		return invalidValue("Target not set")
 	}
 	speed := 2
 	return m.action(mountproto.ActionRequest{Action: "goto", Ra: &ra, Dec: &dec, Speed: &speed})
@@ -71,7 +70,7 @@ func (m *Mount) TargetDec() float64 {
 // SetTargetRA stores the target right ascension (hours).
 func (m *Mount) SetTargetRA(ra float64) error {
 	if !isFinite(ra) || ra < 0 || ra >= 24 {
-		return errors.New("TargetRightAscension out of range [0,24)")
+		return invalidValue("TargetRightAscension out of range [0,24)")
 	}
 	m.mu.Lock()
 	m.targetRa = ra
@@ -82,7 +81,7 @@ func (m *Mount) SetTargetRA(ra float64) error {
 // SetTargetDec stores the target declination (degrees).
 func (m *Mount) SetTargetDec(dec float64) error {
 	if !isFinite(dec) || dec < -90 || dec > 90 {
-		return errors.New("TargetDeclination out of range [-90,90]")
+		return invalidValue("TargetDeclination out of range [-90,90]")
 	}
 	m.mu.Lock()
 	m.targetDec = dec

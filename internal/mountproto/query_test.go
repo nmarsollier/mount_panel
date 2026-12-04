@@ -1,91 +1,15 @@
 package mountproto
 
 import (
-	"bytes"
-	"encoding/binary"
-	"errors"
-	"sync"
+	"strings"
 	"testing"
-	"time"
-
-	"go.bug.st/serial"
-
-	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-// scriptedPort returns one scripted response frame after the first Write, then
-// blocks until Close, so a single request/response round trip can be exercised
-// without a real device.
-type scriptedPort struct {
-	response  []byte
-	written   []byte
-	mu        sync.Mutex
-	respCh    chan struct{}
-	closeCh   chan struct{}
-	closeOnce sync.Once
-}
-
-func newScriptedPort(response string) *scriptedPort {
-	return &scriptedPort{
-		response: frame(response),
-		respCh:   make(chan struct{}, 1),
-		closeCh:  make(chan struct{}),
-	}
-}
-
-func (p *scriptedPort) Read(buf []byte) (int, error) {
-	select {
-	case <-p.respCh:
-		return copy(buf, p.response), nil
-	case <-p.closeCh:
-		return 0, errors.New("port closed")
-	}
-}
-
-func (p *scriptedPort) Write(b []byte) (int, error) {
-	p.mu.Lock()
-	p.written = append([]byte(nil), b...)
-	p.mu.Unlock()
-	select {
-	case p.respCh <- struct{}{}:
-	default:
-	}
-	return len(b), nil
-}
-
-func (p *scriptedPort) Close() error {
-	p.closeOnce.Do(func() { close(p.closeCh) })
-	return nil
-}
-
-func (p *scriptedPort) SetMode(*serial.Mode) error                    { return nil }
-func (p *scriptedPort) Drain() error                                  { return nil }
-func (p *scriptedPort) ResetInputBuffer() error                       { return nil }
-func (p *scriptedPort) ResetOutputBuffer() error                      { return nil }
-func (p *scriptedPort) SetDTR(bool) error                             { return nil }
-func (p *scriptedPort) SetRTS(bool) error                             { return nil }
-func (p *scriptedPort) GetModemStatusBits() (*serial.ModemStatusBits, error) {
-	return nil, nil
-}
-func (p *scriptedPort) SetReadTimeout(time.Duration) error { return nil }
-func (p *scriptedPort) Break(time.Duration) error          { return nil }
-
-func frame(body string) []byte {
-	b := []byte(body)
-	out := make([]byte, 4+len(b))
-	binary.LittleEndian.PutUint32(out, uint32(len(b)))
-	copy(out[4:], b)
-	return out
-}
-
-func newQueryClient(t *testing.T, response string) (*Client, *scriptedPort) {
-	t.Helper()
-	p := newScriptedPort(response)
-	return &Client{Client: proto.NewClient(p, "fake", time.Second)}, p
-}
+// QUERY_SIDE regression cases, migrated from the JSON protocol to CSV. The
+// firmware is the single source of truth for the pier-side prediction.
 
 func TestDestinationSideOfPierEast(t *testing.T) {
-	c, _ := newQueryClient(t, `{"type":"query","id":1,"ok":true,"side":"east"}`)
+	c, _ := newClient(t, "20,2,0,0\n")
 	defer c.Close()
 
 	resp, err := c.DestinationSideOfPier(12.5, -35.0)
@@ -98,7 +22,7 @@ func TestDestinationSideOfPierEast(t *testing.T) {
 }
 
 func TestDestinationSideOfPierWest(t *testing.T) {
-	c, _ := newQueryClient(t, `{"type":"query","id":1,"ok":true,"side":"west"}`)
+	c, _ := newClient(t, "20,2,0,1\n")
 	defer c.Close()
 
 	resp, err := c.DestinationSideOfPier(12.5, -35.0)
@@ -111,42 +35,57 @@ func TestDestinationSideOfPierWest(t *testing.T) {
 }
 
 func TestDestinationSideOfPierUnreachable(t *testing.T) {
-	c, _ := newQueryClient(t, `{"type":"query","id":1,"ok":false,"error":"Target unreachable"}`)
+	c, _ := newClient(t, "20,2,11\n")
 	defer c.Close()
 
 	if _, err := c.DestinationSideOfPier(12.5, 60.0); err == nil {
 		t.Fatal("expected an error for an unreachable destination")
+	} else if pe, ok := err.(*Error); !ok || pe.Code != ResultTargetUnreachable {
+		t.Fatalf("want target_unreachable, got %v", err)
 	}
 }
 
-func TestDestinationSideOfPierMalformedResponse(t *testing.T) {
-	c, _ := newQueryClient(t, `not-json`)
+func TestDestinationSideOfPierTimeNotSynced(t *testing.T) {
+	c, _ := newClient(t, "20,2,10\n")
 	defer c.Close()
 
 	if _, err := c.DestinationSideOfPier(12.5, -35.0); err == nil {
-		t.Fatal("expected an error for a malformed response")
+		t.Fatal("expected an error without a valid clock")
+	} else if pe, ok := err.(*Error); !ok || pe.Code != ResultTimeNotSynced {
+		t.Fatalf("want time_not_synced, got %v", err)
+	}
+}
+
+func TestDestinationSideOfPierMalformedResult(t *testing.T) {
+	c, _ := newClient(t, "20,2,x\n")
+	defer c.Close()
+
+	if _, err := c.DestinationSideOfPier(12.5, -35.0); err == nil {
+		t.Fatal("expected an error for a malformed result field")
+	}
+}
+
+func TestDestinationSideOfPierUnknownSide(t *testing.T) {
+	// QUERY_SIDE success only permits east(0)/west(1); "unknown"(2) is rejected.
+	for _, side := range []string{"2", "9"} {
+		c, _ := newClient(t, "20,2,0,"+side+"\n")
+		if _, err := c.DestinationSideOfPier(12.5, -35.0); err == nil {
+			t.Fatalf("unknown side %s accepted", side)
+		}
+		c.Close()
 	}
 }
 
 func TestDestinationSideOfPierRequestFrame(t *testing.T) {
-	c, p := newQueryClient(t, `{"type":"query","id":1,"ok":true,"side":"east"}`)
+	c, p := newClient(t, "20,2,0,0\n")
 	defer c.Close()
 
 	if _, err := c.DestinationSideOfPier(12.5, -35.0); err != nil {
 		t.Fatalf("DestinationSideOfPier: %v", err)
 	}
 
-	p.mu.Lock()
-	written := append([]byte(nil), p.written...)
-	p.mu.Unlock()
-
-	if len(written) < 4 {
-		t.Fatalf("request frame too short: %d bytes", len(written))
-	}
-	body := written[4:]
-	for _, want := range []string{`"type":"query"`, `"query":"destination_side_of_pier"`, `"ra":12.5`, `"dec":-35`} {
-		if !bytes.Contains(body, []byte(want)) {
-			t.Errorf("request frame missing %s: %s", want, body)
-		}
+	// The handshake consumed id 1; the query is the exact line for id 2.
+	if got := p.sent(); !strings.HasSuffix(got, "20,2,12.5,-35\n") {
+		t.Fatalf("request line %q does not end with the query frame", got)
 	}
 }

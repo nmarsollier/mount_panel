@@ -101,6 +101,7 @@ func (m *Mount) DestinationSideOfPier(raHours, decDeg float64) (int, error) {
 	}
 	resp, err := c.DestinationSideOfPier(raHours, decDeg)
 	if err != nil {
+		m.onSessionError(c, err)
 		return 0, err
 	}
 	return destinationSideFromResponse(resp.Side)
