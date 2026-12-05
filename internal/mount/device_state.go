@@ -29,10 +29,7 @@ func (m *Mount) DeviceState() (DeviceState, error) {
 	}
 	alt, az := horizontal(s.Ra, s.Dec, lat, s.Lst)
 
-	side := pierUnknown
-	if m.MeridianFlip() {
-		side = pierSideState(s)
-	}
+	side := sideOfPier(s, m.MeridianFlip())
 
 	return DeviceState{
 		Altitude:       alt,

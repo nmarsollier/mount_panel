@@ -122,7 +122,7 @@ func newClient() *Client {
 // newTestClient returns a connected client and registers cleanup so motion and
 // tracking do not leak between tests (mirrors the ensure_connected + _quiet
 // fixtures). It also ensures a clean starting state, because the previous
-// test's teardown is asynchronous (the firmware queues tracking commands).
+// test's teardown is fire-and-forget (tracking/park commands may still settle).
 func newTestClient(t *testing.T) *Client {
 	t.Helper()
 	c := newClient()
@@ -206,7 +206,10 @@ func (c *Client) do(method, u string, body io.Reader, checkAlpaca bool) (*Respon
 	}
 	defer resp.Body.Close()
 
-	raw, _ := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read response body: %w", err)
+	}
 	if resp.StatusCode >= 500 {
 		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(raw, 200))
 	}
@@ -215,18 +218,43 @@ func (c *Client) do(method, u string, body io.Reader, checkAlpaca bool) (*Respon
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return nil, fmt.Errorf("non-JSON response: %s", truncate(raw, 200))
 	}
-	if checkAlpaca {
-		if _, ok := obj["ErrorNumber"]; !ok {
-			return nil, fmt.Errorf("missing ErrorNumber: %s", truncate(raw, 200))
-		}
-	}
 
 	r := &Response{Raw: string(raw), HTTPStatus: resp.StatusCode}
 	r.Value = obj["Value"]
-	r.ErrorNumber = asInt(obj["ErrorNumber"])
-	r.ErrorMessage, _ = obj["ErrorMessage"].(string)
-	r.ClientTransactionID = asUint32(obj["ClientTransactionID"])
-	r.ServerTransactionID = asUint32(obj["ServerTransactionID"])
+
+	if checkAlpaca {
+		// Alpaca business responses always use HTTP 200; any other status is a
+		// protocol violation (the intentionally tested raw-socket error paths
+		// bypass this client).
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("unexpected HTTP status %d for Alpaca response", resp.StatusCode)
+		}
+		// Strict envelope validation: a missing or malformed field would
+		// otherwise read back as 0 and mask a protocol defect as success.
+		en, ok := strictInt(obj["ErrorNumber"])
+		if !ok {
+			return nil, fmt.Errorf("malformed ErrorNumber: %s", truncate(raw, 200))
+		}
+		r.ErrorNumber = en
+
+		em, ok := obj["ErrorMessage"].(string)
+		if !ok {
+			return nil, fmt.Errorf("malformed ErrorMessage: %s", truncate(raw, 200))
+		}
+		r.ErrorMessage = em
+
+		cid, ok := strictUint32(obj["ClientTransactionID"])
+		if !ok {
+			return nil, fmt.Errorf("malformed ClientTransactionID: %s", truncate(raw, 200))
+		}
+		r.ClientTransactionID = cid
+
+		stx, ok := strictUint32(obj["ServerTransactionID"])
+		if !ok {
+			return nil, fmt.Errorf("malformed ServerTransactionID: %s", truncate(raw, 200))
+		}
+		r.ServerTransactionID = stx
+	}
 	return r, nil
 }
 
@@ -567,4 +595,44 @@ func asUint32(v any) uint32 {
 		return uint32(n)
 	}
 	return 0
+}
+
+// strictInt reports whether v is a well-formed JSON integer (the Alpaca envelope's
+// ErrorNumber): a JSON number that is integral, finite and within int32 range, or
+// a Go int in range. Anything else (string, null, bool, non-integral float,
+// NaN/Inf, out-of-range) is malformed.
+func strictInt(v any) (int, bool) {
+	switch n := v.(type) {
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) || n < math.MinInt32 || n > math.MaxInt32 {
+			return 0, false
+		}
+		return int(n), true
+	case int:
+		if n < math.MinInt32 || n > math.MaxInt32 {
+			return 0, false
+		}
+		return n, true
+	default:
+		return 0, false
+	}
+}
+
+// strictUint32 reports whether v is a well-formed non-negative JSON integer (the
+// Alpaca envelope's transaction identifiers).
+func strictUint32(v any) (uint32, bool) {
+	switch n := v.(type) {
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n != math.Trunc(n) || n > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(n), true
+	case int:
+		if n < 0 || int64(n) > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(n), true
+	default:
+		return 0, false
+	}
 }

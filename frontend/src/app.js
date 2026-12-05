@@ -3,7 +3,7 @@ function mountApp() {
     const app = () => window.go.ui.App;
 
     return {
-        tab: 'principal',
+        tab: null,
         status: {ra: '--:--:--', dec: '--:--:--'},
         mountName: '',
         lst: '--:--:--',
@@ -271,14 +271,19 @@ function mountApp() {
             });
         },
 
-        /* Move to the first visible tab when the active one's device disconnects. */
+        /* Move to the first visible tab when the active one's device disconnects,
+         * or clear the tab entirely when nothing is connected so no section shows. */
         normalizeTab() {
             const visible = [];
             if (this.mountConnected) visible.push('principal', 'movimiento', 'settings');
             if (this.eaf.detected) visible.push('enfoque');
             if (this.eaf.fan_detected) visible.push('fan');
             if (this.eaf.amb_detected) visible.push('ambiente', 'vibraciones');
-            if (visible.length && !visible.includes(this.tab)) this.tab = visible[0];
+            if (!visible.length) {
+                this.tab = null;
+                return;
+            }
+            if (!visible.includes(this.tab)) this.tab = visible[0];
         },
 
         focusMoveDisabled() {

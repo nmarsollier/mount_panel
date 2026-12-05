@@ -20,8 +20,9 @@ func TestProlongedMixedSession(t *testing.T) {
 	c.putOK(t, "tracking", url.Values{"Tracking": {"true"}}, nil)
 	waitTracking(t, c, true)
 
-	// a guide pulse while tracking
-	c.putOK(t, "guideratedeclination", url.Values{"GuideRateDeclination": {"0.5"}}, nil)
+	// A guide pulse while tracking. Alpaca guide rates are deg/s, not sidereal
+	// multipliers, so a small correction is ~0.001 deg/s.
+	c.putOK(t, "guideratedeclination", url.Values{"GuideRateDeclination": {"0.001"}}, nil)
 	c.putOK(t, "pulseguide", url.Values{"Direction": {"0"}, "Duration": {"300"}}, nil)
 
 	// a small goto preserves tracking

@@ -71,6 +71,66 @@ func newMountClient(response string) (*mountproto.Client, *csvPort) {
 	return &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}, p
 }
 
+// queuePort serves a scripted sequence of CSV responses in order, one per
+// Write, then blocks until Close. It is used when a mount method makes more
+// than one round trip (e.g. DeviceState reads STATE then CONFIG).
+type queuePort struct {
+	responses []string
+	idx       int
+	respCh    chan struct{}
+	closeCh   chan struct{}
+	closeOnce sync.Once
+}
+
+func newQueuePort(responses ...string) *queuePort {
+	return &queuePort{
+		responses: responses,
+		respCh:    make(chan struct{}, len(responses)),
+		closeCh:   make(chan struct{}),
+	}
+}
+
+func (p *queuePort) Read(buf []byte) (int, error) {
+	select {
+	case <-p.respCh:
+		resp := p.responses[p.idx]
+		p.idx++
+		return copy(buf, resp), nil
+	case <-p.closeCh:
+		return 0, errors.New("port closed")
+	}
+}
+
+func (p *queuePort) Write(b []byte) (int, error) {
+	select {
+	case p.respCh <- struct{}{}:
+	default:
+	}
+	return len(b), nil
+}
+func (p *queuePort) Close() error {
+	p.closeOnce.Do(func() { close(p.closeCh) })
+	return nil
+}
+func (p *queuePort) SetMode(*serial.Mode) error { return nil }
+func (p *queuePort) Drain() error               { return nil }
+func (p *queuePort) ResetInputBuffer() error    { return nil }
+func (p *queuePort) ResetOutputBuffer() error   { return nil }
+func (p *queuePort) SetDTR(bool) error          { return nil }
+func (p *queuePort) SetRTS(bool) error          { return nil }
+func (p *queuePort) GetModemStatusBits() (*serial.ModemStatusBits, error) {
+	return nil, nil
+}
+func (p *queuePort) SetReadTimeout(time.Duration) error { return nil }
+func (p *queuePort) Break(time.Duration) error          { return nil }
+
+// newQueueMountClient builds a mountproto client over a scripted port serving a
+// fixed sequence of responses.
+func newQueueMountClient(responses ...string) (*mountproto.Client, *queuePort) {
+	p := newQueuePort(responses...)
+	return &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}, p
+}
+
 func TestIsHandshakeRequired(t *testing.T) {
 	if !isHandshakeRequired(&mountproto.Error{Code: mountproto.ResultHandshakeRequired}) {
 		t.Fatal("HANDSHAKE_REQUIRED not recognised")

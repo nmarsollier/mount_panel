@@ -12,17 +12,17 @@ import (
 // Status is a coherent snapshot of the mount formatted for the UI, mirroring
 // the firmware's GET /api/status shape.
 type Status struct {
-	Name          string `json:"name"`
-	Status        string `json:"status"`
-	Tracking      string `json:"tracking"`
-	Power         bool   `json:"power"`
-	Ra            string `json:"ra"`
-	Dec           string `json:"dec"`
-	Lst           string `json:"lst"`
-	PierSide      string `json:"pier_side"`
-	Time          string `json:"time"`
-	IsHome        bool   `json:"is_home"`
-	Settings      struct {
+	Name     string `json:"name"`
+	Status   string `json:"status"`
+	Tracking string `json:"tracking"`
+	Power    bool   `json:"power"`
+	Ra       string `json:"ra"`
+	Dec      string `json:"dec"`
+	Lst      string `json:"lst"`
+	PierSide string `json:"pier_side"`
+	Time     string `json:"time"`
+	IsHome   bool   `json:"is_home"`
+	Settings struct {
 		Lat       float64 `json:"lat"`
 		Lon       float64 `json:"lon"`
 		Elevation int     `json:"elevation"`
@@ -72,8 +72,11 @@ func (m *Mount) Status() Status {
 		st.Dec = formatDec(s.Dec)
 		st.IsHome = s.AtHome
 		st.Lst = formatHours(s.Lst)
-		if m.MeridianFlip() {
-			st.PierSide = pierSideLabel(s.PierSide)
+		switch sideOfPier(s, m.MeridianFlip()) {
+		case 1:
+			st.PierSide = "West"
+		case 0:
+			st.PierSide = "East"
 		}
 		st.Debug.RaAxisDeg = s.RaAxisDeg
 		st.Debug.DecAxisDeg = s.DecAxisDeg
@@ -145,19 +148,6 @@ func (m *Mount) Status() Status {
 	}
 
 	return st
-}
-
-// pierSideLabel renders the protocol pier-side string for the UI, defaulting to
-// "Unknown" for anything other than east/west.
-func pierSideLabel(s string) string {
-	switch s {
-	case "west":
-		return "West"
-	case "east":
-		return "East"
-	default:
-		return "Unknown"
-	}
 }
 
 // formatHours renders decimal hours as "HH:MM:SS.ss".

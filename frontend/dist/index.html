@@ -992,8 +992,6 @@ input::placeholder {
           <button @click="home()" :disabled="isError">HOME</button>
           <button @click="park()" x-show="!isParked" :disabled="isError">PARK</button>
           <button @click="unpark()" x-show="isParked" :disabled="isError">UNPARK</button>
-          <button @click="toggleMotors()" :disabled="isError" x-show="motorsSwitch"
-            x-text="motorsEnabled ? 'DISABLE MOTORS' : 'ENABLE MOTORS'"></button>
           <button class="danger" @click="reset()">RESET</button>
         </div>
       </div>
@@ -1075,36 +1073,6 @@ input::placeholder {
               <button @click="doSlew('dec', -1)" :disabled="isError" title="DEC −">◀</button>
               <span class="axis-label">DEC</span>
               <button @click="doSlew('dec', 1)" :disabled="isError" title="DEC +">▶</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-header"><strong>Move Axis</strong><span class="hint">hold to move</span></div>
-        <div class="joy-layout">
-          <div class="joy-speed">
-            <label>Speed</label>
-            <select x-model.number="joySpeed">
-              <template x-for="(s, i) in moveSpeeds" :key="i">
-                <option :value="i" x-text="s + '°/s'"></option>
-              </template>
-            </select>
-          </div>
-          <div class="axis-grid">
-            <div class="axis-row">
-              <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('ra', -1)" @pointerup="joyStop('ra')"
-                @pointerleave="joyStop('ra')" title="RA −">◀</button>
-              <span class="axis-label">RA</span>
-              <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('ra', 1)" @pointerup="joyStop('ra')"
-                @pointerleave="joyStop('ra')" title="RA +">▶</button>
-            </div>
-            <div class="axis-row">
-              <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('dec', -1)" @pointerup="joyStop('dec')"
-                @pointerleave="joyStop('dec')" title="DEC −">◀</button>
-              <span class="axis-label">DEC</span>
-              <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('dec', 1)" @pointerup="joyStop('dec')"
-                @pointerleave="joyStop('dec')" title="DEC +">▶</button>
             </div>
           </div>
         </div>
@@ -1477,7 +1445,7 @@ input::placeholder {
     const app = () => window.go.ui.App;
 
     return {
-        tab: 'principal',
+        tab: null,
         status: {ra: '--:--:--', dec: '--:--:--'},
         mountName: '',
         lst: '--:--:--',
@@ -1486,8 +1454,6 @@ input::placeholder {
         isDisconnected: false,
         mountConnected: false,
         hasPower: true,
-        motorsEnabled: true,
-        motorsSwitch: false,
         debug: {},
         serverSettings: {lat: 0, lon: 0, elevation: 0},
         settingsDraft: {lat: 0, lon: 0, elevation: 0},
@@ -1538,8 +1504,6 @@ input::placeholder {
                 this.isDisconnected = (j.status === 'disconnected');
                 this.mountConnected = (j.status !== 'disconnected');
                 this.hasPower = (j.power !== false);
-                this.motorsEnabled = (j.motors_enabled !== false);
-                this.motorsSwitch = (j.motors_switch === true);
                 // "slewing" only: the mount reports a nonzero speed while
                 // sidereal tracking, which is not a movement event.
                 this.mountMoving = (j.status === 'slewing');
@@ -1626,10 +1590,6 @@ input::placeholder {
 
         setLimit(action) {
             this.run(app().SetLimit(action));
-        },
-
-        toggleMotors() {
-            this.run(app().SetMotorsEnabled(!this.motorsEnabled));
         },
 
         // --- Joystick (continuous move) ---
@@ -1753,14 +1713,19 @@ input::placeholder {
             });
         },
 
-        /* Move to the first visible tab when the active one's device disconnects. */
+        /* Move to the first visible tab when the active one's device disconnects,
+         * or clear the tab entirely when nothing is connected so no section shows. */
         normalizeTab() {
             const visible = [];
             if (this.mountConnected) visible.push('principal', 'movimiento', 'settings');
             if (this.eaf.detected) visible.push('enfoque');
             if (this.eaf.fan_detected) visible.push('fan');
             if (this.eaf.amb_detected) visible.push('ambiente', 'vibraciones');
-            if (visible.length && !visible.includes(this.tab)) this.tab = visible[0];
+            if (!visible.length) {
+                this.tab = null;
+                return;
+            }
+            if (!visible.includes(this.tab)) this.tab = visible[0];
         },
 
         focusMoveDisabled() {

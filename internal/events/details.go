@@ -84,29 +84,32 @@ type MountResponse struct {
 	CapPierSide     *bool
 	Capabilities    json.RawMessage
 	// state
-	State       *string
-	Tracking    *string
-	RaSteps     *int64
-	DecSteps    *int64
-	RaAxisDeg   *float64
-	DecAxisDeg  *float64
-	Ra          *float64
-	Dec         *float64
-	Lst         *float64
-	PierSide    *string
-	RaSpeedDps  *float64
-	DecSpeedDps *float64
-	Guiding     *bool
-	AtHome      *bool
-	AtPark      *bool
-	Power       *bool
-	TimeValid   *bool
-	RaMin       *float64
-	RaMax       *float64
-	DecMin      *float64
-	DecMax      *float64
-	ConfigRev   *uint32
-	UptimeMs    *uint64
+	State             *string
+	Tracking          *string
+	RaSteps           *int64
+	DecSteps          *int64
+	RaAxisDeg         *float64
+	DecAxisDeg        *float64
+	Ra                *float64
+	Dec               *float64
+	Lst               *float64
+	PierSide          *string
+	RaSpeedDps        *float64
+	DecSpeedDps       *float64
+	Guiding           *bool
+	AtHome            *bool
+	AtPark            *bool
+	Power             *bool
+	TimeValid         *bool
+	PositionUncertain *bool
+	Microsteps        *uint32
+	GuideTruncated    *bool
+	RaMin             *float64
+	RaMax             *float64
+	DecMin            *float64
+	DecMax            *float64
+	ConfigRev         *uint32
+	UptimeMs          *uint64
 	// config
 	Lat          *float64
 	Lon          *float64

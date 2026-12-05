@@ -25,13 +25,23 @@ func TestCommandDetailsBareFamily(t *testing.T) {
 }
 
 func TestResponseDetailsTyped(t *testing.T) {
-	out := &StateResponse{State: "tracking", Tracking: "sidereal", BootID: 42, RaSteps: 10}
+	out := &StateResponse{State: "tracking", Tracking: "sidereal", BootID: 42, RaSteps: 10,
+		PositionUncertain: true, Microsteps: 128, GuideTruncated: true}
 	d := responseDetails("state", 7, ResultOK, out)
 	if !d.OK || d.Error != "" {
 		t.Fatalf("bad envelope: %+v", d)
 	}
 	if d.State == nil || *d.State != "tracking" || d.RaSteps == nil || *d.RaSteps != 10 {
 		t.Fatalf("bad typed response field: %+v", d)
+	}
+	if d.PositionUncertain == nil || !*d.PositionUncertain {
+		t.Fatalf("position_uncertain not captured: %+v", d)
+	}
+	if d.Microsteps == nil || *d.Microsteps != 128 {
+		t.Fatalf("microsteps not captured: %+v", d)
+	}
+	if d.GuideTruncated == nil || !*d.GuideTruncated {
+		t.Fatalf("guide_truncated not captured: %+v", d)
 	}
 }
 

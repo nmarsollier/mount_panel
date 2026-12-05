@@ -90,3 +90,48 @@ func TestRecordPersistsTypedDetails(t *testing.T) {
 		t.Fatalf("want ra 12:34:56, got %s", ra)
 	}
 }
+
+// TestRecordMountResponseTyped exercises the mount.response INSERT path,
+// including the state columns added for E228 (position_uncertain, microsteps,
+// guide_truncated), so a column/value mismatch surfaces as a test failure.
+func TestRecordMountResponseTyped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.db")
+	if err := Init(path); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+
+	posUncertain, microsteps := true, uint32(128)
+	guideTruncated := true
+	Record(Event{
+		Type:          TypeMountResponse,
+		Source:        SourceMount,
+		Subject:       "state",
+		CorrelationID: "7",
+		Details: MountResponse{
+			Family:            "state",
+			MsgID:             7,
+			OK:                true,
+			PositionUncertain: &posUncertain,
+			Microsteps:        &microsteps,
+			GuideTruncated:    &guideTruncated,
+		},
+	})
+
+	Close()
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer db.Close()
+
+	var pu, ms, gt int
+	if err := db.QueryRow(
+		`SELECT position_uncertain, microsteps, guide_truncated FROM event_mount_response WHERE event_id = 1`,
+	).Scan(&pu, &ms, &gt); err != nil {
+		t.Fatalf("select mount response: %v", err)
+	}
+	if pu != 1 || ms != 128 || gt != 1 {
+		t.Fatalf("bad mount response columns: position_uncertain=%d microsteps=%d guide_truncated=%d", pu, ms, gt)
+	}
+}

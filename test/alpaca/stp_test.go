@@ -29,22 +29,33 @@ func TestAbortSlew(t *testing.T) {
 	}
 }
 
-func TestStopCancelsQueuedGoto(t *testing.T) {
+// TestStopAfterRejectedGoto verifies there is no pending-GOTO queue under the
+// approved motion contract: a second GOTO during the first is rejected (BUSY →
+// InvalidOperation), AbortSlew stops the first, and no deferred movement
+// reappears afterwards.
+func TestStopAfterRejectedGoto(t *testing.T) {
 	c := newTestClient(t)
 	setTime(t, c)
 	c.putOK(t, "slewtocoordinatesasync",
 		url.Values{"RightAscension": {"6.0"}, "Declination": {"-60.0"}}, nil)
 	waitSlewing(t, c)
 
-	c.putOK(t, "slewtocoordinatesasync",
+	r, err := c.put("slewtocoordinatesasync",
 		url.Values{"RightAscension": {"7.0"}, "Declination": {"-50.0"}}, nil)
+	if err != nil {
+		t.Fatalf("second goto: %v", err)
+	}
+	if r.ErrorNumber != 1035 {
+		t.Errorf("goto during goto = ErrorNumber %d, want InvalidOperation (1035)", r.ErrorNumber)
+	}
 
 	c.putOK(t, "abortslew", nil, nil)
 	waitNotSlewing(t, c)
 
+	// The rejected GOTO must not be deferred and re-executed after the stop.
 	time.Sleep(5 * time.Second)
 	if mustBool(t, c, "slewing") {
-		t.Error("the cancelled goto re-appeared after the stop")
+		t.Error("a deferred movement re-appeared after the stop")
 	}
 }
 
