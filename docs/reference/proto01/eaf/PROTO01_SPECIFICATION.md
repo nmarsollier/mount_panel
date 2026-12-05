@@ -1,7 +1,9 @@
 # PROTO01 — EAF focuser wire protocol: technical specification
 
-**Status:** finalized for owner approval. Documentation only — no firmware,
-gateway, test or flashing-script changes are made by this document.
+**Status:** implemented in the firmware, flashing scripts and host test suite.
+The `mount_panel` gateway migration (detection, transport, wire contract,
+functional translation, error mapping) is specified here and tracked separately;
+it is not yet applied.
 
 **Repositories in scope:** `~/Dev/eaf_firmware` (this repo), `~/Dev/mount_panel`
 (gateway, EAF consumer), `~/Dev/mount_firmware` (reference PROTO01).
@@ -245,6 +247,11 @@ exceeds `UINT32_MAX`, maps to `OUT_OF_RANGE` (18). `|delta_steps| > 4294967295`
 10. destination outside `[min_counter, max_counter]` → `OUT_OF_RANGE` (18)
 11. `OK`
 
+Cache admission (identical replay / same-command-different-args collision, per
+`PROTO01_COMMON.md` §4) runs after steps 1–3 and before step 4: a cached id
+re-sent with different — even out-of-range — arguments answers `INVALID_REQUEST`
+(1), never `OUT_OF_RANGE`.
+
 ### 5.4 `10 STOP`
 
 Request: `10,<id>` — Response: `10,<id>,0`.
@@ -268,6 +275,12 @@ value.
 **`result=0` means the intent was accepted** (the flag and EN pin were set) — it
 is **not** a guarantee that the driver is physically enabled or that a fault was
 recovered.
+
+`enabled` is a **strict boolean** — exactly the single character `0` or `1` (per
+`PROTO01_COMMON.md` §6.2); `00`, `01` and any other token answer
+`INVALID_REQUEST` (1). When the motor control path cannot accept the intent at
+all (control mutex unavailable), ENABLE answers `ERROR_STATE` (13) instead of a
+false `OK`.
 
 - In ERROR: `enabled=1` sets the flag but leaves `state=error`; `enabled=0`
   releases torque but leaves `state=error` (`motors_transition_disable` applies
@@ -585,13 +598,13 @@ the §6 Alpaca error mapping. FAN/AMB stay on JSON.
 
 ## 11. Button-less flashing
 
-Preserved; the command is now CSV. `make flash`: build → `0,<id>,2\n` (HANDSHAKE,
+Preserved; the command is now CSV. `make flash`: build → `0,1,2\n` (HANDSHAKE,
 used only to authorize the session so BOOTLOADER can be sent; the response's
 `device_type`/`device_id`/`firmware_version` are **not** validated — flashing is
-independent of device identity) → `22,<id2>\n` (BOOTLOADER) → expect
-`22,<id2>,0\n` → wait for the ESP32-S3 ROM handshake (esptool `read-mac`,
+independent of device identity) → `22,2\n` (BOOTLOADER) → expect `22,2,0\n` →
+wait for the ESP32-S3 ROM handshake (esptool `read-mac`,
 `--no-reset --no-stub --connect-attempts 1`, used purely as a ROM-communication
-check). A missing `22,<id2>,0` is accepted only if the ROM responds; an explicit
+check). A missing `22,2,0` is accepted only if the ROM responds; an explicit
 rejection (a nonzero result, including `result=3`) aborts.
 `make flash-download` / `make enter-flash` are unchanged.
 
@@ -755,14 +768,12 @@ preserved); MoveTo absolute-destination + Position reporting corrected; STATE
 ### Remaining decisions
 
 1. **F7/F8 corrections** — implemented (§9.1/§9.2) with deterministic host tests
-   (§9.3, `test/host/`); the change is ready for owner review but not yet
-   committed or flashed.
-2. **Fault code consumers** — confirm the gateway maps `fault` (`1` recoverable /
-   `2` latched) to `Status.Health` as `"ok"`/`"power"`/`"fault"` (or a code);
-   latched (`2`) takes precedence.
-3. **`firmware_version` macro** — confirm introducing a named build macro (as the
-   mount's `MOUNT_FIRMWARE_VERSION`); the current `"0.1.0"` is a hard-coded
-   literal in `proto_capabilities.c`.
+   (§9.3, `test/host/`); committed in the current firmware baseline.
+2. **Fault code consumers** — the gateway maps `fault` (`1` recoverable /
+   `2` latched) to `Status.Health`; latched (`2`) takes precedence. Gateway-only,
+   part of the separate `mount_panel` migration.
+3. **`firmware_version` macro** — introduced as `EAF_FIRMWARE_VERSION`
+   (`main/proto/proto_internal.h`), mirroring the mount's `MOUNT_FIRMWARE_VERSION`.
 
 ---
 

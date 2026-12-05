@@ -3,25 +3,25 @@ package eafproto
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/proto"
 	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
-// handshakeTimeout is how long a candidate port gets to answer the
-// capabilities handshake during detection.
+// handshakeTimeout is how long a candidate port gets to answer the CSV handshake
+// during detection. A JSON accessory (or a non-EAF CSV device) does not answer
+// the EAF handshake, so a timeout or a wrong identity cleanly excludes it.
 const handshakeTimeout = 1500 * time.Millisecond
 
-var errNoAccessories = errors.New("no accessory controller found on any serial port")
+var errNoEAF = errors.New("no eaf found on any serial port")
 
-// Detect probes the serial ports and returns a client connected to the
-// accessory controller whose capabilities report the given device_id ("eaf",
-// "fan" or "amb"). Each candidate is claimed atomically before it is probed,
-// so a random device is never mistaken for the accessory and the mount detector
-// is never blocked by this one.
-func Detect(deviceID string) (*Client, error) {
+// Detect probes the serial ports and returns a client connected to the focuser.
+// Each candidate is claimed atomically before it is probed; a CSV HANDSHAKE with
+// device_type == ACCESSORY and device_id == "eaf" identifies the focuser. A CSV
+// device that answers with an incompatible version or a wrong identity is not
+// re-probed with JSON.
+func Detect() (*Client, error) {
 	proto.DetectMu.Lock()
 	defer proto.DetectMu.Unlock()
 
@@ -32,7 +32,6 @@ func Detect(deviceID string) (*Client, error) {
 
 	for _, name := range ports {
 		if !proto.ClaimPort(name) {
-			logx.Info(detectCtx(), "skip "+name+" (owned by another device)")
 			continue
 		}
 
@@ -42,30 +41,17 @@ func Detect(deviceID string) (*Client, error) {
 			continue
 		}
 
-		base := proto.NewClient(p, name, handshakeTimeout)
-		c := &Client{Client: base, session: newSession()}
-		caps, err := c.Capabilities()
-		if err == nil && isDevice(caps, deviceID) {
-			c.bootID = caps.BootID
+		base := proto.NewCSVClient(p, name, handshakeTimeout)
+		c := &Client{CSVClient: base}
+		if err := c.handshake(); err == nil {
 			base.SetTimeout(proto.DefaultTimeout)
 			return c, nil
-		}
-
-		if err != nil {
-			logx.Info(detectCtx(), "probe "+name+": "+err.Error())
 		} else {
-			logx.Info(detectCtx(), "probe "+name+": not a "+deviceID+" (device_id="+
-				caps.DeviceID+")")
+			logx.Info(detectCtx(), "probe "+name+": "+err.Error())
 		}
 		base.Close()
 	}
-	return nil, fmt.Errorf("%w (device_id=%s)", errNoAccessories, deviceID)
-}
-
-// isDevice reports whether a capabilities response identifies the expected
-// accessory controller, by the shared device_type field plus the device_id.
-func isDevice(caps *CapabilitiesResponse, deviceID string) bool {
-	return caps != nil && caps.DeviceType == "accessories" && caps.DeviceID == deviceID
+	return nil, errNoEAF
 }
 
 func detectCtx() context.Context {

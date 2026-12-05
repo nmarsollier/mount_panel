@@ -49,15 +49,15 @@ The single most important cross-repo fact discovered by this audit is an
 | MOUNT | CSV (reference) | CSV (done) |
 | FAN | **CSV** (`proto_csv.c`, JSON removed; HEAD `460d582` "CVS protocol") | JSON |
 | AMB | **CSV** (`proto_csv.c`, JSON removed; HEAD `69b4edf` "CSV Protocol (#1)") | JSON |
-| EAF | **JSON** (`proto_json.c`; CSV "not implemented yet") | JSON |
+| EAF | **CSV** (`proto_csv.c`/`proto_line.c`/…, JSON removed; HEAD `a4cee98` "CSV Implementation") — *updated by §25–§31* | JSON |
 
-**[verified]** `eaf_firmware/main/proto/README.md` still says "currently
-implemented JSON protocol … planned migration … not implemented yet", while
-`fan_firmware/main/proto/` and `amb_firmware/main/proto/` contain `proto_csv.c`/
-`proto_line.c` and no `proto_json.c`. Consequence: **the current gateway cannot
-talk to a freshly-flashed FAN or AMB at all** (they no longer speak JSON), so the
-gateway accessory migration is the critical path for those two devices; EAF can
-migrate in lockstep with its firmware.
+**[verified]** `fan_firmware/main/proto/` and `amb_firmware/main/proto/` contain
+`proto_csv.c`/`proto_line.c` and no `proto_json.c`. ~~`eaf_firmware/main/proto/README.md`
+still says "currently implemented JSON protocol … not implemented yet"~~ —
+**superseded**: the EAF `main/proto/README.md` now describes a positional CSV line
+protocol and `proto_json.c` is gone (see §25–§31). Consequence for EAF is now the
+reverse of the original finding: the EAF firmware already speaks CSV, and only the
+gateway EAF client still speaks JSON.
 
 Reusability is high. The shared CSV transport (`proto.CSVClient`) and the strict
 numeric/text parsers in `mountproto/parse.go` are device-independent and are the
@@ -590,8 +590,9 @@ test functions, several of the latter `t.Skip`ped.)
 1. **FAN/AMB firmware already speak CSV; the gateway does not.** A freshly-flashed
    FAN or AMB cannot be driven by the current JSON `eafproto`. The gateway
    accessory migration is the critical path for these two devices.
-2. **EAF firmware is still JSON.** EAF must migrate firmware and gateway in
-   lockstep (no CSV firmware exists yet to test against).
+2. ~~**EAF firmware is still JSON.**~~ — **superseded (see §25–§31):** the EAF
+   firmware has migrated to CSV, so the gateway EAF client can be built against a
+   real CSV device. The remaining gate is owner sign-off, not a missing firmware.
 
 **Functional risks:**
 
@@ -690,7 +691,7 @@ reported where the header and the decisions section disagree):
 |---|---|---|
 | `mount_firmware/docs/PROTO01_COMMON.md` | "finalized common contract … single normative source" (line 3) | **Approved / normative** |
 | `mount_firmware/docs/PROTO01_SPECIFICATION.md` | §15 "Approved decisions (resolved) … approved with the following decisions, all final … No open owner decisions remain"; header line 3 still reads "consolidated baseline for owner approval" (stale header) | **Approved** (owner acceptance recorded in `PROTO01_validation_report.md` "PROTO01.4 — accepted by the owner") |
-| `eaf_firmware/docs/PROTO01_SPECIFICATION.md` | "finalized for owner approval" (line 3); §15 lists 3 "Remaining decisions" | **NOT yet approved** — finalized, awaiting owner sign-off |
+| `eaf_firmware/docs/PROTO01_SPECIFICATION.md` | ~~"finalized for owner approval"~~ — **superseded** by HEAD `a4cee98`; the header now reads "implemented in the firmware, flashing scripts and host test suite" and the three "Remaining decisions" are resolved (F7/F8 committed, `firmware_version` macro introduced, `fault` mapping is gateway-side) | **Superseded** — re-verified in §25–§31 (see the readiness verdict) |
 | `fan_firmware/docs/PROTO01_SPECIFICATION.md` | "consolidated specification with owner-approved decisions" (line 3); §16 D1–D19 "final contracts" | **Owner decisions approved**; §17 lists 3 "Remaining genuinely unresolved technical items" |
 | `amb_firmware/docs/PROTO01_SPECIFICATION.md` | "owner decisions A–I approved (§15)" (line 3) but line 6 "no implementation … until the consolidated specification is approved"; §15 "Approved decisions (resolved, not to be reopened)" | **Owner decisions A–I approved**; full-spec approval wording is ambiguous (flagged) |
 
@@ -754,7 +755,7 @@ common requirement; no transport work is needed.
 
 ## 16. EAF command matrix and gap analysis
 
-### 16.1 Command matrix (derived from EAF spec §5–§8; **not approved — see §14**)
+### 16.1 Command matrix (derived from EAF spec §5–§8; **see §25–§31 for the current approval/implementation status**)
 
 Identity: `proto=2`, `device_type=1`, `device_id="eaf"`, `firmware_version` (build
 value, currently `"0.1.0"`), `boot_id` decimal u32. Enums: `state` {0 ready, 1
@@ -1094,22 +1095,29 @@ Firmware implementation status is reported **separately** from gateway readiness
 | Device | Spec approval | Firmware CSV impl. | Firmware unit tests | Python client / CDC | Physical validation | Known unresolved defects |
 |---|---|---|---|---|---|---|
 | MOUNT | **Approved** (§15) | ✅ reference (`proto_csv.c`) | ✅ `test/proto_unit/test_proto.c` + `test_dispatch.c` | ✅ `test/proto/client.py` + 222-case CDC suite | ✅ three profiles (owner) | E226/E228/E231 (documented, owner) |
-| EAF | **Not approved** | ❌ still JSON (`proto_json.c`; no `proto_csv.c`) | ❌ only motor `test/host/test_motors.c` | ⚠️ `scripts/flash.py`/`test_flash.py` (JSON) only | ❌ none | F1–F10 (spec §14) |
+| EAF | **Implemented** (§25–§31) | ✅ CSV committed (`proto_csv.c`/`proto_line.c`/`proto_frame.c`/`proto_session.c`/`proto_dispatch.c` + handlers; JSON removed) | ✅ `test/host` (29) + `test/proto_unit` (89+110) + `test/transport_unit` (23) | ✅ `scripts/flash.py` CSV BOOTLOADER + `test_flash.py` (17) | ❌ none | F1/F2/F7/F8 resolved; F6 resolved in code but still listed in spec §14 |
 | FAN | Owner decisions **approved** | ✅ CSV committed (`proto_csv.c`; JSON removed) | ✅ `test/proto_unit/` (dispatch/proto/fan/ds18b20/buttons/led/profile/runtime/usb_cdc) | ✅ `test/proto/client.py` + `test_csv_proto.py` + CDC suite; `scripts/csv_proto.py` | ⚠️ not recorded here | F11–F25 (spec §17: 3 unresolved) |
 | AMB | Decisions A–I **approved** | ✅ CSV committed (`proto_csv.c`; JSON removed) | ✅ `test/proto_unit/test_proto.c` + `test_dispatch.c` | ⚠️ `scripts/test_flash.py`/`test_runtime.py`; **no** CDC pytest suite | ⚠️ not recorded here | AMB08–AMB15, AMB39 (spec) |
 
 **Key conclusion:** FAN and AMB firmware are CSV-ready and unit-tested; their
-gateway side is the blocker. EAF firmware is still JSON, so EAF must migrate both
-sides in lockstep and its spec is not yet approved.
+gateway side was the blocker (since resolved in Phases 2–3). The EAF firmware has
+now also migrated to CSV (superseding the earlier "still JSON" finding — see
+§25–§31), so EAF no longer needs to migrate "both sides in lockstep" from JSON:
+the firmware side is done and the gateway side (Phase 4) awaits owner
+authorization.
 
 ---
 
 ## 21. Open questions
 
-1. **EAF `fault` → `Status.Health` mapping** (EAF §15 item 2): `"ok"`/`"power"`/
-   `"fault"` or a code; latched (2) precedence over recoverable (1)?
-2. **EAF `firmware_version` macro** (EAF §15 item 3): the hard-coded `"0.1.0"`
-   should become a named build macro; confirm before the gateway validates it.
+1. **EAF `fault` → `Status.Health` mapping** (EAF §14 "Remaining decisions" item 2): `"ok"`/`"power"`/
+   `"fault"` or a code; latched (2) precedence over recoverable (1)? **Now
+   gateway-only** — the spec states the gateway maps `fault` (`1` recoverable /
+   `2` latched) to `Status.Health` with latched precedence, as part of the
+   `mount_panel` migration (not a firmware decision).
+2. ~~**EAF `firmware_version` macro**~~ — **resolved**: the spec records
+   `EAF_FIRMWARE_VERSION` is introduced (`main/proto/proto_internal.h:15`,
+   `"0.1.0"`), mirroring the mount's `MOUNT_FIRMWARE_VERSION`.
 3. **FAN `Status.Power` and `FanView.PowerOK` provenance (AUD03):** both fields
    are absent from the FAN CSV STATE and were never emitted by the fan firmware
    (already `false` today). No authorized D3 constant exists to reconstruct them —
@@ -1123,16 +1131,20 @@ sides in lockstep and its spec is not yet approved.
 6. ~~**`boot_id` representation**~~ — **resolved (AUD02)**: preserved as the legacy
    8-hex string via lossless `%08x` conversion of the CSV u32; no schema migration
    and no external change.
-7. **EAF approval** — the EAF catalog is a proposal until signed off; confirm before
-   implementing the gateway EAF client.
+7. **EAF approval** — superseded by §25–§31: the catalog is no longer a "proposal"
+   (the spec header now reads "implemented" and the firmware speaks CSV), but an
+   explicit owner sign-off record is still absent; obtain it before the gateway
+   EAF client ships.
 
 ## 22. Blocking contract conflicts
 
 1. **FAN/AMB firmware already speak CSV; the gateway speaks JSON** — a freshly
    flashed FAN/AMB cannot be driven today. The gateway FAN/AMB clients are
    blocked on this audit's conclusions, not on firmware.
-2. **EAF spec is not approved** and EAF firmware is still JSON — no EAF gateway
-   work can start against a stable contract.
+2. ~~**EAF spec is not approved** and EAF firmware is still JSON~~ — **superseded**:
+   the EAF firmware now speaks CSV (JSON removed) and the spec header reads
+   "implemented" (§25–§31). The remaining EAF gateways are an explicit owner
+   sign-off and the `fault`→health mapping (item 3), not a JSON firmware.
 3. **EAF `health` removal vs. the gateway's `Status.Health` surface** — an external
    contract (UI/events) currently fed by a field the approved proposal drops;
    requires the owner's `fault`→health decision (open question 1) before the UI
@@ -1362,141 +1374,229 @@ modified; nothing was committed.*
 
 # EAF PROTO01 readiness verification (read-only firmware audit)
 
-Conducted 2026-12-05 against the authoritative `~/Dev/eaf_firmware` repository.
-No firmware, gateway, test, specification or flashing-script change was made.
-This section verifies §14/§16/§20 against the current firmware source and records
-the evidence that gates **Phase 4 (EAF CSV integration)**. It is an addendum, not
-a replacement, for those sections.
+Conducted 2026-12-05 against the authoritative `~/Dev/eaf_firmware` repository —
+**second pass**. The first pass (recorded at HEAD `a8ecda8`) found a JSON firmware
+and a "finalized for owner approval" spec; both have since changed, so this pass
+re-verifies §14/§16/§20 against the current source. No firmware, gateway, test,
+specification or flashing-script change was made; nothing was committed or flashed.
 
 ## 25. Repository baseline
 
 | Item | Value |
 |---|---|
 | Repository | `~/Dev/eaf_firmware` |
-| Branch | `main` (up to date with `origin/main`) |
-| HEAD commit (full SHA) | `a8ecda8735165dcfe037836ff276e00b916b8870` ("Docs") |
-| Working tree | clean (`git status` empty; `build/` and the host test binaries are gitignored) |
-| Implemented protocol | JSON (`proto=2`, `device_type="accessories"`, `device_id="eaf"`) — **not CSV** |
-| Firmware version | `"0.1.0"` (hard-coded literal in `proto_capabilities.c`) |
-| Specification SHA-256 | `aa7f7a4f7d9221d8bf12ba2cd7dda12d0c4d40d185ef3702c820378d059c2e51` |
-| Specification approval status | **"finalized for owner approval"** — not approved |
-| CSV implementation status | **Not implemented** (firmware still speaks length-prefixed JSON) |
+| Branch | `main` |
+| HEAD commit (full SHA) | `a4cee986f35c85ed178b63568e537fdb39d9a3cb` ("CSV Implementation") |
+| Working tree | clean (`git status --porcelain` empty) |
+| Implemented protocol | CSV PROTO01 (`proto=2`, `device_type=1`, `device_id="eaf"`) — JSON removed |
+| Firmware version | `"0.1.0"` via `EAF_FIRMWARE_VERSION` (`main/proto/proto_internal.h:15`) |
+| Specification SHA-256 | `609e99969173d0bb2f7f201059ddd8352d44d4338da1c4f5a243183743f37eb6` |
+| Specification approval status | header reads "implemented in the firmware, flashing scripts and host test suite" (no explicit owner-acceptance record) |
+| CSV implementation status | **Implemented** (full `main/proto/` CSV layer; `proto_json.c` gone) |
 
-The gateway reference snapshot
-`docs/reference/proto01/eaf/PROTO01_SPECIFICATION.md` is **byte-identical** to the
-authoritative document (matching SHA-256 above; `diff` empty), so no re-sync is
-required and no uncommitted specification change exists.
+The gateway reference snapshot was **re-synchronized this pass**: it was still the
+`a8ecda8` "finalized for owner approval" revision, so it was re-copied from the
+authoritative source and the SHA-256 re-verified identical (`609e999…` ==
+`609e999…`). The manifest (`docs/reference/proto01/README.md`) now records the
+`a4cee98` commit and the new digest. The current authoritative tree is clean.
 
 ## 26. Is the "draft" designation outdated?
 
-**No.** The draft / "finalized for owner approval" status accurately reflects the
-repository. Evidence, beyond the spec header itself:
+**Yes.** The "draft" / "finalized for owner approval" label carried by the previous
+snapshot is outdated: it described HEAD `a8ecda8`, which the current HEAD
+`a4cee98` ("CSV Implementation") supersedes. Concrete evidence beyond the header:
 
-- `CLAUDE.md` ("Current state"): *"Pending: … the PROTO01 CSV migration (planned …
-  the firmware still speaks the JSON protocol)."*
-- `main/proto/README.md`: *"This document describes the currently implemented JSON
-  protocol. The planned migration to a positional CSV protocol (PROTO01) … is not
-  implemented yet."*
-- `main/proto/proto_frame.c` frames length-prefixed JSON (`PROTO_MAX_FRAME = 2048`),
-  `proto_dispatch.c` routes JSON `type` families, and `proto_json.c` is the parser.
-  There is **no** `proto_csv.c` / `proto_line.c` in `eaf_firmware` (those files exist
-  only in the mount's reference implementation).
-- The spec header reads "Documentation only — no firmware, gateway, test or
-  flashing-script changes are made by this document," and §15 "Acceptance" is a
-  validation plan that has not been executed.
-- No owner-acceptance record exists for EAF, in contrast with MOUNT (owner-accepted
-  in `PROTO01_validation_report.md`), FAN (D1–D19 approved) and AMB (A–I approved).
+- The spec header (line 3) now reads **"implemented in the firmware, flashing
+  scripts and host test suite"**, and its §14 "Remaining decisions" are all
+  resolved: F7/F8 "committed in the current firmware baseline", the
+  `firmware_version` macro "introduced as `EAF_FIRMWARE_VERSION`", and the
+  `fault` mapping now described as gateway-side ("the gateway maps … part of the
+  separate `mount_panel` migration").
+- `CLAUDE.md` "Current state" records the CSV protocol as implemented
+  (`proto=2`, `device_id="eaf"`, handshake/capabilities/state/stop/move/reset/
+  enable/bootloader handlers), with the **gateway** migration as the outstanding
+  item — not the firmware.
+- `main/proto/` contains the full CSV layer (`proto_csv.c`, `proto_line.c`,
+  `proto_frame.c`, `proto_session.c`, `proto_dispatch.c`, `proto_capabilities.c`,
+  `proto_state.c`, `proto_action.c`, `proto_operation.c`); `proto_json.c` no
+  longer exists. `PROTO_MAX_LINE = 512` (`proto_line.h:21`), the stable command
+  ids `0/1/2/10/17/18/21/22` and result codes `0–4/13/18/20/30/31`
+  (`proto_csv.h`), the decimal-u32 `boot_id` (`proto_session.c`), and
+  `local_buttons` bit 4 → `flags = 63` (`proto_capabilities.c`) are all present.
+- The host, proto-unit and transport-unit suites described in `test/README.md`
+  exist and pass (§28), and the firmware compiles at HEAD (§28).
 
-The one nuance: the motor-layer concurrency corrections (§9.1 F8, §9.2 F7) **are**
-implemented and committed (`29ae63b` "CSV protocol"), so the spec's "implemented"
-labels for those two items are correct — but the CSV wire protocol itself is not.
+**The one caveat — approval, distinct from implementation.** The header says
+"implemented", not "owner-approved". Unlike MOUNT ("accepted by the owner"),
+FAN ("D1–D19 approved") and AMB ("A–I approved"), the EAF repo carries **no
+explicit owner-acceptance record** (no `PROTO01_validation_report.md`). The spec
+lists a set of "Owner decisions applied" (§14) — `INTERNAL=4` common, STOP→ERROR
+maps to `13`, `local_buttons=true` (`flags=63`), range errors → `18`, decimal
+`boot_id`, MaxIncrement alignment, MoveTo absolute-destination, STATE `fault` as
+a three-value code — but these are recorded as *applied* decisions, not an
+owner-signed acceptance. The "draft" designation is therefore outdated, but an
+explicit sign-off is still absent and must not be assumed.
 
-## 27. Specification vs implementation consistency
+## 27. Specification versus implementation consistency
 
-The CSV catalog (§5) is a forward contract, not a description of current firmware
-behaviour:
+The CSV catalog (§5) is now a description of the **implemented** firmware, not a
+forward contract. Verified against `main/proto/` and `main/motors/`:
 
-| Contract area | Spec (CSV target) | Firmware today (JSON) | Status |
+| Contract area | Spec | Firmware source | Status |
 |---|---|---|---|
-| Framing | positional CSV, `PROTO_MAX_LINE=512` | length-prefixed JSON, `PROTO_MAX_FRAME=2048` | not implemented |
-| `boot_id` | decimal uint32 | 8-hex string (`proto_boot_id_str`) | not implemented |
-| Result codes | numeric `0–4` + `13/18/20/30/31` | string codes (`BUSY`, `LIMIT`, …) | not implemented |
-| `expected_counter` | required on MOVE | optional (`has_expected`) | not implemented |
-| Idempotency cache | 8-entry CSV cache + handshake gate | action-id ring only | not implemented |
-| `local_buttons` | `flags` bit 4 = 1 (value 63) | JSON `local_buttons:false` (F1) | open, CSV-side |
-| Motor F8 (atomic `expected_counter`) | implemented | implemented (`motors_transition_reserve`) | **verified** |
-| Motor F7 (generation at reservation) | implemented | implemented (`motors_move.c` uses `reservation.generation`) | **verified** |
-| `firmware_version` macro | proposed (§15 item 3) | hard-coded `"0.1.0"` | open |
-| F6 `handle_restart` timer check | defect | **present** (`proto_action.c:190-191`) | open defect |
+| Framing | positional CSV, `PROTO_MAX_LINE=512` | `proto_line.h:21`, `proto_frame.c` | **verified** |
+| `boot_id` | decimal uint32 | `proto_session.c` (`esp_random()`, `%lu`) | **verified** |
+| Result codes | `0–4` + `13/18/20/30/31` | `proto_csv.h:30-40` | **verified** |
+| `expected_counter` | required on MOVE (int64) | `proto_action.c:107-143` (arity 4; both parse int64) | **verified** |
+| Idempotency cache | 8-entry + handshake gate | `proto_session.c` (`PROTO_SEEN_IDS 8`) | **verified** |
+| `local_buttons` | `flags` bit 4 = 1 → `63` | `proto_capabilities.c:12-15` | **verified** |
+| Handshake identity | `proto=2`, `device_type=1`, `device_id="eaf"` | `proto_dispatch.c:42-46` | **verified** |
+| STATE fields (9) | `boot_id,state,counter_steps,counter_valid,enabled,power,driver_ok,fault,op_status` | `proto_state.c:37-45` | **verified** |
+| `fault` 0/1/2, latched precedence | §5.2 | `proto_state.c:12-20` | **verified** |
+| MOVE precedence (arity→parse→cache→magnitude→error/busy/counter/disabled/limit) | §5.3 | `proto_action.c` + `motors_transition.c` | **verified** |
+| Motor F8 (atomic `expected_counter`) | §9.1 | `motors_transition.c:11-48` | **verified** |
+| Motor F7 (generation at reservation) | §9.2 | `motors_move.c:61-65` (`.generation = reservation.generation`) | **verified** |
+| `EAF_FIRMWARE_VERSION` macro | §14 item 3 | `proto_internal.h:15` | **verified** |
+| ENABLE strict boolean + ERROR_STATE on mutex unavailable | §5.5 | `proto_action.c:179-202`; `motors_enable.c:37-39` | **verified** |
+| RESET/BOOTLOADER timer check (F6) | §5.7 | `proto_action.c:66-80` (shared `proto_arm_timer`) | **resolved in code** (spec still lists F6 — §29) |
 
-F7/F8 were verified directly in the C source: `motors_transition_reserve`
-(`main/motors/motors_transition.c`) compares `expected_counter` and captures the
-generation and position under `motors_state_lock`; `motors_move.c` stores the
-reservation's generation/epoch into the command; `motors_command_queue.c` no longer
-re-stamps the generation. The passing host suite (below) confirms behaviour.
+The one genuine mismatch is **F6**: the code fixes it (both RESET and BOOTLOADER
+go through `proto_arm_timer`, which checks `esp_timer_start_once`), but the spec
+§5.7 and §14 still describe `handle_restart` as not checking it, with stale line
+references — a documentation lag, not a firmware defect (§29).
 
 ## 28. Validation evidence (executed and recorded)
+
+All documented host software targets were executed this pass (no flashing, no
+physical motion):
 
 | Target | Command | Result |
 |---|---|---|
 | Host motor regression | `make -f test/host/Makefile run` | **PASS** — 29 scenarios, "ALL TESTS PASSED" |
 | Host motor regression (UBSan) | `make -f test/host/Makefile ubsan` | **PASS** — 29 scenarios |
-| Firmware compile at HEAD | `. ~/.espressif/v6.0.1/esp-idf/export.sh && idf.py build` | **PASS** — `eaf_firmware.bin` 0x46960 bytes, 81% app partition free |
+| Protocol conformance | `make -C test/proto_unit test` | **PASS** — `test_proto` 89 checks, `test_dispatch` 110 checks, 0 failures |
+| Protocol conformance (UBSan) | `make -C test/proto_unit ubsan` | **PASS** — same counts |
+| USB transport conformance | `make -C test/transport_unit test` | **PASS** — 23 checks, 0 failures |
+| USB transport (UBSan) | `make -C test/transport_unit ubsan` | **PASS** — 23 checks |
+| Flashing workflow (host) | `python3 scripts/test_flash.py` | **PASS** — 17 tests, 0 failures/errors |
+| Firmware compile | `. ~/.espressif/v6.0.1/esp-idf/export.sh && idf.py build` | **PASS** — `eaf_firmware.bin` 0x42ff0 bytes, 82% app partition free |
 
 Toolchains: host `cc` = Apple clang 17.0.0 (clang-1700.6.4.2), `-std=c11`;
-firmware = xtensa-esp32s3-elf-gcc (esp-15.2.0), ESP-IDF v6.0.1.
+firmware = ESP-IDF v6.0.1 (xtensa-esp32s3). `test/proto_unit` compiles the
+production `main/proto/*.c` and asserts the complete §5.9 wire vectors for all
+eight commands; `test/transport_unit` compiles the real `main/usb_cdc/*.c`.
 
-**Distinguished (not executed / not present):**
+**Not executed / not present:**
 
-- CSV proto host suite (`test/proto`) — **absent** (spec §12 plans it only; the
-  existing `test/host` covers the motor layer, not the CSV dispatch/handlers).
-- CDC suite / Python CSV client — **absent** (`scripts/flash.py` /
-  `enter_download.py` are JSON flashing scripts; no `client.py` / `csv_proto.py`).
-- Physical / hardware validation — **no evidence**; nothing was flashed or moved.
-  The multi-core timing checklist in `test/README.md` is explicitly deferred.
-- `scripts/test_flash.py` — present but **not run** in this pass (JSON
-  flashing-workflow test; the no-flash boundary was respected).
+- **Physical / hardware validation — no evidence.** Nothing was flashed or moved;
+  the `test/README.md` "Remaining hardware validation checklist" (5 USB/power/
+  button stimulus items covering multi-core timing) is explicitly deferred and
+  is **not** claimed here.
+- **Python CDC test client** — the CSV `scripts/flash.py`/`enter_download.py`
+  exist, but no standalone Python CDC *test* client was exercised (only the
+  flashing-workflow host suite). The gateway-side CDC suite is a Phase 4
+  deliverable.
 
 ## 29. Documentation inconsistencies and remaining defects
 
-- **Spec §14 "Remaining decisions" #1** says the F7/F8 change is "not yet committed
-  or flashed." It **is** committed (`29ae63b`); only the firmware build (now done,
-  §28) and flash are outstanding. Minor internal staleness.
-- **Spec §14 audit references** `main/proto/proto_line.c` and `main/proto/proto_csv.c`,
-  which do not exist in `eaf_firmware` — they are the mount's CSV parser files and
-  describe the target CSV architecture, not the current EAF source.
-- **F1** — JSON `local_buttons:false` remains (`proto_capabilities.c:28`); the
-  approved CSV `flags=63` (bit 4 = 1) applies at CSV migration, not to the JSON.
-- **F6** — `handle_restart` does not check `esp_timer_start_once`
-  (`proto_action.c:190-191`), unlike `handle_bootloader` (`:212-215`). Real and
-  current in the JSON firmware; it carries into CSV unless corrected.
-- Open spec decisions (§15): `fault`→`Status.Health` mapping; `firmware_version`
-  build macro.
+- **Spec §14 "Confirmed defects" F6** — still lists `handle_restart` as not
+  checking `esp_timer_start_once` (`proto_action.c:183-199` vs `:203-223`), and
+  §5.7/§11 repeat it. The code now routes both RESET and BOOTLOADER through the
+  shared `proto_arm_timer` (`proto_action.c:66-80`), which checks both
+  `esp_timer_create` and `esp_timer_start_once`. **Code fixed, spec lagging** — a
+  spec-only correction, not a firmware defect.
+- **Gateway reference snapshot was stale** — it was the `a8ecda8` "finalized for
+  owner approval" revision; re-copied this pass (§25). Its "draft" label and three
+  open "Remaining decisions" no longer matched the firmware.
+- **`CLAUDE.md` Project definition** still says "USB CDC-ACM communication with
+  JSON messages" (`CLAUDE.md:18`) while its own "Current state" section says the
+  firmware now speaks CSV. A one-line doc-only correction remains in the firmware
+  repo (not touched here).
+- **No owner-acceptance record** — unlike MOUNT/FAN/AMB, the EAF repo has no
+  `PROTO01_validation_report.md`; the spec header records "implemented", not
+  "owner-approved" (§26).
+- **Gateway-only decisions outstanding** (not firmware defects): `fault` →
+  `Status.Health` mapping (latched precedence) and the §10 functional corrections
+  (optimistic position assignment, MoveTo absolute-destination retry,
+  unsynchronized MoveBy read-modify-write, hardcoded MaxIncrement) are specified
+  for the `mount_panel` migration and remain to be implemented.
 
 ## 30. Gateway integration readiness verdict
 
-**BLOCKED.** Concrete blockers:
+**READY WITH DOCUMENTATION CORRECTIONS.**
 
-1. **Firmware is still JSON** — the device speaks length-prefixed JSON, not CSV; a
-   gateway EAF CSV client has no device to talk to. EAF must migrate both sides in
-   lockstep (consistent with §20/§22).
-2. **Spec not approved** — the catalog is a proposal awaiting owner sign-off; the
-   three §15 decisions are open.
-3. **No CSV firmware test suite** exists to validate against; spec §12/§15
-   acceptance is not executed.
+- **Software integration readiness: READY.** The EAF firmware speaks CSV PROTO01
+  (JSON removed), the spec describes the implemented contract (command catalog,
+  result codes, handshake, enums, idempotency, EAF-specific semantics), and the
+  host/proto/transport/flash suites pass with the firmware compiling at HEAD.
+  There is now a real CSV device and a stable, implemented contract for the
+  gateway `Phase 4` client to target — the two blockers recorded in the previous
+  pass ("firmware still JSON", "no CSV test suite") are gone.
+- **Documentation corrections required:** (1) the gateway reference snapshot was
+  stale and has been re-synced (§25); (2) the firmware spec §5.7/§14 still list F6
+  as an open defect though the code is fixed — a spec-only correction for the
+  owner; (3) the earlier §14/§16/§20/§21/§22 rows in this audit are superseded by
+  this section.
+- **Approval evidence:** the spec lists a set of applied owner decisions (§14) and
+  its header now records implementation, but there is **no explicit
+  owner-acceptance record** comparable to MOUNT/FAN/AMB. Owner sign-off is still
+  recommended before Phase 4 ships; it is a governance step, not a technical
+  blocker.
+- **Physical product acceptance: NOT claimed.** No hardware validation has
+  occurred and none is asserted; the deferred multi-core timing checklist in
+  `test/README.md` remains open.
 
-Software-integration readiness is **blocked**. Physical product acceptance is a
-separate, later, owner-gated activity with no evidence today; it is **not** being
-claimed.
+Distinction: *software integration readiness* (CSV firmware + implemented spec +
+passing suites) is established; *physical product acceptance* (hardware motion,
+multi-core timing, owner acceptance) is not, and is a separate later activity.
 
 ## 31. Required owner decisions
 
-1. **Approve (sign off) the EAF spec** — lift "finalized for owner approval" to
-   approved before any gateway EAF work.
-2. **`fault` → `Status.Health` mapping** (§15 item 2): confirm `"ok"`/`"power"`/
-   `"fault"` (or a code), latched (`2`) precedence over recoverable (`1`).
-3. **`firmware_version` build macro** (§15 item 3): confirm introducing a named
-   macro (as the mount's `MOUNT_FIRMWARE_VERSION`).
-4. **Authorize the EAF CSV firmware migration** — the firmware and its `test/proto`
-   CDC suite must be implemented (including the JSON→CSV first-flash bootstrap for
-   flashing) before, or in lockstep with, the gateway client.
+1. **Sign off the EAF spec** — record an explicit owner acceptance (the header
+   currently says "implemented", not "approved"; no acceptance record exists). If
+   accepted, also update the spec to remove the stale F6 "Confirmed defect" (§29).
+2. **`fault` → `Status.Health` mapping** — confirm the gateway maps `fault`
+   (`1` recoverable / `2` latched) to `Status.Health` with latched precedence
+   (the spec already states this as the gateway behaviour; it is a gateway
+   decision).
+3. **Authorize Phase 4** — approve the start of the EAF gateway CSV migration
+   against the implemented contract (new `eafproto` CSV catalog
+   `0,1,2,10,17,18,21,22`, handshake detection `device_type==1 && device_id=="eaf"`,
+   the §10 functional corrections, and the §6 Alpaca error mapping).
+
+**Resolution (2026-12-05).** All three are now resolved: the owner approved
+**D1** (the current EAF spec) and **D2** (the exact fault→Health mapping
+`0→"ok"`, `1→"power"`, `2→"fault"`, firmware-authoritative latched precedence)
+and authorized the Phase 4 EAF CSV integration, which is now implemented and
+validated — see the implementation report §6.2 for the full record (command
+matrix, EAF-G01–EAF-G11 resolution table, validation results, remaining
+limitations). The firmware spec's stale F6 "Confirmed defect" remains a
+firmware-repo doc item, outside this gateway migration.
+
+The initial Phase 4 patch then passed static review with the accepted components
+preserved, and the targeted corrections **EAF-G04-B** (STOP queue behaviour),
+**EAF-G05-B** (capability representation policy), **EAF-G06-B** (MOVE session
+invalidation), **EAF-G08-B** (terminal transport closure), **EAF-G09-B**
+(overflow-safe arithmetic), **EAF-G10-B** (local/external error mapping) and
+**EAF-G12** (regression coverage) were applied and validated — see the
+implementation report §6.3 for the resolution table, exact test names and
+results. Independent static review of the corrected patch and physical
+validation remain pending.
+
+A further final-closure pass then closed **EAF-G05-C** (complete external
+representation validation — the lower/non-negative boundary) and **EAF-G08-C**
+(known terminal closure at publication boundaries), corrected the STOP comment,
+and re-verified the normative reference — see the implementation report §6.4 for
+the resolution table and the residual non-blocking observations EAF-R01–EAF-R04.
+
+**Static acceptance (final).** The final EAF correction patch has passed
+independent static review and **Phase 4 EAF CSV gateway integration is
+accepted**: EAF-G01–EAF-G12 accepted subject to the non-blocking residuals
+EAF-R01–EAF-R05 (EAF-R05 is recorded in the implementation report §6.5),
+EAF-G05-C and EAF-DOC01 closed, EAF-G08-C accepted, owner decisions D1 and D2
+approved. All four gateway device models are on CSV with independent static
+acceptance completed. Physical validation and final owner product acceptance
+remain pending; see the implementation report §6.5.
+
+No firmware, test, specification or flashing-script change was made by this pass;
+nothing was committed or flashed.

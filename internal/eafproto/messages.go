@@ -1,48 +1,47 @@
 package eafproto
 
-import "encoding/json"
+import "fmt"
 
-// Error is a rejected request: the accessory answered ok=false with an error
-// object {code, message, field}.
+// Error is a rejected request: the focuser answered with a nonzero result code.
+// The numeric code is stable and mapped to Alpaca error numbers by the caller.
 type Error struct {
-	Code    string  `json:"code"`
-	Message string  `json:"message"`
-	Field   *string `json:"field"`
+	Code uint8
+	Name string
 }
 
 func (e *Error) Error() string {
-	if e.Message != "" {
-		return e.Message
+	if e.Name != "" {
+		return e.Name
 	}
-	if e.Code != "" {
-		return e.Code
-	}
-	return "accessory protocol error"
+	return fmt.Sprintf("result %d", e.Code)
 }
 
-// envelope is the common fields of every accessory response. Error is kept raw
-// because the transport injects a string form on a lost link while the
-// accessory replies with the object form.
-type envelope struct {
-	Type  string          `json:"type"`
-	ID    uint32          `json:"id"`
-	OK    bool            `json:"ok"`
-	Error json.RawMessage `json:"error"`
+func errorForResult(result uint8) *Error {
+	return &Error{Code: result, Name: resultNames[result]}
 }
 
-// parseError turns a raw `error` field into an error, accepting both the
-// object form ({code,message,field}) and the transport's string form.
-func parseError(raw json.RawMessage) error {
-	if len(raw) == 0 || string(raw) == "null" {
-		return &Error{}
-	}
-	var e Error
-	if err := json.Unmarshal(raw, &e); err == nil {
-		return &e
-	}
-	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
-		return &Error{Message: s}
-	}
-	return &Error{Message: string(raw)}
+// invalidRequest reports a local request argument or serialization failure,
+// classified as the protocol's INVALID_REQUEST result (maps to the Alpaca
+// invalid-value error, never not-connected).
+func invalidRequest(format string, args ...any) error {
+	return &Error{Code: ResultInvalidRequest, Name: fmt.Sprintf(format, args...)}
+}
+
+// InvalidRequest reports a local argument validation failure (maps to the Alpaca
+// invalid-value error, never not-connected). It is the exported form of
+// invalidRequest, used by the model layer for cross-layer validation.
+func InvalidRequest(format string, args ...any) error {
+	return invalidRequest(format, args...)
+}
+
+// ProtocolError is a malformed response from the focuser: a line the gateway
+// cannot interpret (bad result field, unknown result code, wrong arity, or an
+// invalid payload field). It is distinct from a domain rejection (*Error) and
+// from a transport failure.
+type ProtocolError struct {
+	Msg string
+}
+
+func (e *ProtocolError) Error() string {
+	return e.Msg
 }

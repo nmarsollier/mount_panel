@@ -1,8 +1,9 @@
 package eaf
 
 import (
+	"github.com/nmarsollier/mount_panel/internal/eafproto"
 	"github.com/nmarsollier/mount_panel/internal/events"
-	"github.com/nmarsollier/mount_panel/internal/tools/logx"
+	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
 // FocuserView is the focuser subset shown in the UI.
@@ -24,61 +25,65 @@ type Status struct {
 	Focuser  FocuserView `json:"focuser"`
 }
 
-// Status aggregates the device and focuser readings. When the controller is
-// not connected it returns a zero snapshot with Detected=false.
+// healthFor maps the firmware fault enumeration to the owner-approved
+// Status.Health string (D2): none → "ok", recoverable (power) → "power",
+// latched (driver fault) → "fault". The firmware establishes the latched-over-
+// recoverable precedence; the gateway does not recalculate it.
+func healthFor(fault uint8) string {
+	switch fault {
+	case eafproto.FaultNone:
+		return "ok"
+	case eafproto.FaultRecoverable:
+		return "power"
+	case eafproto.FaultLatched:
+		return "fault"
+	default:
+		return "unknown"
+	}
+}
+
+// Status builds the focuser snapshot from a single STATE read. When the
+// controller is not connected it returns a zero snapshot with Detected=false.
+// The position cache is refreshed from the validated STATE (never optimistically
+// assigned). The event is recorded after the snapshot is committed, outside the
+// model locks.
 func (e *EAF) Status() Status {
 	st := Status{Detected: false, Health: "unknown"}
 
-	c, err := e.getConn()
+	s, err := e.fetchState()
 	if err != nil {
 		return st
 	}
+
 	st.Detected = true
-	st.BootID = c.BootID()
-
-	if dev, err := c.StateDevice(); err != nil {
-		logx.Warn(eafCtx(), "state/device: "+err.Error())
-	} else {
-		st.Power = dev.PowerExternalPresent
-		st.Health = dev.Health
-	}
-	if fs, err := c.StateFocuser(); err != nil {
-		logx.Warn(eafCtx(), "state/focuser: "+err.Error())
-	} else {
-		st.Focuser = FocuserView{
-			CounterSteps: fs.CounterSteps,
-			CounterValid: fs.CounterValid,
-			IsMoving:     fs.IsMoving,
-			OpStatus:     fs.OpStatus,
-			DriverOK:     fs.Driver.UartOK,
-			Enabled:      fs.Enabled,
-		}
-		/* Refresh the cached position/validity: the firmware is authoritative
-		 * and the UI polls this every second, keeping the cache in sync. */
-		e.mu.Lock()
-		e.position = int32(fs.CounterSteps)
-		e.positionValid = fs.CounterValid
-		e.mu.Unlock()
+	st.BootID = proto.BootIDHex(s.BootID)
+	st.Power = s.Power
+	st.Health = healthFor(s.Fault)
+	st.Focuser = FocuserView{
+		CounterSteps: s.CounterSteps,
+		CounterValid: s.CounterValid,
+		IsMoving:     s.State == "busy",
+		OpStatus:     s.OpStatus,
+		DriverOK:     s.DriverOK,
+		Enabled:      s.Enabled,
 	}
 
-	if st.Detected {
-		events.Record(events.Event{
-			Type:    events.TypeSensorReading,
-			Source:  events.SourceEAF,
-			Subject: "status",
-			Details: events.SensorEAF{
-				Detected:     st.Detected,
-				BootID:       st.BootID,
-				Power:        st.Power,
-				Health:       st.Health,
-				CounterSteps: st.Focuser.CounterSteps,
-				IsMoving:     st.Focuser.IsMoving,
-				OpStatus:     st.Focuser.OpStatus,
-				DriverOK:     st.Focuser.DriverOK,
-				Enabled:      st.Focuser.Enabled,
-			},
-		})
-	}
+	events.Record(events.Event{
+		Type:    events.TypeSensorReading,
+		Source:  events.SourceEAF,
+		Subject: "status",
+		Details: events.SensorEAF{
+			Detected:     st.Detected,
+			BootID:       st.BootID,
+			Power:        st.Power,
+			Health:       st.Health,
+			CounterSteps: st.Focuser.CounterSteps,
+			IsMoving:     st.Focuser.IsMoving,
+			OpStatus:     st.Focuser.OpStatus,
+			DriverOK:     st.Focuser.DriverOK,
+			Enabled:      st.Focuser.Enabled,
+		},
+	})
 
 	return st
 }
