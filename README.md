@@ -28,24 +28,30 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
   handles everything that is client-only.
 
 The full protocol spec lives in the firmware:
-[`main/proto/README.md`](https://github.com/nmarsollier/mount_firmware/blob/main/main/proto/README.md).
+[`docs/PROTO01_COMMON.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/PROTO01_COMMON.md) and
+[`docs/PROTO01_SPECIFICATION.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/PROTO01_SPECIFICATION.md).
 
 ---
 
 ## The protocol it consumes
 
-5 message families, frames `[u32 little-endian length][JSON UTF-8]`:
+The mount speaks the **PROTO01 restricted CSV protocol** over USB CDC-ACM: one
+LF-terminated line per message, `<cmd>,<id>[,<field>...]\n`, with numeric commands,
+states and errors and a mandatory handshake on every connect.
 
 | Family | Role |
 | --- | --- |
-| `capabilities` | identity + static capabilities (read once on connect) |
-| `state` | a coherent snapshot of the whole mount |
+| `capabilities` | identity + static capabilities (handshake + profile) |
+| `state` | a coherent snapshot of the whole mount (position, motion, limits, reference) |
 | `config` | read/edit persistent configuration (site, time, guide rates) |
 | `control` | desired continuous-motion state (tracking + manual) |
 | `action` | an operation with a beginning and an end (`stop`, `goto`, `guide`, `home`, `park`, `unpark`, `sync`†, `reset`, `move`, `limits`) |
+| `query` | pier-side and auxiliary queries |
 
-Each request carries an `id` (echoed in the response) and `boot_id` identifies
-reboots. `CONTROL` honours "omitted field = keep; speed 0 = stop".
+Each request carries a `u32` `id` echoed in the response; `boot_id` identifies
+firmware reboots; `result` is the single status field. The normative wire contract
+is the firmware's `docs/PROTO01_COMMON.md` / `docs/PROTO01_SPECIFICATION.md`
+(mirrored byte-for-byte in [`docs/reference/proto01/`](docs/reference/proto01/README.md)).
 
 ---
 
@@ -75,9 +81,10 @@ calling `mount` through **Wails bindings** (no HTTP). See the
 
 ### App responsibilities
 
-- **Connect to the ESP** (detection + reconnect): enumerates serial ports and does
-  a `capabilities` handshake to verify it is a mount; if it disconnects, it
-  reconnects automatically. Works on macOS and Windows.
+- **Connect to the ESP** (detection): enumerates serial ports and does a
+  `capabilities` handshake to verify it is a mount. If the link drops, reconnection
+  is **manual** (the operator re-connects from the UI); there is no automatic
+  reconnection (see E226). Works on macOS and Windows.
 - **Provide the time (SNTP)**: the ESP no longer syncs time (it has no network).
   This app sends the time to the ESP via `config.utc` on connect, on a new
   `boot_id`, when `state.time_valid` is false, and periodically (~1 h). Details in
@@ -138,13 +145,13 @@ that case Go could run its own SNTP, but normally `time.Now().UTC()` is enough.
 | Alpaca (ITelescopeV4) | ✅ implemented in `internal/alpaca` |
 | Desktop UI | ✅ implemented in `internal/ui` (Wails) |
 | UDP discovery (32227) | ✅ implemented in `internal/alpaca` |
-| Serial detection/reconnect | ✅ implemented in `internal/proto` + `internal/mount` |
+| Serial detection (manual reconnect) | ✅ implemented in `internal/proto` + `internal/mount` |
 | **Reset/reboot** the ESP | ✅ `action.reset` |
 | **Set current position as** (home/limits) | ✅ `action.limits` |
 | **Move N degrees relative** (Manual Slew) | ✅ `action.move` |
 
 Every desktop-UI command has a protocol equivalent. See the protocol at
-[`mount_firmware/main/proto/README.md`](https://github.com/nmarsollier/mount_firmware/blob/main/main/proto/README.md).
+[`mount_firmware/docs/PROTO01_SPECIFICATION.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/PROTO01_SPECIFICATION.md).
 
 ## Internal architecture (packages)
 
@@ -267,8 +274,9 @@ that PNG (keep it square so it is not distorted) and regenerate the resource wit
 `make winres` (requires `go install github.com/tc-hib/go-winres@latest`).
 
 The app **starts even when the mount is not connected**: it detects the serial
-port (enumerates the ports + `capabilities` handshake to verify it is a mount) and
-reconnects automatically once it is plugged in. Works on macOS and Windows.
+port (enumerates the ports + `capabilities` handshake to verify it is a mount).
+Reconnection after a drop is manual (re-connect from the UI). Works on macOS and
+Windows.
 
 Configuration via environment variables (see `internal/tools/env`):
 

@@ -40,6 +40,16 @@ const (
 	reportedPosDeg    = 0.1 // budget: reported position tolerance (deg)
 	pollInterval      = 250 * time.Millisecond
 	operationDeadline = 90 * time.Second
+
+	// homeDeadline is the FindHome wait bound (E231/E235). Under the MA05
+	// exact-HOME contract, HOME refines MRES until the step quantum divides both
+	// axis displacements (up to MOTORS_MAX_MICROSTEPS = 128), and that finer
+	// resolution caps the speed to 0.9 × GEN_NORMAL_PULSE_HZ × full_step_deg /
+	// (gear_ratio × m) (motors_motion_task.c). On BFT that is
+	// 0.9 × 20000 × 1.8 / (500 × 128) = 0.50625 °/s, so the 135° worst-case DEC
+	// return is ≈ 267 s; 300 s adds ramp + margin. It is a per-operation bound
+	// for HOME only, not a raise of the shared operationDeadline.
+	homeDeadline = 300 * time.Second
 )
 
 // ASCOM PierSide values.
@@ -525,6 +535,19 @@ func gotoArrival(t *testing.T, c *Client, ra, dec float64) radec {
 	final := waitNotSlewing(t, c)
 	assertAngularClose(t, final.ra, final.dec, ra, dec, reportedPosDeg, "goto arrival")
 	return final
+}
+
+// findHome issues FindHome, waits for the speed-capped HOME to complete and
+// asserts AtHome. HOME is asynchronous and, at the exact-origin resolution, can
+// exceed the 90 s operationDeadline (see homeDeadline), so every normal findhome
+// wait uses the HOME-specific bound.
+func findHome(t *testing.T, c *Client) {
+	t.Helper()
+	c.putOK(t, "findhome", nil, nil)
+	waitNotSlewing(t, c, homeDeadline)
+	if !mustBool(t, c, "athome") {
+		t.Error("athome not true after findhome")
+	}
 }
 
 // ── small helpers ─────────────────────────────────────────────────

@@ -21,44 +21,29 @@ func TestHomeParkCelestialDistinct(t *testing.T) {
 
 func TestFindHomeFromPosition(t *testing.T) {
 	c := newTestClient(t)
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+	setupSiteTime(t, c)
 	c.putOK(t, "slewtocoordinatesasync",
 		url.Values{"RightAscension": {"6.0"}, "Declination": {"-60.0"}}, nil)
 	waitNotSlewing(t, c)
 
-	c.putOK(t, "findhome", nil, nil)
-	waitNotSlewing(t, c)
-	if mustBool(t, c, "slewing") {
-		t.Error("slewing not false after findhome")
-	}
-	if !mustBool(t, c, "athome") {
-		t.Error("athome not true after findhome")
-	}
+	findHome(t, c)
 }
 
 func TestFindHomeWhenAlreadyHome(t *testing.T) {
 	c := newTestClient(t)
-	c.putOK(t, "findhome", nil, nil)
-	waitNotSlewing(t, c)
-	if !mustBool(t, c, "athome") {
-		t.Error("athome not true")
-	}
+	findHome(t, c)
 }
 
 func TestFindHomeFromVariousPositions(t *testing.T) {
 	for _, pos := range [][2]float64{{6.0, -60.0}, {8.0, -45.0}, {10.0, -70.0}} {
 		t.Run(fs(pos[0])+"h/"+fs(pos[1]), func(t *testing.T) {
 			c := newTestClient(t)
-			c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+			setupSiteTime(t, c)
 			c.putOK(t, "slewtocoordinatesasync",
 				url.Values{"RightAscension": {fs(pos[0])}, "Declination": {fs(pos[1])}}, nil)
 			waitNotSlewing(t, c)
 
-			c.putOK(t, "findhome", nil, nil)
-			waitNotSlewing(t, c)
-			if !mustBool(t, c, "athome") {
-				t.Error("athome not true (axis position not verifiable via Alpaca)")
-			}
+			findHome(t, c)
 		})
 	}
 }
@@ -72,11 +57,7 @@ func TestFindHomeInTracking(t *testing.T) {
 			c.putOK(t, "trackingrate", url.Values{"TrackingRate": {uitoa(uint32(rate))}}, nil)
 			waitTracking(t, c, true)
 
-			c.putOK(t, "findhome", nil, nil)
-			waitNotSlewing(t, c)
-			if !mustBool(t, c, "athome") {
-				t.Error("athome not true")
-			}
+			findHome(t, c)
 			if mustBool(t, c, "tracking") {
 				t.Error("home should not resume tracking")
 			}
@@ -86,14 +67,10 @@ func TestFindHomeInTracking(t *testing.T) {
 
 func TestFindHomeMidGoto(t *testing.T) {
 	c := newTestClient(t)
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+	setupSiteTime(t, c)
 	c.putOK(t, "slewtocoordinatesasync",
 		url.Values{"RightAscension": {"6.0"}, "Declination": {"-60.0"}}, nil)
 	waitSlewing(t, c)
 
-	c.putOK(t, "findhome", nil, nil)
-	waitNotSlewing(t, c)
-	if !mustBool(t, c, "athome") {
-		t.Error("home mid-goto did not return home")
-	}
+	findHome(t, c)
 }

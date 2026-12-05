@@ -8,9 +8,10 @@ This gateway talks to four ESP32-S3 devices over USB CDC-ACM. Each firmware live
 in its own local repo:
 
 - **`~/Dev/mount_firmware`** — mount firmware (the BFT fork mount). Serial protocol
-  spec in `main/proto/README.md`, rules in `CLAUDE.md`.
+  spec in `docs/PROTO01_SPECIFICATION.md` (common rules in `docs/PROTO01_COMMON.md`),
+  rules in `CLAUDE.md`.
 - **`~/Dev/eaf_firmware`** — focuser firmware (`device_id="eaf"`). Serial protocol
-  spec in `main/proto/README.md`.
+  spec in `docs/PROTO01_SPECIFICATION.md`.
 - **`~/Dev/fan_firmware`** — primary-mirror fan + mirror temperature firmware
   (`device_id="fan"`).
 - **`~/Dev/amb_firmware`** — ambient temperature/humidity + vibration firmware
@@ -25,10 +26,11 @@ exact message formats or what each device exposes — look there.
 - Desktop gateway and UI for the BFT mount (the `mount_firmware` firmware).
 - Replaces the HTTP/Alpaca server that currently runs inside the ESP32-S3.
 - Talks to the mount and the three accessory controllers (focuser, fan,
-  temperature/vibration) over **USB CDC-ACM serial protocols** (length + JSON)
-  and exposes **ASCOM Alpaca** (N.I.N.A., PHD2) + a **desktop UI (Wails)**.
-- The protocol specs live in the firmware: `mount_firmware/main/proto/README.md`,
-  `eaf_firmware/main/proto/README.md`, etc.
+  temperature/vibration) over a **USB CDC-ACM CSV serial protocol** and exposes
+  **ASCOM Alpaca** (N.I.N.A., PHD2) + a **desktop UI (Wails)**.
+- The protocol specs live in the firmware: `mount_firmware/docs/PROTO01_SPECIFICATION.md`
+  (shared rules in `docs/PROTO01_COMMON.md`), and each accessory firmware's own
+  `docs/PROTO01_SPECIFICATION.md`; all are mirrored in `docs/reference/proto01/` here.
 
 ## Architecture
 
@@ -43,19 +45,20 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
                             ui ──▶ Amb ──▶ EAFProto ─────────────────────┘
 ```
 
-- **proto/** — shared serial transport: framing (u32 LE length + JSON), port
-  opening and a generic request/response correlator by `id`. Knows nothing about
-  the mount or accessory message contracts.
-- **mountproto/** — the mount message contract: the 5 families (`capabilities`,
-  `state`, `config`, `control`, `action`) as typed requests, plus mount port
-  detection (`capabilities` handshake).
+- **proto/** — shared serial transport: CSV line framing, strict framing and
+  field validation, port opening and a generic request/response correlator by
+  `id`. Knows nothing about the mount or accessory message contracts.
+- **mountproto/** — the mount message contract: the 6 families (`capabilities`,
+  `state`, `config`, `control`, `action`, `query`) as typed CSV requests, plus
+  mount port detection (handshake).
 - **eafproto/** — the accessory message contract, shared by the three accessory
   devices: `proto=2`, `device_type="accessories"`, a `target`/`action`/`op`/
   `params` envelope with `session`/`boot_id`. Port detection matches the
   `device_id` (`eaf`/`fan`/`amb`).
-- **mount/** — mount model: manages the connection (detection, **auto-reconnect**
-  and hot-unplug detection) and translates high-level operations (slew, move
-  axis, guide, track, park…) into `mountproto` calls. No state cache.
+- **mount/** — mount model: manages the connection (detection and hot-unplug
+  detection; reconnection is **manual** — see E226) and translates high-level
+  operations (slew, move axis, guide, track, park…) into `mountproto` calls. No
+  state cache.
 - **eaf/** — focuser model: manages its serial link and exposes focuser
   operations to the UI. No state cache.
 - **fan/** — fan model: manages its serial link and exposes fan and

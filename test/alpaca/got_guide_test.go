@@ -13,8 +13,7 @@ func TestPulseGuideDuringGoto(t *testing.T) {
 	setupSiteTime(t, c)
 
 	// home first so the following goto is always a large, in-flight move
-	c.putOK(t, "findhome", nil, nil)
-	waitNotSlewing(t, c)
+	findHome(t, c)
 
 	c.putOK(t, "slewtocoordinatesasync",
 		url.Values{"RightAscension": {"6.0"}, "Declination": {"-60.0"}}, nil)

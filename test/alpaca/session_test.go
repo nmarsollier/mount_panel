@@ -17,6 +17,11 @@ func TestProlongedMixedSession(t *testing.T) {
 	setupSiteTime(t, c)
 	other := newClient()
 
+	// Establish a reachable observation position away from the celestial pole
+	// before tracking and guiding. At HOME a fork sits on the pole (dec_axis =
+	// 0°), where a DEC PulseGuide is rejected as out_of_range (E232).
+	gotoArrival(t, c, 6.0, -60.0)
+
 	c.putOK(t, "tracking", url.Values{"Tracking": {"true"}}, nil)
 	waitTracking(t, c, true)
 
@@ -53,6 +58,5 @@ func TestProlongedMixedSession(t *testing.T) {
 	}
 
 	// return to a known state so later tests start from home
-	c.putOK(t, "findhome", nil, nil)
-	waitNotSlewing(t, c)
+	findHome(t, c)
 }

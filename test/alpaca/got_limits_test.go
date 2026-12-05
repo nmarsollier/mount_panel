@@ -19,8 +19,8 @@ func TestGotoBeyondDecLimitRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.ErrorNumber == 0 {
-		t.Error("goto to DEC=80° was accepted")
+	if r.ErrorNumber != 1025 {
+		t.Errorf("goto to DEC=80° = ErrorNumber %d, want InvalidValue (1025)", r.ErrorNumber)
 	}
 	if mustBool(t, c, "slewing") {
 		t.Error("rejected goto left slewing active")
@@ -47,11 +47,11 @@ func TestGotoReturnsToValidAfterRejection(t *testing.T) {
 	}
 }
 
+// TestGotoToExactDecLimit exercises a goto exactly at the +DEC mechanical limit.
+// That limit is profile-specific (German ±150° vs BFT fork −135..+50°) and the
+// Alpaca bridge does not expose it, so the exact-boundary case cannot be
+// expressed here. It is covered profile-aware by the firmware CDC suite
+// (test_got_limits.py::test_goto_to_exact_dec_limit).
 func TestGotoToExactDecLimit(t *testing.T) {
-	c := newTestClient(t)
-	setupSiteTime(t, c)
-	lst := mustFloat(t, c, "siderealtime")
-	// RA = LST → HA = 0; DEC=+60 → dec_axis = ±150 (the limit)
-	final := gotoArrival(t, c, lst, 60.0)
-	assertAngularClose(t, final.ra, final.dec, lst, 60.0, 0.1, "DEC=+60")
+	t.Skip("exact DEC-limit boundary is profile-specific; covered by the firmware CDC suite (test_got_limits.py)")
 }
