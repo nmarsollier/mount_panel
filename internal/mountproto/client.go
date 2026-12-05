@@ -102,14 +102,14 @@ func (c *Client) handshake() error {
 	}
 
 	// The identity and version text are percent-decoded and validated (E200).
-	deviceID, err := decodeText(resp.Fields[2], maxDeviceID)
+	deviceID, err := proto.DecodeText(resp.Fields[2], maxDeviceID)
 	if err != nil {
 		return fmt.Errorf("device_id: %w", err)
 	}
 	if !knownDeviceIDs[deviceID] {
 		return fmt.Errorf("unrecognized device_id %q", deviceID)
 	}
-	firmwareVersion, err := decodeText(resp.Fields[3], maxFirmwareVersion)
+	firmwareVersion, err := proto.DecodeText(resp.Fields[3], maxFirmwareVersion)
 	if err != nil {
 		return fmt.Errorf("firmware_version: %w", err)
 	}

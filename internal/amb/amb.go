@@ -1,8 +1,8 @@
-// Package amb models the ambient temperature/humidity and vibration module
-// that hangs off the BFT mount over its own USB CDC-ACM link. It mirrors the
-// eaf package: a singleton that keeps the serial link up and translates
-// high-level operations into eafproto calls. No state cache: every read fetches
-// a fresh snapshot.
+// Package amb models the ambient temperature/humidity and vibration module that
+// hangs off the BFT mount over its own USB CDC-ACM link. It mirrors the fan
+// package: a singleton that keeps the CSV serial link up and translates
+// high-level operations into ambproto calls. No state cache, except a rolling
+// vibration history for the UI chart (history.go).
 package amb
 
 import (
@@ -10,7 +10,8 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/nmarsollier/mount_panel/internal/eafproto"
+	"github.com/nmarsollier/mount_panel/internal/ambproto"
+	"github.com/nmarsollier/mount_panel/internal/proto"
 	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
@@ -21,9 +22,10 @@ var errNotConnected = errors.New("ambient module not connected")
 // Amb is the model of the ambient/vibration module: it manages the serial
 // connection and exposes the ambient and vibration readings to the UI.
 type Amb struct {
-	mu sync.RWMutex
+	mu   sync.RWMutex
+	opMu sync.Mutex // serialises complete AMB operations (request + parse + session check)
 
-	conn       *eafproto.Client // nil = disconnected
+	conn       *ambproto.Client // nil = disconnected
 	serialPort string
 	connecting bool
 
@@ -35,6 +37,10 @@ type Amb struct {
 	averagePeriod float64
 
 	connected bool // logical client link (Alpaca Connected)
+
+	// boot identity, for restart detection (boot_id may legitimately be zero).
+	bootID    uint32
+	bootIDSet bool
 }
 
 var (
@@ -45,6 +51,21 @@ var (
 // Get returns the singleton ambient model. It is non-nil after Init.
 func Get() *Amb {
 	return inst
+}
+
+// SetInstance replaces the singleton with a. It is the minimum test seam for
+// cross-package integration tests that inject a simulated session; production
+// code uses Init. It cannot introduce invalid state beyond what a test
+// explicitly provides.
+func SetInstance(a *Amb) {
+	inst = a
+}
+
+// NewForTest builds a connected Amb over the given client with the given boot
+// identity, for integration tests. All values are provided explicitly, so it
+// cannot introduce invalid production state.
+func NewForTest(conn *ambproto.Client, bootID uint32) *Amb {
+	return &Amb{conn: conn, bootID: bootID, bootIDSet: true}
 }
 
 // Init starts the ambient model. It makes a single startup connection
@@ -96,7 +117,7 @@ func (t *Amb) Disconnect() {
 
 // watch tears the link down when the reader notices it has dropped. The link is
 // not reconnected automatically: the user re-connects from the UI.
-func (t *Amb) watch(c *eafproto.Client) {
+func (t *Amb) watch(c *ambproto.Client) {
 	<-c.Done()
 	reason := ""
 	if err := c.Err(); err != nil {
@@ -106,48 +127,145 @@ func (t *Amb) watch(c *eafproto.Client) {
 	t.disconnect(c)
 }
 
-// tryConnect opens and verifies the ambient module.
-func (t *Amb) tryConnect() (*eafproto.Client, error) {
+// tryConnect opens the serial link (handshake) and completes the session
+// initialization (a non-destructive STATE_DEVICE read that confirms the boot
+// identity).
+func (t *Amb) tryConnect() (*ambproto.Client, error) {
 	var (
-		c   *eafproto.Client
+		c   *ambproto.Client
 		err error
 	)
 	if t.serialPort != "" {
-		c, err = eafproto.Open(t.serialPort)
+		c, err = ambproto.Open(t.serialPort)
 	} else {
-		c, err = eafproto.Detect("amb")
+		c, err = ambproto.Detect()
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	t.mu.Lock()
-	t.conn = c
-	t.mu.Unlock()
+	if err := t.initSession(c); err != nil {
+		c.Close()
+		return nil, err
+	}
 
-	logx.Info(ambCtx(), "connected on "+c.PortName()+" boot="+c.BootID())
+	logx.Info(ambCtx(), "connected on "+c.PortName()+" boot="+proto.BootIDHex(c.Identity().BootID))
 	return c, nil
 }
 
-// disconnect closes the client and clears the connection.
-func (t *Amb) disconnect(c *eafproto.Client) {
-	c.Close()
+// initSession completes the session initialization on an already-opened client:
+// a non-destructive STATE_DEVICE read whose boot_id must agree with the
+// handshake. STATE_VIBRATION is deliberately not read here — it is a
+// read-and-reset command and would consume an accumulation window. The client
+// is not closed here; the caller owns the error path.
+func (t *Amb) initSession(c *ambproto.Client) error {
+	dev, err := c.StateDevice()
+	if err != nil {
+		return err
+	}
+	if dev.BootID != c.Identity().BootID {
+		return errors.New("boot_id mismatch during initialization")
+	}
+
 	t.mu.Lock()
+	t.conn = c
+	t.bootID = c.Identity().BootID
+	t.bootIDSet = true
+	t.mu.Unlock()
+	return nil
+}
+
+// detachLocked clears the session state; the caller must hold t.mu. The
+// vibration history is cleared on this path too (a boot_id change is caused
+// exclusively by a reboot, which necessarily drops the USB link; clearing the
+// history preserves the existing disconnect behaviour — AMB spec §13.5).
+func (t *Amb) detachLocked(c *ambproto.Client) {
 	if t.conn == c {
 		t.conn = nil
+		t.history = nil
 	}
-	t.history = nil
+}
+
+// disconnect detaches the client atomically and closes the transport outside the
+// model mutex. An obsolete client is only closed and never modifies the current
+// session.
+func (t *Amb) disconnect(c *ambproto.Client) {
+	t.mu.Lock()
+	t.detachLocked(c)
 	t.mu.Unlock()
+	c.Close()
 }
 
 // getConn returns the current serial connection, or an error when disconnected.
-func (t *Amb) getConn() (*eafproto.Client, error) {
+func (t *Amb) getConn() (*ambproto.Client, error) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	if t.conn == nil {
 		return nil, errNotConnected
 	}
 	return t.conn, nil
+}
+
+// current reports whether c is still the model's current session.
+func (t *Amb) current(c *ambproto.Client) bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.conn == c
+}
+
+// fetchEnvironment returns a fresh environment snapshot (the ambient/humidity/
+// dew-point read shared by the Alpaca and UI paths). It never reads vibration,
+// so the Alpaca environment handlers cannot consume an accumulation window
+// (AUD04). The operation is serialised by opMu; a stale-client read is rejected.
+func (t *Amb) fetchEnvironment() (*ambproto.EnvironmentResponse, error) {
+	t.opMu.Lock()
+	defer t.opMu.Unlock()
+
+	c, err := t.getConn()
+	if err != nil {
+		return nil, err
+	}
+	env, err := c.StateEnvironment()
+	if err != nil {
+		t.onSessionError(c, err)
+		return nil, err
+	}
+
+	if !t.current(c) {
+		return nil, errNotConnected
+	}
+	return env, nil
+}
+
+// onSessionError invalidates the session when err means the firmware no longer
+// authorises it (HANDSHAKE_REQUIRED) or the transport has terminally closed, so
+// the next connect re-handshakes. A recoverable command failure (a domain result
+// code) or a protocol error leaves the transport open and the session current,
+// so it never disconnects on those.
+func (t *Amb) onSessionError(c *ambproto.Client, err error) {
+	if isHandshakeRequired(err) || sessionDead(c) {
+		t.disconnect(c)
+	}
+}
+
+// sessionDead reports whether the client's transport has terminally closed: the
+// reader exited and Done is closed (a read error, timeout, short write, or an
+// explicit close). It distinguishes terminal closure from a recoverable command
+// failure or protocol error, which leave Done open.
+func sessionDead(c *ambproto.Client) bool {
+	select {
+	case <-c.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+// isHandshakeRequired reports whether err is the firmware's HANDSHAKE_REQUIRED
+// result.
+func isHandshakeRequired(err error) bool {
+	var pe *ambproto.Error
+	return errors.As(err, &pe) && pe.Code == ambproto.ResultHandshakeRequired
 }
 
 // IsConnected reports whether the serial link to the ambient module is up.

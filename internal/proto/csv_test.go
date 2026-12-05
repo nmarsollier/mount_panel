@@ -521,3 +521,59 @@ func TestCSVParseLineHeaderWidthBound(t *testing.T) {
 		t.Fatal("25-byte result should be correlated malformed")
 	}
 }
+
+// The transport preserves intermediate and trailing empty CSV fields; legality
+// of an empty field is decided by each command catalog, never by the splitter.
+func TestCSVParseLinePreservesEmptyFields(t *testing.T) {
+	r, err := parseCSVLine("2,7,0,,123", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Fields) != 2 || r.Fields[0] != "" || r.Fields[1] != "123" {
+		t.Fatalf("intermediate empty field lost: %+v", r)
+	}
+
+	r, err = parseCSVLine("2,7,0,1,,", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Fields) != 3 || r.Fields[0] != "1" || r.Fields[1] != "" || r.Fields[2] != "" {
+		t.Fatalf("trailing empty fields lost: %+v", r)
+	}
+}
+
+// A line of exactly CSVMaxLine payload bytes (terminators excluded) is accepted
+// with either LF or CRLF; one byte more is a framing error and the scanner
+// resynchronises at the next LF (SHARED01).
+func TestCSVLineScannerMaxLineBoundary(t *testing.T) {
+	exact := strings.Repeat("a", CSVMaxLine)
+	cases := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{"512+LF accepted", exact + "\n", []string{exact}},
+		{"512+CRLF accepted", exact + "\r\n", []string{exact}},
+		{"513+LF rejected+recover", strings.Repeat("a", CSVMaxLine+1) + "\nok\n", []string{"ok"}},
+		{"513+CRLF rejected+recover", strings.Repeat("a", CSVMaxLine+1) + "\r\nok\n", []string{"ok"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var s csvLineScanner
+			var got []string
+			s.push([]byte(tc.in), func(l string, tr bool) {
+				if !tr {
+					got = append(got, l)
+				}
+			})
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %d lines, want %d: %v", len(got), len(tc.want), got)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("line %d = %q, want %q", i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}

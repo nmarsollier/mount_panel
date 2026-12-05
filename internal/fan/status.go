@@ -2,7 +2,7 @@ package fan
 
 import (
 	"github.com/nmarsollier/mount_panel/internal/events"
-	"github.com/nmarsollier/mount_panel/internal/tools/logx"
+	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
 // FanView is the fan subset shown in the UI.
@@ -17,7 +17,7 @@ type FanView struct {
 }
 
 // MirrorView is the mirror-temperature subset shown in the UI. A nil field
-// means the sensor is absent or faulted; the frontend renders it as "—".
+// means the sensor has no valid reading; the frontend renders it as "—".
 type MirrorView struct {
 	Error   *string  `json:"error"`
 	MirrorC *float64 `json:"mirror_c"`
@@ -33,45 +33,41 @@ type Status struct {
 	Mirror   MirrorView `json:"mirror"`
 }
 
-// Status aggregates the device, fan and mirror readings. When the controller is
-// not connected it returns a zero snapshot with Detected=false.
+// Status builds the fan snapshot from a single STATE read. The owner-approved
+// AUD03 compatibility policy applies: Status.Power and FanView.PowerOK are
+// legacy compatibility placeholders (always false), Status.Health is the
+// reconstructed "ok" constant, and FanView.Power is the actual relay state. The
+// mirror temperature is reported only when mirror_valid, never as a fabricated
+// zero.
 func (f *Fan) Status() Status {
 	st := Status{Detected: false, Health: "unknown"}
 
-	c, err := f.getConn()
+	s, err := f.fetchState()
 	if err != nil {
 		return st
 	}
-	st.Detected = true
-	st.BootID = c.BootID()
 
-	if dev, err := c.StateDevice(); err != nil {
-		logx.Warn(fanCtx(), "state/device: "+err.Error())
-	} else {
-		st.Power = dev.PowerExternalPresent
-		st.Health = dev.Health
+	st.Detected = true
+	st.BootID = proto.BootIDHex(s.BootID)
+	st.Power = false // AUD03: historical compatibility placeholder
+	st.Health = "ok" // AUD03: reconstructed constant
+
+	rpm := int(s.RPM)
+	st.Fan = FanView{
+		Error:       nil,
+		Mode:        s.Mode,
+		Power:       s.Power, // actual relay state
+		Speed:       int(s.Speed),
+		ManualSpeed: int(s.ManualSpeed),
+		PowerOK:     false, // AUD03: historical compatibility placeholder
+		RPM:         &rpm,
 	}
-	if fan, err := c.StateFan(); err != nil {
-		logx.Warn(fanCtx(), "state/fan: "+err.Error())
-	} else {
-		st.Fan = FanView{
-			Error:       fan.Error,
-			Mode:        fan.Mode,
-			Power:       fan.Power,
-			Speed:       fan.Speed,
-			ManualSpeed: fan.ManualSpeed,
-			PowerOK:     fan.PowerAvailable,
-			RPM:         fan.RPM,
-		}
+
+	var mirrorC *float64
+	if s.MirrorValid {
+		mirrorC = &s.MirrorC
 	}
-	if env, err := c.StateEnvironment(); err != nil {
-		logx.Warn(fanCtx(), "state/environment: "+err.Error())
-	} else {
-		st.Mirror = MirrorView{
-			Error:   env.Error,
-			MirrorC: env.MirrorC,
-		}
-	}
+	st.Mirror = MirrorView{Error: nil, MirrorC: mirrorC}
 
 	if st.Detected {
 		events.Record(events.Event{

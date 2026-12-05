@@ -399,16 +399,10 @@ func parseCSVLine(line string, truncated bool) (*CSVResponse, error) {
 	}, nil
 }
 
-// csvMaxNum is the inclusive maximum numeric field length (PROTO01_COMMON §6.2),
-// applied to the command, request id and result header fields (E218).
-const csvMaxNum = 24
-
-// csvParseUint parses a decimal unsigned header field, enforcing the 24-byte
-// numeric width bound before the value parse so an over-long field of leading
-// zeros is rejected rather than accepted as zero.
+// csvParseUint parses a decimal unsigned header field (cmd, id, result). It is
+// the header-facing alias of StrictUint: both enforce the identical PROTO01
+// unsigned grammar (SHARED04), so delegating keeps a single implementation and
+// does not change correlation behaviour.
 func csvParseUint(s string, bits int) (uint64, error) {
-	if len(s) == 0 || len(s) > csvMaxNum {
-		return 0, errors.New("numeric field outside the 24-byte bound")
-	}
-	return strconv.ParseUint(s, 10, bits)
+	return StrictUint(s, bits)
 }
