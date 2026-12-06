@@ -239,6 +239,7 @@ func childInsert(s *statements, r row) (*sql.Stmt, []any) {
 			d.State, d.Tracking, d.RaSteps, d.DecSteps, d.RaAxisDeg, d.DecAxisDeg,
 			d.Ra, d.Dec, d.Lst, d.PierSide, d.RaSpeedDps, d.DecSpeedDps,
 			d.Guiding, d.AtHome, d.AtPark, d.Power, d.TimeValid,
+			d.PositionUncertain, d.Microsteps, d.GuideTruncated,
 			d.RaMin, d.RaMax, d.DecMin, d.DecMax, d.ConfigRev, d.UptimeMs,
 			d.Lat, d.Lon, d.Elevation, d.GuideRateRa, d.GuideRateDec, d.Utc,
 		}

@@ -2,102 +2,180 @@ package eafproto
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
+	"fmt"
+	"strconv"
+	"sync"
 
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-// protoVersion is the accessory protocol version.
-const protoVersion = 2
-
-// Client talks to the accessory controller (focuser, fan, environment) over the
-// USB CDC-ACM protocol. It wraps the shared transport with the accessory
-// contract: {proto, type, id, session, boot_id, target, action|op, params}
-// requests and {ok, data | error{code,message,field}} responses.
+// Client talks to the focuser over the CSV CDC-ACM protocol. It wraps the shared
+// CSV transport with the EAF command contract and the connection handshake.
 type Client struct {
-	*proto.Client
+	*proto.CSVClient
 
-	session string
-	bootID  string
+	identity HandshakeIdentity
+
+	// caps holds the last validated capabilities, cached so callers can derive
+	// the firmware-authoritative movement limits. It is guarded by capsMu and
+	// belongs to this session.
+	capsMu sync.Mutex
+	caps   *CapabilitiesResponse
 }
 
-// Open connects to the given serial port, without the role handshake.
+// HandshakeIdentity is the connection identity the handshake reports.
+type HandshakeIdentity struct {
+	Proto           int
+	DeviceType      uint8
+	DeviceID        string
+	FirmwareVersion string
+	BootID          uint32
+}
+
+// maxDeviceID is the decoded bound on device_id text (PROTO01_COMMON §3).
+const maxDeviceID = 16
+
+// maxFirmwareVersion is the decoded bound on firmware_version text.
+const maxFirmwareVersion = 32
+
+// Open connects to the given serial port and performs the CSV handshake.
 func Open(name string) (*Client, error) {
-	c, err := proto.Open(name)
+	c, err := proto.OpenCSV(name)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{Client: c, session: newSession()}, nil
+	client := &Client{CSVClient: c}
+	if err := client.handshake(); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return client, nil
 }
 
-// newSession returns a fresh random session identifier for this Go instance.
-func newSession() string {
-	b := make([]byte, 4)
-	_, _ = rand.Read(b)
-	return "g-" + hex.EncodeToString(b)
-}
-
-// BootID returns the boot identifier reported at connect time.
-func (c *Client) BootID() string { return c.bootID }
-
-// request builds a request from the given fields and unmarshals a typed
-// response, checking the shared ok/error envelope first.
-func (c *Client) request(ctx context.Context, reqType, target, verb string, params map[string]any, out any) error {
-	id := c.NextID()
-
-	m := buildRequest(reqType, target, verb, c.session, c.bootID, params)
-	m["id"] = id
-
-	body, err := json.Marshal(m)
+// handshake performs the mandatory protocol handshake and validates the reply:
+// proto (equality-only), device_type == ACCESSORY (1), device_id == "eaf",
+// firmware_version (identity text) and boot_id (decimal uint32, zero valid).
+// Malformed responses, unknown result codes and bad arity are ProtocolError; a
+// known result code is a domain rejection. Both expected and received versions
+// are reported on mismatch.
+func (c *Client) handshake() error {
+	resp, err := c.RoundTrip(context.Background(), CmdHandshake, []string{strconv.Itoa(ProtoVersion)})
 	if err != nil {
 		return err
 	}
+	if resp.Malformed {
+		return &ProtocolError{Msg: fmt.Sprintf("malformed handshake response (correlated id %d)", resp.ID)}
+	}
 
-	raw, err := c.RoundTrip(ctx, id, body)
+	switch resp.Result {
+	case ResultOK:
+		// Compatible handshake; payload validated below.
+	case ResultIncompatibleProtocol:
+		if len(resp.Fields) != 1 {
+			return &ProtocolError{Msg: fmt.Sprintf("incompatible handshake arity %d != 1", len(resp.Fields))}
+		}
+		if _, err := proto.StrictUint(resp.Fields[0], 32); err != nil {
+			return &ProtocolError{Msg: fmt.Sprintf("incompatible handshake proto %q: %v", resp.Fields[0], err)}
+		}
+		return fmt.Errorf("incompatible protocol: firmware %s, gateway %d", resp.Fields[0], ProtoVersion)
+	default:
+		if resultNames[resp.Result] == "" {
+			return &ProtocolError{Msg: fmt.Sprintf("unknown result code %d", resp.Result)}
+		}
+		if len(resp.Fields) != 0 {
+			return &ProtocolError{Msg: fmt.Sprintf("handshake error response arity %d != 0", len(resp.Fields))}
+		}
+		return errorForResult(resp.Result)
+	}
+
+	if len(resp.Fields) != 5 {
+		return &ProtocolError{Msg: fmt.Sprintf("handshake arity %d != 5", len(resp.Fields))}
+	}
+
+	protoVer, err := proto.StrictUint(resp.Fields[0], 32)
 	if err != nil {
-		return err
+		return &ProtocolError{Msg: fmt.Sprintf("handshake proto: %v", err)}
+	}
+	deviceType, err := proto.StrictUint(resp.Fields[1], 8)
+	if err != nil {
+		return &ProtocolError{Msg: fmt.Sprintf("handshake device_type: %v", err)}
+	}
+	bootID, err := proto.StrictUint(resp.Fields[4], 32)
+	if err != nil {
+		return &ProtocolError{Msg: fmt.Sprintf("handshake boot_id: %v", err)}
 	}
 
-	var env envelope
-	if err := json.Unmarshal(raw, &env); err != nil {
-		return err
+	if protoVer != ProtoVersion {
+		return fmt.Errorf("incompatible protocol: firmware %d, gateway %d", protoVer, ProtoVersion)
 	}
-	if !env.OK {
-		return parseError(env.Error)
+	if deviceType != 1 {
+		return fmt.Errorf("not an accessory (device_type %d)", deviceType)
 	}
-	if out != nil {
-		return json.Unmarshal(raw, out)
+
+	deviceID, err := proto.DecodeText(resp.Fields[2], maxDeviceID)
+	if err != nil {
+		return &ProtocolError{Msg: fmt.Sprintf("device_id: %v", err)}
+	}
+	if deviceID != "eaf" {
+		return fmt.Errorf("not an eaf (device_id %q)", deviceID)
+	}
+	firmwareVersion, err := proto.DecodeText(resp.Fields[3], maxFirmwareVersion)
+	if err != nil {
+		return &ProtocolError{Msg: fmt.Sprintf("firmware_version: %v", err)}
+	}
+
+	c.identity = HandshakeIdentity{
+		Proto:           int(protoVer),
+		DeviceType:      uint8(deviceType),
+		DeviceID:        deviceID,
+		FirmwareVersion: firmwareVersion,
+		BootID:          uint32(bootID),
 	}
 	return nil
 }
 
-// buildRequest assembles the accessory request envelope: {proto, type, target,
-// action|op, params} plus the session and boot identity (id is added by the
-// caller). It is a pure helper so the wire shape can be tested without a port.
-func buildRequest(reqType, target, verb, session, bootID string, params map[string]any) map[string]any {
-	m := map[string]any{
-		"proto":   protoVersion,
-		"type":    reqType,
-		"session": session,
-		"boot_id": bootID,
+// Identity returns the connection identity from the handshake.
+func (c *Client) Identity() HandshakeIdentity {
+	return c.identity
+}
+
+// request performs a round trip, validates the exact response arity and result
+// code, and parses the typed response. Unknown result codes, wrong arity and
+// malformed fields all surface as ProtocolError, never as a fabricated value.
+func (c *Client) request(ctx context.Context, cmd uint32, fields []string, parse func(*proto.CSVResponse) (any, error)) (*proto.CSVResponse, any, error) {
+	resp, err := c.RoundTrip(ctx, cmd, fields)
+	if err != nil {
+		return nil, nil, err
 	}
-	if target != "" {
-		m["target"] = target
+
+	if resp.Malformed {
+		return nil, nil, &ProtocolError{Msg: fmt.Sprintf("malformed response for command %d (correlated id %d)", cmd, resp.ID)}
 	}
-	switch reqType {
-	case "action":
-		if verb != "" {
-			m["action"] = verb
+
+	if resp.Result != ResultOK {
+		if resultNames[resp.Result] == "" {
+			return nil, nil, &ProtocolError{Msg: fmt.Sprintf("unknown result code %d", resp.Result)}
 		}
-	case "control", "config":
-		if verb != "" {
-			m["op"] = verb
+		// An error response carries no success fields.
+		if len(resp.Fields) != 0 {
+			return nil, nil, &ProtocolError{Msg: fmt.Sprintf("error response arity %d != 0 for command %d", len(resp.Fields), cmd)}
+		}
+		return nil, nil, errorForResult(resp.Result)
+	}
+
+	want, ok := responseArity[cmd]
+	if !ok {
+		return nil, nil, fmt.Errorf("no arity registered for command %d", cmd)
+	}
+	if len(resp.Fields) != want {
+		return nil, nil, &ProtocolError{Msg: fmt.Sprintf("response arity %d != %d for command %d", len(resp.Fields), want, cmd)}
+	}
+
+	var out any
+	if parse != nil {
+		if out, err = parse(resp); err != nil {
+			return nil, nil, &ProtocolError{Msg: err.Error()}
 		}
 	}
-	if params != nil {
-		m["params"] = params
-	}
-	return m
+	return resp, out, nil
 }

@@ -92,8 +92,6 @@
           <button @click="home()" :disabled="isError">HOME</button>
           <button @click="park()" x-show="!isParked" :disabled="isError">PARK</button>
           <button @click="unpark()" x-show="isParked" :disabled="isError">UNPARK</button>
-          <button @click="toggleMotors()" :disabled="isError" x-show="motorsSwitch"
-            x-text="motorsEnabled ? 'DISABLE MOTORS' : 'ENABLE MOTORS'"></button>
           <button class="danger" @click="reset()">RESET</button>
         </div>
       </div>
@@ -175,36 +173,6 @@
               <button @click="doSlew('dec', -1)" :disabled="isError" title="DEC −">◀</button>
               <span class="axis-label">DEC</span>
               <button @click="doSlew('dec', 1)" :disabled="isError" title="DEC +">▶</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-header"><strong>Move Axis</strong><span class="hint">hold to move</span></div>
-        <div class="joy-layout">
-          <div class="joy-speed">
-            <label>Speed</label>
-            <select x-model.number="joySpeed">
-              <template x-for="(s, i) in moveSpeeds" :key="i">
-                <option :value="i" x-text="s + '°/s'"></option>
-              </template>
-            </select>
-          </div>
-          <div class="axis-grid">
-            <div class="axis-row">
-              <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('ra', -1)" @pointerup="joyStop('ra')"
-                @pointerleave="joyStop('ra')" title="RA −">◀</button>
-              <span class="axis-label">RA</span>
-              <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('ra', 1)" @pointerup="joyStop('ra')"
-                @pointerleave="joyStop('ra')" title="RA +">▶</button>
-            </div>
-            <div class="axis-row">
-              <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('dec', -1)" @pointerup="joyStop('dec')"
-                @pointerleave="joyStop('dec')" title="DEC −">◀</button>
-              <span class="axis-label">DEC</span>
-              <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('dec', 1)" @pointerup="joyStop('dec')"
-                @pointerleave="joyStop('dec')" title="DEC +">▶</button>
             </div>
           </div>
         </div>

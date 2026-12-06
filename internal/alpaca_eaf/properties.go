@@ -19,7 +19,7 @@ func getIsMoving(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := eaf.Get().IsMoving()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteBool(c, v, cid, stx)
@@ -39,12 +39,14 @@ func getMaxStep(c *gin.Context) {
 
 // getPosition returns the current absolute position. It keeps returning the
 // last counter even when the reference is invalid (N.I.N.A. still needs the
-// device state); it errors only when the controller is disconnected.
+// device state); it errors only when the controller is disconnected, or when
+// the counter cannot be represented as the external int32 (a 1025, never a
+// not-connected).
 func getPosition(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := eaf.Get().Position()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteInt(c, int(v), cid, stx)

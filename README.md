@@ -1,6 +1,6 @@
 # mount_panel
 
-Desktop gateway and UI for the [bft_firmware](https://github.com/nmarsollier/bft_firmware) mount.
+Desktop gateway and UI for the [mount_firmware](https://github.com/nmarsollier/mount_firmware) mount.
 
 It is the **desktop app** that replaces the HTTP/Alpaca server currently running
 inside the ESP32-S3. It talks to the mount over a **USB CDC-ACM serial protocol**
@@ -28,24 +28,30 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
   handles everything that is client-only.
 
 The full protocol spec lives in the firmware:
-[`main/proto/README.md`](https://github.com/nmarsollier/bft_firmware/blob/main/main/proto/README.md).
+[`docs/PROTO01_COMMON.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/PROTO01_COMMON.md) and
+[`docs/PROTO01_SPECIFICATION.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/PROTO01_SPECIFICATION.md).
 
 ---
 
 ## The protocol it consumes
 
-5 message families, frames `[u32 little-endian length][JSON UTF-8]`:
+The mount speaks the **PROTO01 restricted CSV protocol** over USB CDC-ACM: one
+LF-terminated line per message, `<cmd>,<id>[,<field>...]\n`, with numeric commands,
+states and errors and a mandatory handshake on every connect.
 
 | Family | Role |
 | --- | --- |
-| `capabilities` | identity + static capabilities (read once on connect) |
-| `state` | a coherent snapshot of the whole mount |
+| `capabilities` | identity + static capabilities (handshake + profile) |
+| `state` | a coherent snapshot of the whole mount (position, motion, limits, reference) |
 | `config` | read/edit persistent configuration (site, time, guide rates) |
 | `control` | desired continuous-motion state (tracking + manual) |
 | `action` | an operation with a beginning and an end (`stop`, `goto`, `guide`, `home`, `park`, `unpark`, `sync`†, `reset`, `move`, `limits`) |
+| `query` | pier-side and auxiliary queries |
 
-Each request carries an `id` (echoed in the response) and `boot_id` identifies
-reboots. `CONTROL` honours "omitted field = keep; speed 0 = stop".
+Each request carries a `u32` `id` echoed in the response; `boot_id` identifies
+firmware reboots; `result` is the single status field. The normative wire contract
+is the firmware's `docs/PROTO01_COMMON.md` / `docs/PROTO01_SPECIFICATION.md`
+(mirrored byte-for-byte in [`docs/reference/proto01/`](docs/reference/proto01/README.md)).
 
 ---
 
@@ -75,11 +81,12 @@ calling `mount` through **Wails bindings** (no HTTP). See the
 
 ### App responsibilities
 
-- **Connect to the ESP** (detection + reconnect): enumerates serial ports and does
-  a `capabilities` handshake to verify it is a mount; if it disconnects, it
-  reconnects automatically. Works on macOS and Windows.
+- **Connect to the ESP** (detection): enumerates serial ports and does a
+  `capabilities` handshake to verify it is a mount. If the link drops, reconnection
+  is **manual** (the operator re-connects from the UI); there is no automatic
+  reconnection (see E226). Works on macOS and Windows.
 - **Provide the time (SNTP)**: the ESP no longer syncs time (it has no network).
-  This app sends the time to the ESP via `config.utc` on connect, on a new
+  This app sends the time to the ESP via `CONFIG_UTC` on connect, on a new
   `boot_id`, when `state.time_valid` is false, and periodically (~1 h). Details in
   the migration section.
 - **No state cache**: every Alpaca property read fetches a fresh `state` snapshot
@@ -108,7 +115,7 @@ the ESP**.
 | `usb_cdc_init` + `proto_init` | stays | ESP |
 | `esp_netif_init` + `esp_event_loop` | **removed** | — (no network) |
 | `usb_net_init` (NCM) | **removed** | — (replaced by CDC) |
-| `sntp_start` | **migrates to Go** | Go sends `config.utc` |
+| `sntp_start` | **migrates to Go** | Go sends `CONFIG_UTC` |
 | `rest_server_start` (REST/UI) | **migrates to Go** | Go serves the UI |
 | `rest_alpaca_server_start` (Alpaca) | **migrates to Go** | Go serves Alpaca |
 | `udp_alpaca_start` (discovery) | **migrates to Go** | Go answers discovery |
@@ -121,9 +128,9 @@ requires a valid time).
 
 Without the network, **the ESP has no time source**. The Go gateway provides it:
 
-1. **On connect** (and on a new `boot_id`), it sends `config.utc` with the current
+1. **On connect** (and on a new `boot_id`), it sends `CONFIG_UTC` with the current
    time.
-2. **Periodically** (every ~1 h, like the firmware did) it re-sends `config.utc`
+2. **Periodically** (every ~1 h, like the firmware did) it re-sends `CONFIG_UTC`
    to correct the ESP RTC drift.
 
 The time source in Go is the **host system clock** (macOS/Linux keep it synced via
@@ -134,17 +141,17 @@ that case Go could run its own SNTP, but normally `time.Now().UTC()` is enough.
 
 | What | Status |
 | --- | --- |
-| Time (`config.utc`) | ✅ implemented (`mount` provides time + re-sync) |
-| Alpaca (ITelescopeV4) | ✅ implemented in `internal/alpaca` |
+| Time (`CONFIG_UTC`) | ✅ implemented (`mount` provides time + re-sync) |
+| Alpaca (ITelescopeV4) | ✅ implemented in `internal/alpaca_mount` |
 | Desktop UI | ✅ implemented in `internal/ui` (Wails) |
-| UDP discovery (32227) | ✅ implemented in `internal/alpaca` |
-| Serial detection/reconnect | ✅ implemented in `internal/proto` + `internal/mount` |
-| **Reset/reboot** the ESP | ✅ `action.reset` |
-| **Set current position as** (home/limits) | ✅ `action.limits` |
-| **Move N degrees relative** (Manual Slew) | ✅ `action.move` |
+| UDP discovery (32227) | ✅ implemented in `internal/alpaca_mount` |
+| Serial detection (manual reconnect) | ✅ implemented in `internal/proto` + `internal/mount` |
+| **Reset/reboot** the ESP | ✅ `RESET` |
+| **Set current position as** (home/limits) | ✅ `LIMITS` |
+| **Move N degrees relative** (Manual Slew) | ✅ `MOVE` |
 
 Every desktop-UI command has a protocol equivalent. See the protocol at
-[`bft_firmware/main/proto/README.md`](https://github.com/nmarsollier/bft_firmware/blob/main/main/proto/README.md).
+[`mount_firmware/docs/PROTO01_SPECIFICATION.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/PROTO01_SPECIFICATION.md).
 
 ## Internal architecture (packages)
 
@@ -152,9 +159,11 @@ Every desktop-UI command has a protocol equivalent. See the protocol at
 main.go                     # entry point: init mount + accessories + Alpaca + Wails
 frontend/                   # embedded desktop UI (HTML/CSS/JS Alpine.js)
 internal/
-  proto/                    # serial protocol client (framing + detection)
-  mountproto/               # mount message contract
-  eafproto/                 # accessory message contract (eaf/fan/amb, by device_id)
+  proto/                    # shared CSV transport: framing, field validation, boot_id
+  mountproto/               # mount message contract (CSV)
+  eafproto/                 # focuser message contract (CSV)
+  fanproto/                 # fan + mirror-temperature message contract (CSV)
+  ambproto/                 # ambient/humidity/vibration message contract (CSV)
   mount/                    # mount model (connection + operations, no cache)
   eaf/                      # focuser model (connection + operations, no cache)
   fan/                      # fan + mirror-temperature model (no cache)
@@ -267,8 +276,9 @@ that PNG (keep it square so it is not distorted) and regenerate the resource wit
 `make winres` (requires `go install github.com/tc-hib/go-winres@latest`).
 
 The app **starts even when the mount is not connected**: it detects the serial
-port (enumerates the ports + `capabilities` handshake to verify it is a mount) and
-reconnects automatically once it is plugged in. Works on macOS and Windows.
+port (enumerates the ports + `capabilities` handshake to verify it is a mount).
+Reconnection after a drop is manual (re-connect from the UI). Works on macOS and
+Windows.
 
 Configuration via environment variables (see `internal/tools/env`):
 

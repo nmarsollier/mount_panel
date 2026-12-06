@@ -27,22 +27,20 @@ func TestNinaStyleGotoThenCorrect(t *testing.T) {
 func TestGotoFromHome(t *testing.T) {
 	c := newTestClient(t)
 	setupSiteTime(t, c)
-	c.putOK(t, "findhome", nil, nil)
-	waitNotSlewing(t, c)
-	if !mustBool(t, c, "athome") {
-		t.Fatal("home is not (0,0)")
-	}
+	findHome(t, c)
 	final := gotoArrival(t, c, 6.0, -60.0)
 	assertAngularClose(t, final.ra, final.dec, 6.0, -60.0, 0.1, "from home")
 }
 
+// TestNinaCorrectAtDecLimit exercises a NINA correction immediately below the
+// +DEC mechanical limit. That limit is profile-specific (German ±150° vs BFT
+// fork −135..+50°) and the Alpaca bridge does not expose it, so the exact
+// near-boundary case cannot be expressed here. It is covered profile-aware by
+// the firmware CDC suite (test_got_seq.py::test_nina_correct_at_dec_limit); the
+// Alpaca-level "goto then correct" behaviour is covered by
+// TestNinaStyleGotoThenCorrect.
 func TestNinaCorrectAtDecLimit(t *testing.T) {
-	c := newTestClient(t)
-	setupSiteTime(t, c)
-	lst := mustFloat(t, c, "siderealtime")
-	// near the limit (DEC=+58), then a small correction
-	gotoArrival(t, c, lst, 58.0)
-	gotoArrival(t, c, lst, 55.0)
+	t.Skip("near-DEC-limit correction is profile-specific; covered by the firmware CDC suite (test_got_seq.py)")
 }
 
 func TestNinaCorrectAcrossMeridian(t *testing.T) {

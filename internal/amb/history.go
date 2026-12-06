@@ -37,20 +37,19 @@ type VibrationHistory struct {
 	Stats   VibrationStats    `json:"stats"`
 }
 
-// historyAppend adds a sample and drops samples older than historyWindow.
-func (t *Amb) historyAppend(s VibrationSample) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
+// appendSample adds a sample to the rolling window and drops samples older than
+// historyWindow. It is pure (it returns the updated slice and may reuse the
+// input slice's backing array); the caller owns the locking.
+func appendSample(history []VibrationSample, s VibrationSample) []VibrationSample {
 	cutoff := s.TsMs - historyWindow.Milliseconds()
-	keep := t.history[:0]
-	for _, old := range t.history {
+	keep := history[:0]
+	for _, old := range history {
 		if old.TsMs >= cutoff {
 			keep = append(keep, old)
 		}
 	}
 	keep = append(keep, s)
-	t.history = keep
+	return keep
 }
 
 // VibrationHistory returns a copy of the rolling window and its summary.

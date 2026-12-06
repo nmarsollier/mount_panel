@@ -69,10 +69,21 @@ func TestGotoDuringGoto(t *testing.T) {
 		url.Values{"RightAscension": {"6.0"}, "Declination": {"-60.0"}}, nil)
 	waitSlewing(t, c)
 
-	c.putOK(t, "slewtocoordinatesasync",
+	// A second GOTO while the first is in flight is rejected as BUSY (PROTO01 §8),
+	// mapped to Alpaca InvalidOperation, and is never deferred.
+	r, err := c.put("slewtocoordinatesasync",
 		url.Values{"RightAscension": {"8.0"}, "Declination": {"-45.0"}}, nil)
+	if err != nil {
+		t.Fatalf("second goto: %v", err)
+	}
+	if r.ErrorNumber != 1035 {
+		t.Errorf("goto during goto = ErrorNumber %d, want InvalidOperation (1035)", r.ErrorNumber)
+	}
+
+	// The original GOTO still completes at its destination.
 	final := waitNotSlewing(t, c)
 	if final.slewing {
 		t.Error("final slewing not false")
 	}
+	assertAngularClose(t, final.ra, final.dec, 6.0, -60.0, reportedPosDeg, "original goto arrival")
 }

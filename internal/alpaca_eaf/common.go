@@ -2,6 +2,7 @@ package alpaca_eaf
 
 import (
 	"encoding/json"
+	"math"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nmarsollier/mount_panel/internal/alpaca_mount/server"
@@ -101,17 +102,21 @@ func getDeviceState(c *gin.Context) {
 		Value json.RawMessage `json:"Value"`
 	}{}
 
-	if v, err := eaf.Get().IsMoving(); err == nil {
+	// One shared snapshot for the operational properties, so IsMoving and
+	// Position derive from the same STATE acquisition (E275).
+	if st, err := eaf.Get().StateSnapshot(); err == nil {
 		entries = append(entries, struct {
 			Name  string          `json:"Name"`
 			Value json.RawMessage `json:"Value"`
-		}{"IsMoving", server.RawBool(v)})
-	}
-	if v, err := eaf.Get().Position(); err == nil {
-		entries = append(entries, struct {
-			Name  string          `json:"Name"`
-			Value json.RawMessage `json:"Value"`
-		}{"Position", server.RawInt(int(v))})
+		}{"IsMoving", server.RawBool(st.State == "busy")})
+		// Mirror Position()'s integer-representation check: an unrepresentable
+		// counter is omitted, never saturated (EAF-G10-B).
+		if st.CounterSteps <= math.MaxInt32 && st.CounterSteps >= math.MinInt32 {
+			entries = append(entries, struct {
+				Name  string          `json:"Name"`
+				Value json.RawMessage `json:"Value"`
+			}{"Position", server.RawInt(int(st.CounterSteps))})
+		}
 	}
 	if v, err := reportedTemperature(); err == nil {
 		entries = append(entries, struct {

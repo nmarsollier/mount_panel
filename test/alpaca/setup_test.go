@@ -8,7 +8,7 @@
 // http://localhost:11111). They are gated behind the `integration` build tag
 // so a plain `go test ./...` does not attempt them.
 //
-// They are a faithful port of ../bft_firmware/test/alpaca (pytest), minus the cases
+// They are a faithful port of ../mount_firmware/test/alpaca (pytest), minus the cases
 // that depend on the firmware's debug REST endpoints (/api/status, /api/limits,
 // /api/slew-to-coordinates), UDP discovery, or the NRM_TEST_MODE snapshot
 // header. Those are t.Skip'd with a reason; the Alpaca-level assertions are
@@ -40,6 +40,16 @@ const (
 	reportedPosDeg    = 0.1 // budget: reported position tolerance (deg)
 	pollInterval      = 250 * time.Millisecond
 	operationDeadline = 90 * time.Second
+
+	// homeDeadline is the FindHome wait bound (E231/E235). Under the MA05
+	// exact-HOME contract, HOME refines MRES until the step quantum divides both
+	// axis displacements (up to MOTORS_MAX_MICROSTEPS = 128), and that finer
+	// resolution caps the speed to 0.9 × GEN_NORMAL_PULSE_HZ × full_step_deg /
+	// (gear_ratio × m) (motors_motion_task.c). On BFT that is
+	// 0.9 × 20000 × 1.8 / (500 × 128) = 0.50625 °/s, so the 135° worst-case DEC
+	// return is ≈ 267 s; 300 s adds ramp + margin. It is a per-operation bound
+	// for HOME only, not a raise of the shared operationDeadline.
+	homeDeadline = 300 * time.Second
 )
 
 // ASCOM PierSide values.
@@ -122,7 +132,7 @@ func newClient() *Client {
 // newTestClient returns a connected client and registers cleanup so motion and
 // tracking do not leak between tests (mirrors the ensure_connected + _quiet
 // fixtures). It also ensures a clean starting state, because the previous
-// test's teardown is asynchronous (the firmware queues tracking commands).
+// test's teardown is fire-and-forget (tracking/park commands may still settle).
 func newTestClient(t *testing.T) *Client {
 	t.Helper()
 	c := newClient()
@@ -206,7 +216,10 @@ func (c *Client) do(method, u string, body io.Reader, checkAlpaca bool) (*Respon
 	}
 	defer resp.Body.Close()
 
-	raw, _ := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read response body: %w", err)
+	}
 	if resp.StatusCode >= 500 {
 		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(raw, 200))
 	}
@@ -215,18 +228,43 @@ func (c *Client) do(method, u string, body io.Reader, checkAlpaca bool) (*Respon
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return nil, fmt.Errorf("non-JSON response: %s", truncate(raw, 200))
 	}
-	if checkAlpaca {
-		if _, ok := obj["ErrorNumber"]; !ok {
-			return nil, fmt.Errorf("missing ErrorNumber: %s", truncate(raw, 200))
-		}
-	}
 
 	r := &Response{Raw: string(raw), HTTPStatus: resp.StatusCode}
 	r.Value = obj["Value"]
-	r.ErrorNumber = asInt(obj["ErrorNumber"])
-	r.ErrorMessage, _ = obj["ErrorMessage"].(string)
-	r.ClientTransactionID = asUint32(obj["ClientTransactionID"])
-	r.ServerTransactionID = asUint32(obj["ServerTransactionID"])
+
+	if checkAlpaca {
+		// Alpaca business responses always use HTTP 200; any other status is a
+		// protocol violation (the intentionally tested raw-socket error paths
+		// bypass this client).
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("unexpected HTTP status %d for Alpaca response", resp.StatusCode)
+		}
+		// Strict envelope validation: a missing or malformed field would
+		// otherwise read back as 0 and mask a protocol defect as success.
+		en, ok := strictInt(obj["ErrorNumber"])
+		if !ok {
+			return nil, fmt.Errorf("malformed ErrorNumber: %s", truncate(raw, 200))
+		}
+		r.ErrorNumber = en
+
+		em, ok := obj["ErrorMessage"].(string)
+		if !ok {
+			return nil, fmt.Errorf("malformed ErrorMessage: %s", truncate(raw, 200))
+		}
+		r.ErrorMessage = em
+
+		cid, ok := strictUint32(obj["ClientTransactionID"])
+		if !ok {
+			return nil, fmt.Errorf("malformed ClientTransactionID: %s", truncate(raw, 200))
+		}
+		r.ClientTransactionID = cid
+
+		stx, ok := strictUint32(obj["ServerTransactionID"])
+		if !ok {
+			return nil, fmt.Errorf("malformed ServerTransactionID: %s", truncate(raw, 200))
+		}
+		r.ServerTransactionID = stx
+	}
 	return r, nil
 }
 
@@ -499,6 +537,19 @@ func gotoArrival(t *testing.T, c *Client, ra, dec float64) radec {
 	return final
 }
 
+// findHome issues FindHome, waits for the speed-capped HOME to complete and
+// asserts AtHome. HOME is asynchronous and, at the exact-origin resolution, can
+// exceed the 90 s operationDeadline (see homeDeadline), so every normal findhome
+// wait uses the HOME-specific bound.
+func findHome(t *testing.T, c *Client) {
+	t.Helper()
+	c.putOK(t, "findhome", nil, nil)
+	waitNotSlewing(t, c, homeDeadline)
+	if !mustBool(t, c, "athome") {
+		t.Error("athome not true after findhome")
+	}
+}
+
 // ── small helpers ─────────────────────────────────────────────────
 
 func fs(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
@@ -567,4 +618,44 @@ func asUint32(v any) uint32 {
 		return uint32(n)
 	}
 	return 0
+}
+
+// strictInt reports whether v is a well-formed JSON integer (the Alpaca envelope's
+// ErrorNumber): a JSON number that is integral, finite and within int32 range, or
+// a Go int in range. Anything else (string, null, bool, non-integral float,
+// NaN/Inf, out-of-range) is malformed.
+func strictInt(v any) (int, bool) {
+	switch n := v.(type) {
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) || n < math.MinInt32 || n > math.MaxInt32 {
+			return 0, false
+		}
+		return int(n), true
+	case int:
+		if n < math.MinInt32 || n > math.MaxInt32 {
+			return 0, false
+		}
+		return n, true
+	default:
+		return 0, false
+	}
+}
+
+// strictUint32 reports whether v is a well-formed non-negative JSON integer (the
+// Alpaca envelope's transaction identifiers).
+func strictUint32(v any) (uint32, bool) {
+	switch n := v.(type) {
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n != math.Trunc(n) || n > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(n), true
+	case int:
+		if n < 0 || int64(n) > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(n), true
+	default:
+		return 0, false
+	}
 }

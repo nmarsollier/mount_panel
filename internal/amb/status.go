@@ -1,10 +1,11 @@
 package amb
 
 import (
-	"time"
+	"context"
 
+	"github.com/nmarsollier/mount_panel/internal/ambproto"
 	"github.com/nmarsollier/mount_panel/internal/events"
-	"github.com/nmarsollier/mount_panel/internal/tools/logx"
+	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
 // EnvironmentView is the ambient environment subset shown in the UI. The mirror
@@ -52,27 +53,73 @@ type Status struct {
 	Orientation  OrientationView `json:"orientation"`
 }
 
-// Status aggregates the device, environment and vibration readings. When the
-// module is not connected it returns a zero snapshot with Detected=false.
+// zeroStatus is the snapshot published when the module is down or its session
+// has just been invalidated.
+func zeroStatus() Status {
+	return Status{Detected: false, Health: "unknown", SensorHealth: "unknown"}
+}
+
+// Status aggregates the device, environment, vibration and orientation readings
+// through the four shared STATE caches. Each cache loader is serialised by opMu
+// and owns its own session check; the vibration history publication is owned by
+// the STATE_VIBRATION loader (E247), not here. A session loss discards the whole
+// snapshot; a recoverable error leaves that stage empty and continues with a
+// partial snapshot.
 func (t *Amb) Status() Status {
-	st := Status{Detected: false, Health: "unknown"}
-
-	c, err := t.getConn()
-	if err != nil {
-		return st
+	// Capture the session and its cache instances together under t.mu, so the
+	// whole aggregate — and each acquisition — belongs to one session and an
+	// obsolete consumer is isolated from a replacement (E261/E265/E266/E268).
+	t.mu.RLock()
+	c := t.conn
+	devCache := t.stateDevice
+	envCache := t.stateEnvironment
+	vibCache := t.stateVibration
+	oriCache := t.stateOrientation
+	t.mu.RUnlock()
+	if c == nil {
+		return zeroStatus()
 	}
-	st.Detected = true
-	st.BootID = c.BootID()
 
-	if dev, err := c.StateDevice(); err != nil {
-		logx.Warn(ambCtx(), "state/device: "+err.Error())
-	} else {
-		st.Health = dev.Health
-		st.SensorHealth = dev.SensorHealth
+	devSnap, devErr := devCache.Get(context.Background(), fixedFreshness, func(_ context.Context) (*ambproto.DeviceResponse, error) {
+		return t.loadDevice(c)
+	})
+	if devErr != nil {
+		return zeroStatus()
 	}
-	if env, err := c.StateEnvironment(); err != nil {
-		logx.Warn(ambCtx(), "state/environment: "+err.Error())
-	} else {
+
+	envSnap, envErr := envCache.Get(context.Background(), fixedFreshness, func(_ context.Context) (*ambproto.EnvironmentResponse, error) {
+		return t.loadEnvironment(c)
+	})
+	if sessionError(envErr) {
+		return zeroStatus()
+	}
+	vibSnap, vibErr := vibCache.Get(context.Background(), fixedFreshness, func(_ context.Context) (*ambproto.VibrationResponse, error) {
+		return t.loadVibration(c)
+	})
+	if sessionError(vibErr) {
+		return zeroStatus()
+	}
+	oriSnap, oriErr := oriCache.Get(context.Background(), fixedFreshness, func(_ context.Context) (*ambproto.OrientationResponse, error) {
+		return t.loadOrientation(c)
+	})
+	if sessionError(oriErr) {
+		return zeroStatus()
+	}
+
+	// The aggregate must still belong to the captured session (E261).
+	if !t.current(c) {
+		return zeroStatus()
+	}
+
+	dev := devSnap.Value
+	st := Status{
+		Detected:     true,
+		BootID:       proto.BootIDHex(dev.BootID),
+		Health:       dev.Health,
+		SensorHealth: dev.SensorHealth,
+	}
+
+	if env := envSnap.Value; env != nil {
 		st.Environment = EnvironmentView{
 			Error:       env.Error,
 			AmbientC:    env.AmbientC,
@@ -80,9 +127,7 @@ func (t *Amb) Status() Status {
 			DewPointC:   env.DewPointC,
 		}
 	}
-	if vib, err := c.StateVibration(); err != nil {
-		logx.Warn(ambCtx(), "state/vibration: "+err.Error())
-	} else {
+	if vib := vibSnap.Value; vib != nil {
 		st.Vibration = VibrationView{
 			Error:          vib.Error,
 			RmsTotal:       vib.RmsTotal,
@@ -91,16 +136,8 @@ func (t *Amb) Status() Status {
 			VelPeakTotal:   umPerSToMmPerS(vib.VelPeakTotal),
 			IsoZone:        vib.IsoZone,
 		}
-		if st.Vibration.VelRmsTotal != nil {
-			t.historyAppend(VibrationSample{
-				TsMs:   time.Now().UnixMilli(),
-				VelRms: *st.Vibration.VelRmsTotal,
-			})
-		}
 	}
-	if ori, err := c.StateOrientation(); err != nil {
-		logx.Warn(ambCtx(), "state/orientation: "+err.Error())
-	} else {
+	if ori := oriSnap.Value; ori != nil {
 		st.Orientation = OrientationView{
 			Error:    ori.Error,
 			PitchDeg: ori.PitchDeg,
@@ -111,35 +148,33 @@ func (t *Amb) Status() Status {
 		}
 	}
 
-	if st.Detected {
-		events.Record(events.Event{
-			Type:    events.TypeSensorReading,
-			Source:  events.SourceAmb,
-			Subject: "status",
-			Details: events.SensorAmb{
-				Detected:       st.Detected,
-				BootID:         st.BootID,
-				Health:         st.Health,
-				SensorHealth:   st.SensorHealth,
-				EnvError:       st.Environment.Error,
-				AmbientC:       st.Environment.AmbientC,
-				HumidityPct:    st.Environment.HumidityPct,
-				DewPointC:      st.Environment.DewPointC,
-				VibError:       st.Vibration.Error,
-				RmsTotal:       st.Vibration.RmsTotal,
-				AccelPeakTotal: st.Vibration.AccelPeakTotal,
-				VelRmsTotal:    st.Vibration.VelRmsTotal,
-				VelPeakTotal:   st.Vibration.VelPeakTotal,
-				IsoZone:        st.Vibration.IsoZone,
-				OriError:       st.Orientation.Error,
-				PitchDeg:       st.Orientation.PitchDeg,
-				RollDeg:        st.Orientation.RollDeg,
-				AxG:            st.Orientation.AxG,
-				AyG:            st.Orientation.AyG,
-				AzG:            st.Orientation.AzG,
-			},
-		})
-	}
+	events.Record(events.Event{
+		Type:    events.TypeSensorReading,
+		Source:  events.SourceAmb,
+		Subject: "status",
+		Details: events.SensorAmb{
+			Detected:       st.Detected,
+			BootID:         st.BootID,
+			Health:         st.Health,
+			SensorHealth:   st.SensorHealth,
+			EnvError:       st.Environment.Error,
+			AmbientC:       st.Environment.AmbientC,
+			HumidityPct:    st.Environment.HumidityPct,
+			DewPointC:      st.Environment.DewPointC,
+			VibError:       st.Vibration.Error,
+			RmsTotal:       st.Vibration.RmsTotal,
+			AccelPeakTotal: st.Vibration.AccelPeakTotal,
+			VelRmsTotal:    st.Vibration.VelRmsTotal,
+			VelPeakTotal:   st.Vibration.VelPeakTotal,
+			IsoZone:        st.Vibration.IsoZone,
+			OriError:       st.Orientation.Error,
+			PitchDeg:       st.Orientation.PitchDeg,
+			RollDeg:        st.Orientation.RollDeg,
+			AxG:            st.Orientation.AxG,
+			AyG:            st.Orientation.AyG,
+			AzG:            st.Orientation.AzG,
+		},
+	})
 
 	return st
 }

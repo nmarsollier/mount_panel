@@ -2,7 +2,7 @@ package mount
 
 // SiteLatitude returns the configured site latitude in degrees.
 func (m *Mount) SiteLatitude() (float64, error) {
-	c, err := m.fetchConfig()
+	c, err := m.config(configFreshness)
 	if err != nil {
 		return 0, err
 	}
@@ -11,7 +11,7 @@ func (m *Mount) SiteLatitude() (float64, error) {
 
 // SiteLongitude returns the configured site longitude in degrees (east +).
 func (m *Mount) SiteLongitude() (float64, error) {
-	c, err := m.fetchConfig()
+	c, err := m.config(configFreshness)
 	if err != nil {
 		return 0, err
 	}
@@ -20,7 +20,7 @@ func (m *Mount) SiteLongitude() (float64, error) {
 
 // SiteElevation returns the configured site elevation in metres.
 func (m *Mount) SiteElevation() (int, error) {
-	c, err := m.fetchConfig()
+	c, err := m.config(configFreshness)
 	if err != nil {
 		return 0, err
 	}
@@ -29,7 +29,7 @@ func (m *Mount) SiteElevation() (int, error) {
 
 // GuideRateRA returns the RA guide rate in deg/s.
 func (m *Mount) GuideRateRA() (float64, error) {
-	c, err := m.fetchConfig()
+	c, err := m.config(configFreshness)
 	if err != nil {
 		return 0, err
 	}
@@ -38,7 +38,7 @@ func (m *Mount) GuideRateRA() (float64, error) {
 
 // GuideRateDec returns the DEC guide rate in deg/s.
 func (m *Mount) GuideRateDec() (float64, error) {
-	c, err := m.fetchConfig()
+	c, err := m.config(configFreshness)
 	if err != nil {
 		return 0, err
 	}

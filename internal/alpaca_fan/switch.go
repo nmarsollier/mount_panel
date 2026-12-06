@@ -325,12 +325,18 @@ func switchDescription(id int) string {
 	}
 }
 
-// switchMin / switchMax / switchStep return the value bounds of a channel.
+// switchMin / switchMax / switchStep return the value bounds of a channel. The
+// speed and RPM bounds are derived from the firmware-declared capabilities
+// cached in the fan model (FAN spec D6), not hardcoded.
 func switchMin(id int) float64 {
-	if id == switchMirrorTemp || id == switchAmbientTemp {
+	switch id {
+	case switchFanSpeed:
+		return float64(fan.Get().SpeedMin())
+	case switchMirrorTemp, switchAmbientTemp:
 		return -50
+	default:
+		return 0
 	}
-	return 0
 }
 
 func switchMax(id int) float64 {
@@ -338,11 +344,13 @@ func switchMax(id int) float64 {
 	case switchFanPower:
 		return 1
 	case switchFanSpeed:
-		return 100
+		return float64(fan.Get().SpeedMax())
 	case switchFanRPM:
-		return 100000
-	default:
+		return float64(fan.Get().RpmMax())
+	case switchMirrorTemp, switchAmbientTemp:
 		return 100
+	default:
+		return 0
 	}
 }
 

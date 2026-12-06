@@ -1,13 +1,9 @@
 package mount
 
-import (
-	"errors"
-
-	"github.com/nmarsollier/mount_panel/internal/mountproto"
-)
+import "github.com/nmarsollier/mount_panel/internal/mountproto"
 
 // MoveAxis moves a single axis (0 = RA, 1 = DEC) continuously at the given
-// rate in deg/s. The ESP clamps the rate to its safe ceiling.
+// rate in deg/s. The ESP rejects a rate beyond its MoveAxis ceiling (±move_max).
 func (m *Mount) MoveAxis(axis int, rate float64) error {
 	req := mountproto.ControlRequest{}
 	switch axis {
@@ -16,7 +12,7 @@ func (m *Mount) MoveAxis(axis int, rate float64) error {
 	case 1:
 		req.ManualDecDps = &rate
 	default:
-		return errors.New("Axis not supported")
+		return invalidValue("Axis not supported")
 	}
 	return m.control(req)
 }

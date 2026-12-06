@@ -1,46 +1,51 @@
 package eafproto
 
-import "context"
+import (
+	"context"
+	"strconv"
+)
 
-// FocuserMoveResponse is the accepted move result. ok=true means the move was
-// accepted, not that it finished.
-type FocuserMoveResponse struct {
-	OpID          string `json:"op_id"`
-	Status        string `json:"status"`
-	IsMoving      bool   `json:"is_moving"`
-	CounterSteps  int64  `json:"counter_steps"`
-	TargetCounter int64  `json:"target_counter"`
+// Stop stops all motion and settles the focuser to READY (or stays DISABLED).
+// A stop on an idle axis is a no-op success. Never auto-retry after an ambiguous
+// outcome (EAF spec §5.4, §10).
+func (c *Client) Stop() error {
+	_, _, err := c.request(context.Background(), CmdStop, nil, nil)
+	return err
 }
 
-// FocuserStopResponse is the result of stopping the focuser.
-type FocuserStopResponse struct {
-	IsMoving      bool   `json:"is_moving"`
-	CounterSteps  int64  `json:"counter_steps"`
-	CancelledOpID string `json:"cancelled_op_id"`
+// Reset reboots the focuser (deferred ~200 ms). Never auto-retry after an
+// ambiguous outcome (EAF spec §5.6).
+func (c *Client) Reset() error {
+	_, _, err := c.request(context.Background(), CmdReset, nil, nil)
+	return err
 }
 
-// FocuserMove sends a relative move of deltaSteps pulses, guarded by
-// expectedCounter: the firmware rejects the move with COUNTER_CHANGED if the
-// counter no longer matches (a local button moved the motor meanwhile).
-func (c *Client) FocuserMove(deltaSteps int64, expectedCounter int64) (*FocuserMoveResponse, error) {
-	out := struct {
-		Data FocuserMoveResponse `json:"data"`
-	}{}
-	err := c.request(context.Background(), "action", "focuser", "move",
-		map[string]any{"delta_steps": deltaSteps, "expected_counter": expectedCounter}, &out)
-	if err != nil {
-		return nil, err
+// Move sends a relative move of deltaSteps, guarded by expectedCounter: the
+// firmware rejects the move with COUNTER_CHANGED if the counter no longer
+// matches (a local button moved the motor meanwhile). Both arguments are exact
+// int64; the firmware enforces |delta| ≤ 4294967295. The success response
+// carries no position — it acknowledges admission only.
+func (c *Client) Move(deltaSteps, expectedCounter int64) error {
+	_, _, err := c.request(context.Background(), CmdMove,
+		[]string{strconv.FormatInt(deltaSteps, 10), strconv.FormatInt(expectedCounter, 10)}, nil)
+	return err
+}
+
+// Enable enables or disables the focuser driver (TMC2209 EN pin). Disabling
+// releases torque (no hold) and rejects motion until re-enabled. A result of 0
+// means the intent was accepted, not that the driver is physically enabled.
+func (c *Client) Enable(enabled bool) error {
+	arg := "0"
+	if enabled {
+		arg = "1"
 	}
-	return &out.Data, nil
+	_, _, err := c.request(context.Background(), CmdEnable, []string{arg}, nil)
+	return err
 }
 
-// FocuserStop stops the focuser and returns the final counter.
-func (c *Client) FocuserStop() (*FocuserStopResponse, error) {
-	out := struct {
-		Data FocuserStopResponse `json:"data"`
-	}{}
-	if err := c.request(context.Background(), "action", "focuser", "stop", nil, &out); err != nil {
-		return nil, err
-	}
-	return &out.Data, nil
+// Bootloader reboots the focuser into ROM download mode for button-less flashing
+// (deferred). Never auto-retry after an ambiguous outcome (EAF spec §5.7).
+func (c *Client) Bootloader() error {
+	_, _, err := c.request(context.Background(), CmdBootloader, nil, nil)
+	return err
 }

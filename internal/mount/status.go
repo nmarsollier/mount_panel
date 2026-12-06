@@ -12,19 +12,17 @@ import (
 // Status is a coherent snapshot of the mount formatted for the UI, mirroring
 // the firmware's GET /api/status shape.
 type Status struct {
-	Name          string `json:"name"`
-	Status        string `json:"status"`
-	Tracking      string `json:"tracking"`
-	Power         bool   `json:"power"`
-	MotorsEnabled bool   `json:"motors_enabled"`
-	MotorsSwitch  bool   `json:"motors_switch"`
-	Ra            string `json:"ra"`
-	Dec           string `json:"dec"`
-	Lst           string `json:"lst"`
-	PierSide      string `json:"pier_side"`
-	Time          string `json:"time"`
-	IsHome        bool   `json:"is_home"`
-	Settings      struct {
+	Name     string `json:"name"`
+	Status   string `json:"status"`
+	Tracking string `json:"tracking"`
+	Power    bool   `json:"power"`
+	Ra       string `json:"ra"`
+	Dec      string `json:"dec"`
+	Lst      string `json:"lst"`
+	PierSide string `json:"pier_side"`
+	Time     string `json:"time"`
+	IsHome   bool   `json:"is_home"`
+	Settings struct {
 		Lat       float64 `json:"lat"`
 		Lon       float64 `json:"lon"`
 		Elevation int     `json:"elevation"`
@@ -51,8 +49,10 @@ type Status struct {
 // Status builds the UI snapshot from a single state/config read and the host
 // clock.
 func (m *Mount) Status() Status {
-	s, sErr := m.fetchState()
-	cfg, _ := m.fetchConfig()
+	// Capture the session, its cache instances and its metadata together, so the
+	// STATE, CONFIG_GET and the interpretation metadata all belong to one session
+	// (E280, E287).
+	cap := m.captureSession()
 
 	st := Status{
 		Status:   "disconnected",
@@ -64,21 +64,38 @@ func (m *Mount) Status() Status {
 		PierSide: "Unknown",
 		Time:     "",
 	}
-	st.Debug.Microsteps = 64 // MOTORS_MICROSTEPS (firmware build constant)
-	st.Name = m.Name()
-	st.MotorsSwitch = m.MotorsSwitch()
+	st.Name = cap.name
+
+	if cap.c == nil {
+		// No link: keep a host-clock LST so the header stays meaningful.
+		st.Lst = formatHours(lstHours(0, time.Now()))
+		return st
+	}
+
+	c := cap.c
+	s, sErr := m.readState(c, cap.stateCache, uiFreshness)
+	cfg, _ := m.readConfig(c, cap.configCache, configFreshness)
+
+	// A session replacement or a terminal transport closure between the two
+	// acquisitions discards the aggregate (E280, E289): a closed client can remain
+	// temporarily attached, so identity alone is insufficient.
+	if !m.current(c) || sessionDead(c) {
+		return st
+	}
 
 	if s != nil {
 		st.Status = s.State
 		st.Tracking = s.Tracking
 		st.Power = s.Power
-		st.MotorsEnabled = s.MotorsEnabled
 		st.Ra = formatHours(s.Ra)
 		st.Dec = formatDec(s.Dec)
 		st.IsHome = s.AtHome
 		st.Lst = formatHours(s.Lst)
-		if m.MeridianFlip() {
-			st.PierSide = pierSideLabel(s.PierSide)
+		switch sideOfPier(s, cap.meridianFlip) {
+		case 1:
+			st.PierSide = "West"
+		case 0:
+			st.PierSide = "East"
 		}
 		st.Debug.RaAxisDeg = s.RaAxisDeg
 		st.Debug.DecAxisDeg = s.DecAxisDeg
@@ -87,14 +104,14 @@ func (m *Mount) Status() Status {
 		st.Debug.RaSpeed = s.RaSpeedDps
 		st.Debug.DecSpeed = s.DecSpeedDps
 		st.Debug.Guiding = s.Guiding
+		st.Debug.Microsteps = int(s.Microsteps)
 		st.Debug.Limits.RaMin = s.Limits.RaMin
 		st.Debug.Limits.RaMax = s.Limits.RaMax
 		st.Debug.Limits.DecMin = s.Limits.DecMin
 		st.Debug.Limits.DecMax = s.Limits.DecMax
 		st.Debug.UptimeS = s.UptimeMs / 1000
 	} else if errors.Is(sErr, errNotConnected) {
-		// No link: keep a host-clock LST so the header stays meaningful, but
-		// never present it as a mount reading (a timeout stays "--:--:--").
+		// A terminally-closed transport reads as no-link: keep a host-clock LST.
 		st.Lst = formatHours(lstHours(0, time.Now()))
 	}
 
@@ -109,7 +126,7 @@ func (m *Mount) Status() Status {
 		// "slewing" is the only reliable movement signal: the firmware reports a
 		// nonzero ra/dec speed even while sidereal tracking, which would
 		// otherwise mark tracking as movement.
-		m.movementAppend(MovementSample{
+		m.movementAppend(c, MovementSample{
 			TsMs:   time.Now().UnixMilli(),
 			Moving: slewingState(s),
 		})
@@ -149,19 +166,6 @@ func (m *Mount) Status() Status {
 	}
 
 	return st
-}
-
-// pierSideLabel renders the protocol pier-side string for the UI, defaulting to
-// "Unknown" for anything other than east/west.
-func pierSideLabel(s string) string {
-	switch s {
-	case "west":
-		return "West"
-	case "east":
-		return "East"
-	default:
-		return "Unknown"
-	}
 }
 
 // formatHours renders decimal hours as "HH:MM:SS.ss".

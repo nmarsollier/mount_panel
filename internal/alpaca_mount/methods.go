@@ -10,7 +10,7 @@ import (
 func putAbortSlew(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	if err := mount.Get().AbortSlew(); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -20,7 +20,7 @@ func putAbortSlew(c *gin.Context) {
 func putFindHome(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	if err := mount.Get().FindHome(); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -30,7 +30,7 @@ func putFindHome(c *gin.Context) {
 func putPark(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	if err := mount.Get().Park(); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -40,7 +40,7 @@ func putPark(c *gin.Context) {
 func putUnpark(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	if err := mount.Get().Unpark(); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -63,7 +63,7 @@ func putSlewToCoordinatesAsync(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().SlewToCoordinates(ra, dec); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -91,7 +91,7 @@ func putSyncToAltAz(c *gin.Context) {
 func putSlewToTargetAsync(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	if err := mount.Get().SlewToTarget(); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -118,7 +118,7 @@ func putPulseGuide(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().PulseGuide(dir, dur); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -139,7 +139,7 @@ func putMoveAxis(c *gin.Context) {
 		return
 	}
 	if err := mount.Get().MoveAxis(axis, rate); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)

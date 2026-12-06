@@ -1,7 +1,7 @@
 package alpaca_eaf
 
 import (
-	"errors"
+	"math"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nmarsollier/mount_panel/internal/alpaca_mount/server"
@@ -17,12 +17,15 @@ func putMove(c *gin.Context) {
 		server.WriteError(c, server.ErrInvalidValue, "Missing Position", cid, stx)
 		return
 	}
+	// The Alpaca Position is int32; reject a value that would truncate or wrap
+	// into a different destination before any movement command is transmitted
+	// (EAF-G09).
+	if position < math.MinInt32 || position > math.MaxInt32 {
+		server.WriteError(c, server.ErrInvalidValue, "Position out of range", cid, stx)
+		return
+	}
 	if err := eaf.Get().MoveTo(int32(position)); err != nil {
-		code := server.ErrInvalidValue
-		if errors.Is(err, eaf.ErrNoReference) {
-			code = server.ErrInvalidOperation
-		}
-		server.WriteError(c, code, err.Error(), cid, stx)
+		server.WriteError(c, errorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)
@@ -32,7 +35,7 @@ func putMove(c *gin.Context) {
 func putHalt(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	if err := eaf.Get().Stop(); err != nil {
-		server.WriteError(c, server.ErrInvalidValue, err.Error(), cid, stx)
+		server.WriteError(c, errorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteOK(c, cid, stx)

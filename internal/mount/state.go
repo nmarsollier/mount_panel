@@ -34,7 +34,7 @@ func pierSideState(s *mountproto.StateResponse) int {
 
 // RightAscension returns the current right ascension in hours.
 func (m *Mount) RightAscension() (float64, error) {
-	s, err := m.fetchState()
+	s, err := m.state(alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}
@@ -43,7 +43,7 @@ func (m *Mount) RightAscension() (float64, error) {
 
 // Declination returns the current declination in degrees.
 func (m *Mount) Declination() (float64, error) {
-	s, err := m.fetchState()
+	s, err := m.state(alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}
@@ -54,13 +54,18 @@ func (m *Mount) Declination() (float64, error) {
 // (pierWest) for a German equatorial. It returns pierUnknown when the mechanical
 // reference is uncertain (position_uncertain) — after an aborted move the
 // reported side is not trustworthy. The state is still fetched so a disconnected
-// mount reports Not Connected.
+// mount reports Not Connected. The meridian flip is captured with the snapshot so
+// the interpretation belongs to the same session (E287).
 func (m *Mount) SideOfPier() (int, error) {
-	s, err := m.fetchState()
+	cap := m.captureSession()
+	if cap.c == nil {
+		return 0, errNotConnected
+	}
+	s, err := m.readState(cap.c, cap.stateCache, alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}
-	return sideOfPier(s, m.MeridianFlip()), nil
+	return sideOfPier(s, cap.meridianFlip), nil
 }
 
 // sideOfPier reports the pier side from a fresh state snapshot: pierUnknown for
@@ -101,6 +106,7 @@ func (m *Mount) DestinationSideOfPier(raHours, decDeg float64) (int, error) {
 	}
 	resp, err := c.DestinationSideOfPier(raHours, decDeg)
 	if err != nil {
+		m.onSessionError(c, err)
 		return 0, err
 	}
 	return destinationSideFromResponse(resp.Side)
@@ -108,7 +114,7 @@ func (m *Mount) DestinationSideOfPier(raHours, decDeg float64) (int, error) {
 
 // Slewing reports whether a slew is in progress.
 func (m *Mount) Slewing() (bool, error) {
-	s, err := m.fetchState()
+	s, err := m.state(alpacaFreshness)
 	if err != nil {
 		return false, err
 	}
@@ -117,7 +123,7 @@ func (m *Mount) Slewing() (bool, error) {
 
 // Tracking reports whether any automatic tracking mode is active.
 func (m *Mount) Tracking() (bool, error) {
-	s, err := m.fetchState()
+	s, err := m.state(alpacaFreshness)
 	if err != nil {
 		return false, err
 	}
@@ -126,7 +132,7 @@ func (m *Mount) Tracking() (bool, error) {
 
 // AtPark reports whether the mount is parked.
 func (m *Mount) AtPark() (bool, error) {
-	s, err := m.fetchState()
+	s, err := m.state(alpacaFreshness)
 	if err != nil {
 		return false, err
 	}
@@ -135,7 +141,7 @@ func (m *Mount) AtPark() (bool, error) {
 
 // AtHome reports whether the mount is at the home position.
 func (m *Mount) AtHome() (bool, error) {
-	s, err := m.fetchState()
+	s, err := m.state(alpacaFreshness)
 	if err != nil {
 		return false, err
 	}
@@ -144,7 +150,7 @@ func (m *Mount) AtHome() (bool, error) {
 
 // IsPulseGuiding reports whether a guide pulse is active.
 func (m *Mount) IsPulseGuiding() (bool, error) {
-	s, err := m.fetchState()
+	s, err := m.state(pulseFreshness)
 	if err != nil {
 		return false, err
 	}

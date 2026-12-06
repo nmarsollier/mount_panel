@@ -1,6 +1,10 @@
 package mount
 
-import "time"
+import (
+	"time"
+
+	"github.com/nmarsollier/mount_panel/internal/mountproto"
+)
 
 // Rolling mount-movement history for the UI chart overlay. Status() is polled
 // at 1 Hz by the UI; each poll appends one sample noting whether the mount is
@@ -28,10 +32,16 @@ type MovementHistory struct {
 	Intervals []MovementInterval `json:"intervals"`
 }
 
-// movementAppend adds a sample and drops samples older than movementWindow.
-func (m *Mount) movementAppend(s MovementSample) {
+// movementAppend adds a sample and drops samples older than movementWindow. It is
+// bound to the client c that produced the sample: an obsolete aggregate (whose
+// session has since been replaced) never modifies the replacement session's
+// movement history (E287).
+func (m *Mount) movementAppend(c *mountproto.Client, s MovementSample) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.conn != c {
+		return
+	}
 
 	cutoff := s.TsMs - movementWindow.Milliseconds()
 	keep := m.movement[:0]

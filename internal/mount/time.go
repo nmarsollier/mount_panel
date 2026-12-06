@@ -3,9 +3,9 @@ package mount
 import "github.com/nmarsollier/mount_panel/internal/mountproto"
 
 // UTCDate returns the current UTC date as an ISO 8601 string, as reported by
-// the mount (the device is the time source).
+// the mount (the device is the time source). It is always a fresh acquisition.
 func (m *Mount) UTCDate() (string, error) {
-	cfg, err := m.fetchConfig()
+	cfg, err := m.config(0)
 	if err != nil {
 		return "", err
 	}
@@ -19,11 +19,18 @@ func (m *Mount) SetUTCDate(iso string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := c.ConfigSet(mountproto.ConfigRequest{Utc: &iso}); err != nil {
+	_, err = c.ConfigSet(mountproto.ConfigRequest{Utc: &iso})
+	m.invalidateStateAndConfig(c) // a UTC write changes config_rev and STATE
+	m.onSessionError(c, err)      // detach on HANDSHAKE_REQUIRED (E285)
+	if err != nil {
 		return err
 	}
 	m.mu.Lock()
-	m.manualUTC = &iso
+	// Only an operation on the still-current session may update manualUTC; an
+	// obsolete UTC command must not modify a replacement session (E285).
+	if m.conn == c {
+		m.manualUTC = &iso
+	}
 	m.mu.Unlock()
 	return nil
 }

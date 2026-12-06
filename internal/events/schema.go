@@ -13,7 +13,7 @@ import (
 // whose user_version differs is treated as obsolete: its event tables are
 // dropped and rebuilt from scratch. The log is an audit trail, not durable
 // state worth migrating.
-const schemaVersion = 1
+const schemaVersion = 2
 
 // eventTables lists every table owned by this package, in an order that drops
 // children before the parent (matters only if foreign keys are ever enforced).
@@ -125,6 +125,9 @@ CREATE TABLE IF NOT EXISTS event_mount_response (
     at_park           INTEGER,
     power             INTEGER,
     time_valid        INTEGER,
+    position_uncertain INTEGER,
+    microsteps        INTEGER,
+    guide_truncated   INTEGER,
     ra_min            REAL,
     ra_max            REAL,
     dec_min           REAL,
@@ -231,7 +234,7 @@ const insertAlpacaResponseSQL = `INSERT INTO event_alpaca_response (event_id, st
 
 const insertMountCommandSQL = `INSERT INTO event_mount_command (event_id, family, msg_id, lat, lon, elevation, guide_rate_ra, guide_rate_dec, utc, tracking, manual_ra_dps, manual_dec_dps, action, scope, ra, dec, speed, direction, duration_ms, axis, degrees, param) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-const insertMountResponseSQL = `INSERT INTO event_mount_response (event_id, family, msg_id, ok, error, boot_id, proto, device_type, device_id, name, firmware_version, cap_guide, cap_home, cap_park, cap_unpark, cap_move_axis, cap_slew, cap_tracking, cap_sync, cap_meridian_flip, cap_pier_side, capabilities_json, state, tracking, ra_steps, dec_steps, ra_axis_deg, dec_axis_deg, ra, dec, lst, pier_side, ra_speed_dps, dec_speed_dps, guiding, at_home, at_park, power, time_valid, ra_min, ra_max, dec_min, dec_max, config_rev, uptime_ms, lat, lon, elevation, guide_rate_ra, guide_rate_dec, utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertMountResponseSQL = `INSERT INTO event_mount_response (event_id, family, msg_id, ok, error, boot_id, proto, device_type, device_id, name, firmware_version, cap_guide, cap_home, cap_park, cap_unpark, cap_move_axis, cap_slew, cap_tracking, cap_sync, cap_meridian_flip, cap_pier_side, capabilities_json, state, tracking, ra_steps, dec_steps, ra_axis_deg, dec_axis_deg, ra, dec, lst, pier_side, ra_speed_dps, dec_speed_dps, guiding, at_home, at_park, power, time_valid, position_uncertain, microsteps, guide_truncated, ra_min, ra_max, dec_min, dec_max, config_rev, uptime_ms, lat, lon, elevation, guide_rate_ra, guide_rate_dec, utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 const insertSensorMountSQL = `INSERT INTO event_sensor_mount (event_id, status, tracking, power, ra, dec, lst, pier_side, time, is_home, settings_lat, settings_lon, settings_elevation, ra_axis_deg, dec_axis_deg, ra_steps, dec_steps, ra_speed, dec_speed, guiding, microsteps, limits_ra_min, limits_ra_max, limits_dec_min, limits_dec_max, uptime_s) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
