@@ -12,9 +12,9 @@ import (
 func (c *Client) ConfigGet() (uint32, error) {
 	_, out, err := c.request(context.Background(), CmdConfigGet, nil, func(resp *proto.CSVResponse) (any, error) {
 		var ps parseState
-		rev := ps.u32(resp.Fields[0], "config_rev")
-		if ps.err != nil {
-			return nil, ps.err
+		rev := ps.U32(resp.Fields[0], "config_rev")
+		if ps.Err() != nil {
+			return nil, ps.Err()
 		}
 		return rev, nil
 	})

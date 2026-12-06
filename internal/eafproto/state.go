@@ -40,18 +40,18 @@ func (c *Client) parseState(resp *proto.CSVResponse) (any, error) {
 	var ps parseState
 
 	s := &StateResponse{
-		BootID:       ps.u32(f[0], "boot_id"),
+		BootID:       ps.U32(f[0], "boot_id"),
 		State:        ps.state(f[1]),
-		CounterSteps: ps.i64(f[2], "counter_steps"),
-		CounterValid: ps.b(f[3], "counter_valid"),
-		Enabled:      ps.b(f[4], "enabled"),
-		Power:        ps.b(f[5], "power"),
-		DriverOK:     ps.b(f[6], "driver_ok"),
+		CounterSteps: ps.I64(f[2], "counter_steps"),
+		CounterValid: ps.Bool(f[3], "counter_valid"),
+		Enabled:      ps.Bool(f[4], "enabled"),
+		Power:        ps.Bool(f[5], "power"),
+		DriverOK:     ps.Bool(f[6], "driver_ok"),
 		Fault:        ps.fault(f[7]),
 		OpStatus:     ps.opStatus(f[8]),
 	}
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 	return s, nil
 }

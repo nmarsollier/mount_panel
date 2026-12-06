@@ -9,13 +9,13 @@ package amb
 import (
 	"context"
 	"errors"
+	"log"
 	"sync"
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/ambproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
-	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
 // errNotConnected is returned when an operation is requested but the serial
@@ -34,7 +34,6 @@ type Amb struct {
 	opMu sync.Mutex // serialises complete AMB operations (request + parse + session check)
 
 	conn       *ambproto.Client // nil = disconnected
-	serialPort string
 	connecting bool
 
 	// history holds the rolling vibration window for the UI chart (history.go).
@@ -93,10 +92,9 @@ func NewForTest(conn *ambproto.Client, bootID uint32) *Amb {
 
 // Init starts the ambient model. It makes a single startup connection
 // attempt; further attempts are manual, from the UI, via Connect.
-func Init(serialPort string) {
+func Init() {
 	once.Do(func() {
 		inst = &Amb{
-			serialPort:       serialPort,
 			stateDevice:      statecache.New[*ambproto.DeviceResponse](),
 			stateEnvironment: statecache.New[*ambproto.EnvironmentResponse](),
 			stateVibration:   statecache.New[*ambproto.VibrationResponse](),
@@ -125,7 +123,7 @@ func (t *Amb) Connect() error {
 
 	c, err := t.tryConnect()
 	if err != nil {
-		logx.Warn(ambCtx(), "connect failed: "+err.Error())
+		log.Printf("WARN AMB: connect failed: %v", err)
 		return err
 	}
 	go t.watch(c)
@@ -152,7 +150,7 @@ func (t *Amb) watch(c *ambproto.Client) {
 	if err := c.Err(); err != nil {
 		reason = ": " + err.Error()
 	}
-	logx.Warn(ambCtx(), "ambient module disconnected"+reason)
+	log.Printf("WARN AMB: ambient module disconnected%s", reason)
 	t.disconnect(c)
 }
 
@@ -160,15 +158,7 @@ func (t *Amb) watch(c *ambproto.Client) {
 // initialization (a non-destructive STATE_DEVICE read that confirms the boot
 // identity).
 func (t *Amb) tryConnect() (*ambproto.Client, error) {
-	var (
-		c   *ambproto.Client
-		err error
-	)
-	if t.serialPort != "" {
-		c, err = ambproto.Open(t.serialPort)
-	} else {
-		c, err = ambproto.Detect()
-	}
+	c, err := ambproto.Detect()
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +168,7 @@ func (t *Amb) tryConnect() (*ambproto.Client, error) {
 		return nil, err
 	}
 
-	logx.Info(ambCtx(), "connected on "+c.PortName()+" boot="+proto.BootIDHex(c.Identity().BootID))
+	log.Printf("INFO AMB: connected on %s boot=%s", c.PortName(), proto.BootIDHex(c.Identity().BootID))
 	return c, nil
 }
 
@@ -297,7 +287,7 @@ func (t *Amb) loadDevice(c *ambproto.Client) (*ambproto.DeviceResponse, error) {
 	dev, err := c.StateDevice()
 	if err != nil {
 		t.onSessionError(c, err)
-		logx.Warn(ambCtx(), "state/device: "+err.Error())
+		log.Printf("WARN AMB: state/device: %v", err)
 		return nil, err
 	}
 
@@ -331,7 +321,7 @@ func (t *Amb) loadEnvironment(c *ambproto.Client) (*ambproto.EnvironmentResponse
 	env, err := c.StateEnvironment()
 	if err != nil {
 		t.onSessionError(c, err)
-		logx.Warn(ambCtx(), "state/environment: "+err.Error())
+		log.Printf("WARN AMB: state/environment: %v", err)
 		return nil, err
 	}
 	if !t.current(c) {
@@ -355,7 +345,7 @@ func (t *Amb) loadVibration(c *ambproto.Client) (*ambproto.VibrationResponse, er
 	vib, err := c.StateVibration()
 	if err != nil {
 		t.onSessionError(c, err)
-		logx.Warn(ambCtx(), "state/vibration: "+err.Error())
+		log.Printf("WARN AMB: state/vibration: %v", err)
 		return nil, err
 	}
 
@@ -387,7 +377,7 @@ func (t *Amb) loadOrientation(c *ambproto.Client) (*ambproto.OrientationResponse
 	ori, err := c.StateOrientation()
 	if err != nil {
 		t.onSessionError(c, err)
-		logx.Warn(ambCtx(), "state/orientation: "+err.Error())
+		log.Printf("WARN AMB: state/orientation: %v", err)
 		return nil, err
 	}
 	if !t.current(c) {
@@ -467,9 +457,4 @@ func (t *Amb) SetAveragePeriod(hours float64) {
 	t.mu.Lock()
 	t.averagePeriod = hours
 	t.mu.Unlock()
-}
-
-func ambCtx() context.Context {
-	return logx.CtxWithFields(context.Background(),
-		logx.NewFields().Add(logx.CONTROLLER, "AMB"))
 }

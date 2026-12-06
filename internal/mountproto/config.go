@@ -51,16 +51,16 @@ func (c *Client) parseConfig(resp *proto.CSVResponse) (any, error) {
 
 	var ps parseState
 	out := &ConfigResponse{
-		ConfigRev: ps.u32(f[0]),
+		ConfigRev: ps.U32(f[0], "config_rev"),
 		Utc:       ps.utc(f[6], maxUtc, "utc"),
 	}
 	out.Config.Lat = ps.rangeF(f[1], -90, 90, "lat")
 	out.Config.Lon = ps.rangeF(f[2], -180, 180, "lon")
-	out.Config.Elevation = ps.i32(f[3])
+	out.Config.Elevation = ps.I32(f[3], "elevation")
 	out.Config.GuideRateRa = ps.rangeF(f[4], 0, 1, "guide_rate_ra")
 	out.Config.GuideRateDec = ps.rangeF(f[5], 0, 1, "guide_rate_dec")
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 	return out, nil
 }
@@ -69,9 +69,9 @@ func (c *Client) parseConfig(resp *proto.CSVResponse) (any, error) {
 // single uint32 config_rev field (E199).
 func parseConfigRev(resp *proto.CSVResponse) (any, error) {
 	var ps parseState
-	ps.u32(resp.Fields[0])
-	if ps.err != nil {
-		return nil, ps.err
+	ps.U32(resp.Fields[0], "config_rev")
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 	return nil, nil
 }
@@ -81,8 +81,8 @@ func parseConfigRev(resp *proto.CSVResponse) (any, error) {
 func parseConfigUTC(resp *proto.CSVResponse) (any, error) {
 	var ps parseState
 	ps.utc(resp.Fields[0], maxUtc, "utc")
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 	return nil, nil
 }

@@ -16,6 +16,9 @@ import (
 // the terminating NUL (PROTO01 §9).
 const CSVMaxLine = 512
 
+// DefaultTimeout is the round-trip timeout once a device is connected.
+const DefaultTimeout = 5 * time.Second
+
 var errCSVTimeout = errors.New("serial request timed out")
 
 // csvKey correlates a response to the request that asked for it, by command and
@@ -69,21 +72,6 @@ func NewCSVClient(p serial.Port, name string, timeout time.Duration) *CSVClient 
 	}
 	go c.readLoop()
 	return c
-}
-
-// OpenCSV connects to the given serial port and starts a CSV client. It claims
-// the port exclusively; a second open on the same port fails until the first
-// client closes.
-func OpenCSV(name string) (*CSVClient, error) {
-	if !ClaimPort(name) {
-		return nil, errors.New("serial port already in use")
-	}
-	p, err := OpenPort(name)
-	if err != nil {
-		ReleasePort(name)
-		return nil, err
-	}
-	return NewCSVClient(p, name, DefaultTimeout), nil
 }
 
 // PortName returns the serial port name this client is connected to.

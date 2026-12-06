@@ -142,9 +142,9 @@ that case Go could run its own SNTP, but normally `time.Now().UTC()` is enough.
 | What | Status |
 | --- | --- |
 | Time (`CONFIG_UTC`) | ✅ implemented (`mount` provides time + re-sync) |
-| Alpaca (ITelescopeV4) | ✅ implemented in `internal/alpaca_mount` |
+| Alpaca (ITelescopeV4) | ✅ implemented in `internal/mountaplaca` |
 | Desktop UI | ✅ implemented in `internal/ui` (Wails) |
-| UDP discovery (32227) | ✅ implemented in `internal/alpaca_mount` |
+| UDP discovery (32227) | ✅ implemented in `internal/mountaplaca` |
 | Serial detection (manual reconnect) | ✅ implemented in `internal/proto` + `internal/mount` |
 | **Reset/reboot** the ESP | ✅ `RESET` |
 | **Set current position as** (home/limits) | ✅ `LIMITS` |
@@ -159,22 +159,23 @@ Every desktop-UI command has a protocol equivalent. See the protocol at
 main.go                     # entry point: init mount + accessories + Alpaca + Wails
 frontend/                   # embedded desktop UI (HTML/CSS/JS Alpine.js)
 internal/
-  proto/                    # shared CSV transport: framing, field validation, boot_id
+  proto/                    # shared CSV transport: framing, parsing, detection, boot_id
   mountproto/               # mount message contract (CSV)
   eafproto/                 # focuser message contract (CSV)
   fanproto/                 # fan + mirror-temperature message contract (CSV)
   ambproto/                 # ambient/humidity/vibration message contract (CSV)
-  mount/                    # mount model (connection + operations, no cache)
-  eaf/                      # focuser model (connection + operations, no cache)
-  fan/                      # fan + mirror-temperature model (no cache)
-  amb/                      # ambient/humidity/vibration model (no cache)
-  alpaca_mount/             # Alpaca REST server (GIN): ITelescopeV4 endpoints
-    server/                 # GIN engine + logging middleware
-  alpaca_eaf/               # Alpaca REST server (GIN): Focuser V4
-  alpaca_amb/               # Alpaca REST server (GIN): ObservingConditions V2
-  alpaca_fan/               # Alpaca REST server (GIN): Switch V3
+  mount/                    # mount model (connection + operations + snapshot caches)
+  eaf/                      # focuser model (connection + operations + snapshot cache)
+  fan/                      # fan + mirror-temperature model (+ snapshot cache)
+  amb/                      # ambient/humidity/vibration model (+ snapshot caches)
+  statecache/               # demand-driven snapshot cache (maxAge freshness, coalescing, invalidation)
+  events/                   # persistent SQLite audit log
+  alpaca/                    # shared Alpaca HTTP framework (GIN engine, envelope, params, middleware)
+  mountaplaca/               # Alpaca REST server (GIN): ITelescopeV4 + management + discovery
+  eafaplaca/                 # Alpaca REST server (GIN): Focuser V4
+  ambaplaca/                 # Alpaca REST server (GIN): ObservingConditions V2
+  fanaplaca/                 # Alpaca REST server (GIN): Switch V3
   ui/                       # Wails binding (App) → mount/eaf/fan/amb
-  tools/                    # logx (logger) + env (config), cross-cutting
 test/alpaca/                # Alpaca integration tests (build tag `integration`)
 ```
 
@@ -280,14 +281,13 @@ port (enumerates the ports + `capabilities` handshake to verify it is a mount).
 Reconnection after a drop is manual (re-connect from the UI). Works on macOS and
 Windows.
 
-Configuration via environment variables (see `internal/tools/env`):
+Fixed runtime configuration (no environment overrides):
 
-- `PORT` — Alpaca server port (default `11111`).
-- `ALPACA_HOST` — bind address for the Alpaca HTTP server and UDP discovery (default `127.0.0.1` = localhost only; set to `0.0.0.0` to expose on the network).
-- `SERIAL_PORT` — pins the mount CDC port (empty = auto-detection).
-- `EAF_SERIAL_PORT` — pins the focuser CDC port (empty = auto-detect `device_id="eaf"`).
-- `FAN_SERIAL_PORT` — pins the fan CDC port (empty = auto-detect `device_id="fan"`).
-- `AMB_SERIAL_PORT` — pins the ambient/vibration CDC port (empty = auto-detect `device_id="amb"`).
+- The Alpaca HTTP server binds to `127.0.0.1` (loopback only) on port `11111`.
+- All four serial devices (mount, EAF, fan, ambient) are auto-detected.
+- The SQLite event log lives at the platform default path
+  (`events.DefaultDBPath()`: the user config directory, falling back to
+  `mount_panel.db`).
 
 For development with hot-reload you can use `wails dev` (requires installing the
 CLI: `go install github.com/wailsapp/wails/v2/cmd/wails@latest`).

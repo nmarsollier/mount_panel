@@ -41,20 +41,6 @@ const maxName = 16
 // maxFirmwareVersion is the decoded bound on the firmware_version text.
 const maxFirmwareVersion = 32
 
-// Open connects to the given serial port and performs the CSV handshake.
-func Open(name string) (*Client, error) {
-	c, err := proto.OpenCSV(name)
-	if err != nil {
-		return nil, err
-	}
-	client := &Client{CSVClient: c}
-	if err := client.handshake(); err != nil {
-		c.Close()
-		return nil, err
-	}
-	return client, nil
-}
-
 // handshake performs the mandatory protocol handshake and validates the reply:
 // the compatible payload (proto, device_type, device_id, firmware_version,
 // boot_id), the incompatible-version payload (reported proto only), and the
@@ -73,9 +59,9 @@ func (c *Client) handshake() error {
 			return fmt.Errorf("incompatible handshake arity %d != 1", len(resp.Fields))
 		}
 		var ps parseState
-		got := ps.u32(resp.Fields[0])
-		if ps.err != nil {
-			return fmt.Errorf("incompatible handshake proto %q: %w", resp.Fields[0], ps.err)
+		got := ps.U32(resp.Fields[0], "proto")
+		if ps.Err() != nil {
+			return fmt.Errorf("incompatible handshake proto %q: %w", resp.Fields[0], ps.Err())
 		}
 		return fmt.Errorf("incompatible protocol: firmware %d, gateway %d", got, ProtoVersion)
 	default:
@@ -87,11 +73,11 @@ func (c *Client) handshake() error {
 	}
 
 	var ps parseState
-	protoVer := ps.u32(resp.Fields[0])
-	deviceType := ps.u8(resp.Fields[1])
-	bootID := ps.u32(resp.Fields[4])
-	if ps.err != nil {
-		return fmt.Errorf("handshake: %w", ps.err)
+	protoVer := ps.U32(resp.Fields[0], "proto")
+	deviceType := ps.U8(resp.Fields[1], "device_type")
+	bootID := ps.U32(resp.Fields[4], "boot_id")
+	if ps.Err() != nil {
+		return fmt.Errorf("handshake: %w", ps.Err())
 	}
 
 	if protoVer != ProtoVersion {

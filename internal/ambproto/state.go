@@ -112,10 +112,10 @@ func (c *Client) parseDevice(resp *proto.CSVResponse) (any, error) {
 		Health:       ps.health(f[0], "health"),
 		SensorHealth: ps.health(f[1], "sensor_health"),
 		ResetReason:  ps.resetReason(f[2]),
-		BootID:       ps.u32(f[3], "boot_id"),
+		BootID:       ps.U32(f[3], "boot_id"),
 	}
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 	return d, nil
 }
@@ -126,34 +126,34 @@ func (c *Client) parseEnvironment(resp *proto.CSVResponse) (any, error) {
 	f := resp.Fields
 	var ps parseState
 	errPtr := ps.sensorError(f[0])
-	dewValid := ps.b(f[1], "dew_valid")
+	dewValid := ps.Bool(f[1], "dew_valid")
 	// Ambient and humidity carry the exact §9 wire ranges; the dew point range is
 	// an approximate Magnus bound (§9 "≈") and is deliberately not enforced.
 	ambient := ps.rangeF(f[2], "ambient_c", minAmbientC, maxAmbientC, decEnv)
 	humidity := ps.rangeF(f[3], "humidity_pct", minHumidity, maxHumidity, decEnv)
 	dew := ps.fDec(f[4], "dew_point_c", decEnv)
 
-	if ps.err == nil {
+	if ps.Err() == nil {
 		faulted := errPtr != nil
 		if faulted && dewValid {
-			ps.fail("dew_valid=1 with error")
+			ps.Fail("dew_valid=1 with error")
 		}
 		if faulted {
 			// All numeric fields are the 0.00 padding when the sensor is
 			// absent/faulted.
 			if ambient != 0 || humidity != 0 || dew != 0 {
-				ps.fail("non-padding value with sensor error")
+				ps.Fail("non-padding value with sensor error")
 			}
 		} else if !dewValid {
 			// Dew point is non-finite; the field must be the 0.00 padding while
 			// ambient/humidity stay valid.
 			if dew != 0 {
-				ps.fail("non-padding dew point with dew_valid=0")
+				ps.Fail("non-padding dew point with dew_valid=0")
 			}
 		}
 	}
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 
 	e := &EnvironmentResponse{Error: errPtr, DewValid: dewValid}
@@ -173,8 +173,8 @@ func (c *Client) parseVibration(resp *proto.CSVResponse) (any, error) {
 	f := resp.Fields
 	var ps parseState
 	errPtr := ps.sensorError(f[0])
-	valid := ps.b(f[1], "valid")
-	sampleRate := ps.u32(f[2], "sample_rate_hz")
+	valid := ps.Bool(f[1], "valid")
+	sampleRate := ps.U32(f[2], "sample_rate_hz")
 	rmsX := ps.nonNeg(f[3], "rms_x", decMeasure)
 	rmsY := ps.nonNeg(f[4], "rms_y", decMeasure)
 	rmsZ := ps.nonNeg(f[5], "rms_z", decMeasure)
@@ -193,15 +193,15 @@ func (c *Client) parseVibration(resp *proto.CSVResponse) (any, error) {
 	velPeakTotal := ps.nonNeg(f[18], "vel_peak_total", decMeasure)
 	isoZone := ps.isoZoneValue(f[19])
 
-	if ps.err == nil {
+	if ps.Err() == nil {
 		if errPtr != nil && valid {
-			ps.fail("valid=1 with error")
+			ps.Fail("valid=1 with error")
 		}
 		if valid {
 			// The normative sample rate of a valid reading is VIB_SAMPLE_RATE_HZ
 			// (AMB spec §5.3).
 			if sampleRate != vibSampleRate {
-				ps.fail("sample_rate_hz %d != %d", sampleRate, vibSampleRate)
+				ps.Fail("sample_rate_hz %d != %d", sampleRate, vibSampleRate)
 			}
 		} else {
 			// Every numeric field is the 0 padding when no samples accumulated
@@ -212,12 +212,12 @@ func (c *Client) parseVibration(resp *proto.CSVResponse) (any, error) {
 				velRmsX != 0 || velRmsY != 0 || velRmsZ != 0 || velRmsTotal != 0 ||
 				velPeakX != 0 || velPeakY != 0 || velPeakZ != 0 || velPeakTotal != 0 ||
 				isoZone != 0 {
-				ps.fail("non-padding value with valid=0")
+				ps.Fail("non-padding value with valid=0")
 			}
 		}
 	}
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 
 	v := &VibrationResponse{Error: errPtr, Valid: valid}
@@ -256,14 +256,14 @@ func (c *Client) parseOrientation(resp *proto.CSVResponse) (any, error) {
 	ay := ps.rangeF(f[4], "ay_g", minGravityG, maxGravityG, decMeasure)
 	az := ps.rangeF(f[5], "az_g", minGravityG, maxGravityG, decMeasure)
 
-	if ps.err == nil && errPtr != nil {
+	if ps.Err() == nil && errPtr != nil {
 		// All numeric fields are the 0 padding when the sensor is absent/faulted.
 		if pitch != 0 || roll != 0 || ax != 0 || ay != 0 || az != 0 {
-			ps.fail("non-padding value with sensor error")
+			ps.Fail("non-padding value with sensor error")
 		}
 	}
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 
 	o := &OrientationResponse{Error: errPtr}

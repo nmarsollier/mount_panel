@@ -3,10 +3,9 @@ package events
 import (
 	"database/sql"
 	"encoding/json"
+	"log"
 	"sync"
 	"time"
-
-	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
 const (
@@ -97,7 +96,7 @@ func writer(ch <-chan row, db *sql.DB) {
 			return
 		}
 		if err := insert(db, batch); err != nil {
-			logx.Warn(eventsCtx(), "event insert failed: "+err.Error())
+			log.Printf("WARN Events: event insert failed: %v", err)
 		}
 		batch = batch[:0]
 	}

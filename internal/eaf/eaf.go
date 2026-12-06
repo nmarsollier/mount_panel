@@ -9,13 +9,13 @@ package eaf
 import (
 	"context"
 	"errors"
+	"log"
 	"sync"
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/eafproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
-	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
 // ErrNotConnected is returned when an operation is requested but the serial
@@ -37,7 +37,6 @@ type EAF struct {
 	opMu sync.Mutex // serialises complete EAF operations (request + parse + session check)
 
 	conn       *eafproto.Client // nil = disconnected
-	serialPort string
 	connecting bool
 
 	connected bool // logical client link (Alpaca Connected)
@@ -92,9 +91,9 @@ func NewForTest(conn *eafproto.Client, bootID uint32, minCounter, maxCounter int
 
 // Init starts the focuser model. It makes a single startup connection attempt;
 // further attempts are manual, from the UI, via Connect.
-func Init(serialPort string) {
+func Init() {
 	once.Do(func() {
-		inst = &EAF{serialPort: serialPort, stateCache: statecache.New[*eafproto.StateResponse]()}
+		inst = &EAF{stateCache: statecache.New[*eafproto.StateResponse]()}
 		go inst.Connect()
 	})
 }
@@ -118,7 +117,7 @@ func (e *EAF) Connect() error {
 
 	c, err := e.tryConnect()
 	if err != nil {
-		logx.Warn(eafCtx(), "connect failed: "+err.Error())
+		log.Printf("WARN EAF: connect failed: %v", err)
 		return err
 	}
 	go e.watch(c)
@@ -145,22 +144,14 @@ func (e *EAF) watch(c *eafproto.Client) {
 	if err := c.Err(); err != nil {
 		reason = ": " + err.Error()
 	}
-	logx.Warn(eafCtx(), "focuser disconnected"+reason)
+	log.Printf("WARN EAF: focuser disconnected%s", reason)
 	e.disconnect(c)
 }
 
 // tryConnect opens the serial link (handshake) and completes the session
 // initialization (capabilities + state + boot identity).
 func (e *EAF) tryConnect() (*eafproto.Client, error) {
-	var (
-		c   *eafproto.Client
-		err error
-	)
-	if e.serialPort != "" {
-		c, err = eafproto.Open(e.serialPort)
-	} else {
-		c, err = eafproto.Detect()
-	}
+	c, err := eafproto.Detect()
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +161,7 @@ func (e *EAF) tryConnect() (*eafproto.Client, error) {
 		return nil, err
 	}
 
-	logx.Info(eafCtx(), "connected on "+c.PortName()+" boot="+proto.BootIDHex(c.Identity().BootID))
+	log.Printf("INFO EAF: connected on %s boot=%s", c.PortName(), proto.BootIDHex(c.Identity().BootID))
 	return c, nil
 }
 
@@ -416,9 +407,4 @@ func (e *EAF) IsConnected() bool {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	return e.conn != nil && !sessionDead(e.conn)
-}
-
-func eafCtx() context.Context {
-	return logx.CtxWithFields(context.Background(),
-		logx.NewFields().Add(logx.CONTROLLER, "EAF"))
 }

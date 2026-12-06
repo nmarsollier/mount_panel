@@ -2,18 +2,10 @@ package mount
 
 import "github.com/nmarsollier/mount_panel/internal/mountproto"
 
-// Limits parameters accepted by the ESP's action:limits command.
-const (
-	LimitsSetHome     = "set_home"
-	LimitsSetRALeft   = "set_ra_left"
-	LimitsSetRARight  = "set_ra_right"
-	LimitsSetDecLeft  = "set_dec_left"
-	LimitsSetDecRight = "set_dec_right"
-	LimitsClear       = "clear_limits"
-)
-
 // SetLimits fixes home or an axis limit from the current physical position, or
-// clears the limits (LimitsClear).
+// clears the limits. The param is one of the wire limit-action parameters
+// (set_home, set_ra_left, set_ra_right, set_dec_left, set_dec_right,
+// clear_limits), validated by the mount protocol's limit parameter catalog.
 func (m *Mount) SetLimits(param string) error {
 	return m.action(mountproto.ActionRequest{Action: "limits", Param: param})
 }

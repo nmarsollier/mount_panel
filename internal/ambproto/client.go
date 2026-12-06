@@ -32,20 +32,6 @@ const maxDeviceID = 16
 // maxFirmwareVersion is the decoded bound on firmware_version text.
 const maxFirmwareVersion = 32
 
-// Open connects to the given serial port and performs the CSV handshake.
-func Open(name string) (*Client, error) {
-	c, err := proto.OpenCSV(name)
-	if err != nil {
-		return nil, err
-	}
-	client := &Client{CSVClient: c}
-	if err := client.handshake(); err != nil {
-		c.Close()
-		return nil, err
-	}
-	return client, nil
-}
-
 // handshake performs the mandatory protocol handshake and validates the reply:
 // proto (equality-only), device_type == ACCESSORY (1), device_id == "amb",
 // firmware_version (identity text) and boot_id (decimal uint32, zero valid).

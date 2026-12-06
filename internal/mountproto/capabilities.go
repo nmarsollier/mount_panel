@@ -77,8 +77,8 @@ func (c *Client) parseCapabilities(resp *proto.CSVResponse) (any, error) {
 	f := resp.Fields
 	var ps parseState
 	ident := c.Identity()
-	flags := ps.u32(f[26])
-	name := ps.text(f[0], maxName, "name")
+	flags := ps.U32(f[26], "flags")
+	name := ps.Text(f[0], maxName, "name")
 	caps := &CapabilitiesResponse{
 		Proto:           ident.Proto,
 		DeviceType:      "mount",
@@ -87,10 +87,10 @@ func (c *Client) parseCapabilities(resp *proto.CSVResponse) (any, error) {
 		FirmwareVersion: ident.FirmwareVersion,
 		BootID:          ident.BootID,
 		Capabilities: MountCaps{
-			Geometry:            ps.enum(f[1], geometryNames, "geometry"),
+			Geometry:            ps.Enum(f[1], geometryNames, "geometry"),
 			GearRatio:           ps.positive(f[2], "gear_ratio"),
 			FullStepDeg:         ps.positive(f[3], "full_step_deg"),
-			CanonicalMicrosteps: ps.rangeU32(f[4], 1, 0xFFFFFFFF, "canonical_microsteps"),
+			CanonicalMicrosteps: ps.RangeU32(f[4], 1, 0xFFFFFFFF, "canonical_microsteps"),
 			SlewSpeedsDps:       ps.nonNegativeSlice(f[5:9], "slew_speed"),
 			MoveAxisSpeedsDps:   ps.nonNegativeSlice(f[9:14], "move_axis_speed"),
 			MoveAxisMaxDps:      ps.nonNegative(f[14], "move_max"),
@@ -100,16 +100,16 @@ func (c *Client) parseCapabilities(resp *proto.CSVResponse) (any, error) {
 				GentleDistanceDeg: ps.nonNegative(f[17], "gentle_distance_deg"),
 			},
 			MechanicalLimits: LimitsDeg{
-				RaMin:  ps.f(f[18]),
-				RaMax:  ps.f(f[19]),
-				DecMin: ps.f(f[20]),
-				DecMax: ps.f(f[21]),
+				RaMin:  ps.Float(f[18], "mech_ra_min"),
+				RaMax:  ps.Float(f[19], "mech_ra_max"),
+				DecMin: ps.Float(f[20], "mech_dec_min"),
+				DecMax: ps.Float(f[21], "mech_dec_max"),
 			},
 			DefaultLimits: LimitsDeg{
-				RaMin:  ps.f(f[22]),
-				RaMax:  ps.f(f[23]),
-				DecMin: ps.f(f[24]),
-				DecMax: ps.f(f[25]),
+				RaMin:  ps.Float(f[22], "default_ra_min"),
+				RaMax:  ps.Float(f[23], "default_ra_max"),
+				DecMin: ps.Float(f[24], "default_dec_min"),
+				DecMax: ps.Float(f[25], "default_dec_max"),
 			},
 			Caps: CapsFlags{
 				Guide:        flags&(1<<0) != 0,
@@ -124,8 +124,8 @@ func (c *Client) parseCapabilities(resp *proto.CSVResponse) (any, error) {
 			},
 		},
 	}
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 	return caps, nil
 }

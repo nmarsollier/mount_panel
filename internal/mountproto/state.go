@@ -51,38 +51,38 @@ func (c *Client) parseState(resp *proto.CSVResponse) (any, error) {
 
 	var ps parseState
 	s := &StateResponse{
-		State:             ps.enum(f[0], stateNames, "state"),
-		Tracking:          ps.enum(f[1], trackingNames, "tracking"),
-		BootID:            ps.u32(f[2]),
-		RaSteps:           ps.i64(f[3]),
-		DecSteps:          ps.i64(f[4]),
-		RaAxisDeg:         ps.f(f[5]),
-		DecAxisDeg:        ps.f(f[6]),
+		State:             ps.Enum(f[0], stateNames, "state"),
+		Tracking:          ps.Enum(f[1], trackingNames, "tracking"),
+		BootID:            ps.U32(f[2], "boot_id"),
+		RaSteps:           ps.I64(f[3], "ra_steps"),
+		DecSteps:          ps.I64(f[4], "dec_steps"),
+		RaAxisDeg:         ps.Float(f[5], "ra_axis_deg"),
+		DecAxisDeg:        ps.Float(f[6], "dec_axis_deg"),
 		Ra:                ps.rangeHalfOpen(f[7], 0, 24, "ra"),
 		Dec:               ps.rangeF(f[8], -90, 90, "dec"),
 		Lst:               ps.rangeHalfOpen(f[9], 0, 24, "lst"),
-		PierSide:          ps.enum(f[10], pierNames, "pier_side"),
-		RaSpeedDps:        ps.f(f[11]),
-		DecSpeedDps:       ps.f(f[12]),
+		PierSide:          ps.Enum(f[10], pierNames, "pier_side"),
+		RaSpeedDps:        ps.Float(f[11], "ra_speed_dps"),
+		DecSpeedDps:       ps.Float(f[12], "dec_speed_dps"),
 		Microsteps:        ps.microsteps(f[13]),
-		Guiding:           ps.b(f[14]),
-		GuideTruncated:    ps.b(f[15]),
-		AtHome:            ps.b(f[16]),
-		AtPark:            ps.b(f[17]),
-		PositionUncertain: ps.b(f[18]),
-		Power:             ps.b(f[19]),
-		TimeValid:         ps.b(f[20]),
+		Guiding:           ps.Bool(f[14], "guiding"),
+		GuideTruncated:    ps.Bool(f[15], "guide_truncated"),
+		AtHome:            ps.Bool(f[16], "at_home"),
+		AtPark:            ps.Bool(f[17], "at_park"),
+		PositionUncertain: ps.Bool(f[18], "position_uncertain"),
+		Power:             ps.Bool(f[19], "power"),
+		TimeValid:         ps.Bool(f[20], "time_valid"),
 		Limits: LimitsDeg{
-			RaMin:  ps.f(f[21]),
-			RaMax:  ps.f(f[22]),
-			DecMin: ps.f(f[23]),
-			DecMax: ps.f(f[24]),
+			RaMin:  ps.Float(f[21], "ra_min"),
+			RaMax:  ps.Float(f[22], "ra_max"),
+			DecMin: ps.Float(f[23], "dec_min"),
+			DecMax: ps.Float(f[24], "dec_max"),
 		},
-		ConfigRev: ps.u32(f[25]),
-		UptimeMs:  ps.u64(f[26]),
+		ConfigRev: ps.U32(f[25], "config_rev"),
+		UptimeMs:  ps.U64(f[26], "uptime_ms"),
 	}
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 	return s, nil
 }

@@ -53,19 +53,19 @@ func (c *Client) parseCapabilities(resp *proto.CSVResponse) (any, error) {
 	f := resp.Fields
 	var ps parseState
 	ident := c.Identity()
-	flags := ps.u32(f[5], "flags")
+	flags := ps.U32(f[5], "flags")
 
 	caps := &CapabilitiesResponse{
 		Proto:           ident.Proto,
 		DeviceType:      ident.DeviceType,
 		DeviceID:        ident.DeviceID,
-		Name:            ps.text(f[0], "name"),
+		Name:            ps.Text(f[0], maxName, "name"),
 		FirmwareVersion: ident.FirmwareVersion,
 		BootID:          ident.BootID,
-		SpeedMin:        ps.u32(f[1], "speed_min"),
-		SpeedMax:        ps.u32(f[2], "speed_max"),
-		RpmMin:          ps.u32(f[3], "rpm_min"),
-		RpmMax:          ps.u32(f[4], "rpm_max"),
+		SpeedMin:        ps.U32(f[1], "speed_min"),
+		SpeedMax:        ps.U32(f[2], "speed_max"),
+		RpmMin:          ps.U32(f[3], "rpm_min"),
+		RpmMax:          ps.U32(f[4], "rpm_max"),
 		Flags: CapFlags{
 			Rpm:          flags&(1<<0) != 0,
 			MirrorSensor: flags&(1<<1) != 0,
@@ -75,16 +75,16 @@ func (c *Client) parseCapabilities(resp *proto.CSVResponse) (any, error) {
 	}
 	// Inconsistent declared ranges are rejected before they are published (FAN03).
 	// Unknown capability flag bits are forward-compatible and left uninterpreted.
-	if ps.err == nil {
+	if ps.Err() == nil {
 		if caps.SpeedMin > caps.SpeedMax {
-			ps.fail("speed_min %d > speed_max %d", caps.SpeedMin, caps.SpeedMax)
+			ps.Fail("speed_min %d > speed_max %d", caps.SpeedMin, caps.SpeedMax)
 		}
 		if caps.RpmMin > caps.RpmMax {
-			ps.fail("rpm_min %d > rpm_max %d", caps.RpmMin, caps.RpmMax)
+			ps.Fail("rpm_min %d > rpm_max %d", caps.RpmMin, caps.RpmMax)
 		}
 	}
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 	return caps, nil
 }

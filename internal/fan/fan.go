@@ -7,13 +7,13 @@ package fan
 import (
 	"context"
 	"errors"
+	"log"
 	"sync"
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/fanproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
-	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
 // errNotConnected is returned when an operation is requested but the serial
@@ -32,7 +32,6 @@ type Fan struct {
 	opMu sync.Mutex // serialises complete FAN operations (request + parse + session check)
 
 	conn       *fanproto.Client // nil = disconnected
-	serialPort string
 	connecting bool
 
 	connected bool // logical client link (Alpaca Connected)
@@ -91,9 +90,9 @@ func NewForTest(conn *fanproto.Client, bootID, speedMin, speedMax, rpmMin, rpmMa
 
 // Init starts the fan model. It makes a single startup connection attempt;
 // further attempts are manual, from the UI, via Connect.
-func Init(serialPort string) {
+func Init() {
 	once.Do(func() {
-		inst = &Fan{serialPort: serialPort, state: statecache.New[*fanproto.StateResponse]()}
+		inst = &Fan{state: statecache.New[*fanproto.StateResponse]()}
 		go inst.Connect()
 	})
 }
@@ -117,7 +116,7 @@ func (f *Fan) Connect() error {
 
 	c, err := f.tryConnect()
 	if err != nil {
-		logx.Warn(fanCtx(), "connect failed: "+err.Error())
+		log.Printf("WARN FAN: connect failed: %v", err)
 		return err
 	}
 	go f.watch(c)
@@ -144,22 +143,14 @@ func (f *Fan) watch(c *fanproto.Client) {
 	if err := c.Err(); err != nil {
 		reason = ": " + err.Error()
 	}
-	logx.Warn(fanCtx(), "fan disconnected"+reason)
+	log.Printf("WARN FAN: fan disconnected%s", reason)
 	f.disconnect(c)
 }
 
 // tryConnect opens the serial link (handshake) and completes the session
 // initialization (FAN05).
 func (f *Fan) tryConnect() (*fanproto.Client, error) {
-	var (
-		c   *fanproto.Client
-		err error
-	)
-	if f.serialPort != "" {
-		c, err = fanproto.Open(f.serialPort)
-	} else {
-		c, err = fanproto.Detect()
-	}
+	c, err := fanproto.Detect()
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +160,7 @@ func (f *Fan) tryConnect() (*fanproto.Client, error) {
 		return nil, err
 	}
 
-	logx.Info(fanCtx(), "connected on "+c.PortName()+" boot="+proto.BootIDHex(c.Identity().BootID))
+	log.Printf("INFO FAN: connected on %s boot=%s", c.PortName(), proto.BootIDHex(c.Identity().BootID))
 	return c, nil
 }
 
@@ -360,9 +351,4 @@ func (f *Fan) SetConnected(connected bool) {
 	f.mu.Lock()
 	f.connected = connected
 	f.mu.Unlock()
-}
-
-func fanCtx() context.Context {
-	return logx.CtxWithFields(context.Background(),
-		logx.NewFields().Add(logx.CONTROLLER, "FAN"))
 }

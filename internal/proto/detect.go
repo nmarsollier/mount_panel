@@ -2,8 +2,10 @@ package proto
 
 import (
 	"fmt"
+	"log"
 	"sort"
 	"strings"
+	"time"
 
 	"go.bug.st/serial"
 )
@@ -35,4 +37,53 @@ func IsCdcName(name string) bool {
 		strings.Contains(n, "ttyacm") || // Linux
 		strings.Contains(n, "ttyusb") || // Linux / USB serial adapters
 		strings.HasPrefix(n, "com") // Windows
+}
+
+// handshakeTimeout is how long a candidate port gets to answer the CSV
+// handshake during detection. A foreign device (or a wrong-identity CSV device)
+// does not answer the expected handshake, so a timeout cleanly excludes it.
+const handshakeTimeout = 1500 * time.Millisecond
+
+// Detect scans the CDC ports in order and returns the first device whose probe
+// succeeds. probe wraps the freshly-opened CSV client in the device's typed
+// client and performs its handshake, returning the typed client on success or an
+// error on failure. On success the returned client owns the port, and the
+// round-trip timeout is switched to the operational DefaultTimeout; on failure
+// the client is closed (releasing the port) before the next candidate is tried.
+// Detection is serialized across devices (DetectMu) and each candidate is
+// claimed atomically, so a port already owned by another device is skipped.
+func Detect[T any](label string, none error, probe func(base *CSVClient) (T, error)) (T, error) {
+	DetectMu.Lock()
+	defer DetectMu.Unlock()
+
+	ports, err := CandidatePorts()
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+
+	for _, name := range ports {
+		if !ClaimPort(name) {
+			log.Printf("INFO %s: skip %s (owned by another device)", label, name)
+			continue
+		}
+
+		p, err := OpenPort(name)
+		if err != nil {
+			ReleasePort(name)
+			continue
+		}
+
+		base := NewCSVClient(p, name, handshakeTimeout)
+		client, err := probe(base)
+		if err == nil {
+			base.SetTimeout(DefaultTimeout)
+			return client, nil
+		}
+		log.Printf("INFO %s: probe %s: %v", label, name, err)
+		base.Close()
+	}
+
+	var zero T
+	return zero, none
 }

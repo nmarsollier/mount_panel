@@ -1,0 +1,127 @@
+package eafaplaca
+
+import (
+	"encoding/json"
+	"math"
+
+	"github.com/gin-gonic/gin"
+	"github.com/nmarsollier/mount_panel/internal/alpaca"
+	"github.com/nmarsollier/mount_panel/internal/eaf"
+)
+
+// getConnected reports whether the client is logically connected.
+func getConnected(c *gin.Context) {
+	cid := alpaca.ClientTransactionID(c)
+	stx := alpaca.NextServerTx()
+	alpaca.WriteBool(c, eaf.Get().Connected(), cid, stx)
+}
+
+// putConnected tracks the client's logical link. Connect/disconnect never moves.
+func putConnected(c *gin.Context) {
+	cid := alpaca.ClientTransactionID(c)
+	stx := alpaca.NextServerTx()
+
+	connected, ok := alpaca.ParamBool(c, "Connected")
+	if !ok {
+		alpaca.WriteError(c, alpaca.ErrInvalidValue, "Invalid Connected", cid, stx)
+		return
+	}
+	eaf.Get().SetConnected(connected)
+	alpaca.WriteOK(c, cid, stx)
+}
+
+// putConnect establishes the logical client link.
+func putConnect(c *gin.Context) {
+	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
+	eaf.Get().SetConnected(true)
+	alpaca.WriteOK(c, cid, stx)
+}
+
+// putDisconnect drops the logical client link.
+func putDisconnect(c *gin.Context) {
+	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
+	eaf.Get().SetConnected(false)
+	alpaca.WriteOK(c, cid, stx)
+}
+
+// getConnecting reports whether a connection is being established (always false).
+func getConnecting(c *gin.Context) {
+	cid := alpaca.ClientTransactionID(c)
+	stx := alpaca.NextServerTx()
+	alpaca.WriteBool(c, false, cid, stx)
+}
+
+// getDescription returns the device description string.
+func getDescription(c *gin.Context) {
+	cid := alpaca.ClientTransactionID(c)
+	stx := alpaca.NextServerTx()
+	alpaca.WriteString(c, deviceDescription, cid, stx)
+}
+
+// getDriverInfo returns the driver identification string.
+func getDriverInfo(c *gin.Context) {
+	cid := alpaca.ClientTransactionID(c)
+	stx := alpaca.NextServerTx()
+	alpaca.WriteString(c, alpaca.DriverInfo, cid, stx)
+}
+
+// getDriverVersion returns the driver version.
+func getDriverVersion(c *gin.Context) {
+	cid := alpaca.ClientTransactionID(c)
+	stx := alpaca.NextServerTx()
+	alpaca.WriteString(c, alpaca.DriverVersion, cid, stx)
+}
+
+// getInterfaceVersion returns the ASCOM interface version (4).
+func getInterfaceVersion(c *gin.Context) {
+	cid := alpaca.ClientTransactionID(c)
+	stx := alpaca.NextServerTx()
+	alpaca.WriteInt(c, alpaca.InterfaceVersion, cid, stx)
+}
+
+// getName returns the focuser device name.
+func getName(c *gin.Context) {
+	cid := alpaca.ClientTransactionID(c)
+	stx := alpaca.NextServerTx()
+	alpaca.WriteString(c, deviceName, cid, stx)
+}
+
+// getSupportedActions returns the list of custom action names (empty).
+func getSupportedActions(c *gin.Context) {
+	cid := alpaca.ClientTransactionID(c)
+	stx := alpaca.NextServerTx()
+	alpaca.WriteValue(c, alpaca.RawJSON([]string{}), cid, stx)
+}
+
+// getDeviceState returns the Focuser operational properties in one call.
+func getDeviceState(c *gin.Context) {
+	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
+
+	entries := []alpaca.StateEntry{}
+
+	// One shared snapshot for the operational properties, so IsMoving and
+	// Position derive from the same STATE acquisition (E275).
+	if st, err := eaf.Get().StateSnapshot(); err == nil {
+		entries = append(entries, alpaca.StateEntry{
+			Name:  "IsMoving",
+			Value: alpaca.RawBool(st.State == "busy"),
+		})
+		// Mirror Position()'s integer-representation check: an unrepresentable
+		// counter is omitted, never saturated (EAF-G10-B).
+		if st.CounterSteps <= math.MaxInt32 && st.CounterSteps >= math.MinInt32 {
+			entries = append(entries, alpaca.StateEntry{
+				Name:  "Position",
+				Value: alpaca.RawInt(int(st.CounterSteps)),
+			})
+		}
+	}
+	if v, err := reportedTemperature(); err == nil {
+		entries = append(entries, alpaca.StateEntry{
+			Name:  "Temperature",
+			Value: alpaca.RawFloat(v),
+		})
+	}
+
+	value, _ := json.Marshal(entries)
+	alpaca.WriteValue(c, value, cid, stx)
+}

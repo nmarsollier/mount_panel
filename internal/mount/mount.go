@@ -3,12 +3,12 @@ package mount
 import (
 	"context"
 	"errors"
+	"log"
 	"sync"
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
-	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
 // errNotConnected is returned when an operation is requested but the serial
@@ -62,7 +62,6 @@ type Mount struct {
 	// set, the periodic time sync is disabled so it is not silently overwritten.
 	manualUTC *string
 
-	serialPort string
 	connecting bool
 
 	// movement holds the rolling mount-movement window for the UI chart overlay
@@ -101,10 +100,9 @@ func SetInstance(m *Mount) {
 // Init starts the mount model. It makes a single startup connection attempt and
 // starts the time sync loop; it does not block. Further connection attempts are
 // manual, from the UI, via Connect.
-func Init(serialPort string) {
+func Init() {
 	once.Do(func() {
 		inst = &Mount{
-			serialPort:          serialPort,
 			selectedTrackingRate: 0,
 			meridianFlip:        true,
 			stateCache:          statecache.New[*mountproto.StateResponse](),
@@ -150,7 +148,7 @@ func (m *Mount) Connect() error {
 
 	c, err := m.tryConnect()
 	if err != nil {
-		logx.Warn(mountCtx(), "connect failed: "+err.Error())
+		log.Printf("WARN Mount: connect failed: %v", err)
 		return err
 	}
 	go m.watch(c)
@@ -177,21 +175,13 @@ func (m *Mount) watch(c *mountproto.Client) {
 	if err := c.Err(); err != nil {
 		reason = ": " + err.Error()
 	}
-	logx.Warn(mountCtx(), "mount disconnected"+reason)
+	log.Printf("WARN Mount: mount disconnected%s", reason)
 	m.disconnect(c)
 }
 
 // tryConnect opens and verifies the mount, then provides the UTC clock.
 func (m *Mount) tryConnect() (*mountproto.Client, error) {
-	var (
-		c   *mountproto.Client
-		err error
-	)
-	if m.serialPort != "" {
-		c, err = mountproto.Open(m.serialPort)
-	} else {
-		c, err = mountproto.Detect()
-	}
+	c, err := mountproto.Detect()
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +203,7 @@ func (m *Mount) tryConnect() (*mountproto.Client, error) {
 	m.caps = caps // session-lifetime capabilities (PERF01)
 	m.mu.Unlock()
 
-	logx.Info(mountCtx(), "connected on "+c.PortName())
+	log.Printf("INFO Mount: connected on %s", c.PortName())
 
 	if err := m.provideTime(); err != nil {
 		m.disconnect(c)
@@ -378,7 +368,7 @@ func (m *Mount) timeSyncLoop() {
 			continue
 		}
 		if err := m.provideTime(); err != nil && !errors.Is(err, errNotConnected) {
-			logx.Warn(mountCtx(), "time re-sync failed: "+err.Error())
+			log.Printf("WARN Mount: time re-sync failed: %v", err)
 		}
 	}
 }
@@ -643,9 +633,4 @@ func (m *Mount) SetConnected(connected bool) {
 	m.mu.Lock()
 	m.connected = connected
 	m.mu.Unlock()
-}
-
-func mountCtx() context.Context {
-	return logx.CtxWithFields(context.Background(),
-		logx.NewFields().Add(logx.CONTROLLER, "Mount"))
 }

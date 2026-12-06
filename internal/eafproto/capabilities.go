@@ -65,21 +65,21 @@ func (c *Client) parseCapabilities(resp *proto.CSVResponse) (any, error) {
 	f := resp.Fields
 	var ps parseState
 	ident := c.Identity()
-	flags := ps.u32(f[1], "flags")
+	flags := ps.U32(f[1], "flags")
 
 	caps := &CapabilitiesResponse{
 		Proto:             ident.Proto,
 		DeviceType:        ident.DeviceType,
 		DeviceID:          ident.DeviceID,
-		Name:              ps.text(f[0], "name"),
+		Name:              ps.Text(f[0], maxName, "name"),
 		FirmwareVersion:   ident.FirmwareVersion,
 		BootID:            ident.BootID,
-		Microsteps:        ps.u32(f[2], "microsteps"),
-		MaxSpeedHz:        ps.u32(f[3], "max_speed_hz"),
-		ReferencePosition: ps.i64(f[4], "reference_position"),
-		MaxTravelSteps:    ps.u32(f[5], "max_travel_steps"),
-		MinCounter:        ps.i64(f[6], "min_counter"),
-		MaxCounter:        ps.i64(f[7], "max_counter"),
+		Microsteps:        ps.U32(f[2], "microsteps"),
+		MaxSpeedHz:        ps.U32(f[3], "max_speed_hz"),
+		ReferencePosition: ps.I64(f[4], "reference_position"),
+		MaxTravelSteps:    ps.U32(f[5], "max_travel_steps"),
+		MinCounter:        ps.I64(f[6], "min_counter"),
+		MaxCounter:        ps.I64(f[7], "max_counter"),
 		Flags: CapFlags{
 			RelativeMove:  flags&(1<<0) != 0,
 			SignedCounter: flags&(1<<1) != 0,
@@ -102,11 +102,11 @@ func (c *Client) parseCapabilities(resp *proto.CSVResponse) (any, error) {
 	// derivation)", so the gateway deliberately does not re-derive or validate
 	// reference_position/max_travel_steps against min_counter/max_counter, and
 	// does not hardcode the example values (EAF-G05-B).
-	if ps.err == nil && caps.MinCounter > caps.MaxCounter {
-		ps.fail("min_counter %d > max_counter %d", caps.MinCounter, caps.MaxCounter)
+	if ps.Err() == nil && caps.MinCounter > caps.MaxCounter {
+		ps.Fail("min_counter %d > max_counter %d", caps.MinCounter, caps.MaxCounter)
 	}
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 	return caps, nil
 }

@@ -27,9 +27,9 @@ func (c *Client) DestinationSideOfPier(ra, dec float64) (*DestinationSideOfPierR
 		var ps parseState
 		// QUERY_SIDE success only ever reports east or west, never "unknown"
 		// (E199).
-		side := ps.enum(resp.Fields[0], querySideNames, "pier_side")
-		if ps.err != nil {
-			return nil, ps.err
+		side := ps.Enum(resp.Fields[0], querySideNames, "pier_side")
+		if ps.Err() != nil {
+			return nil, ps.Err()
 		}
 		return &DestinationSideOfPierResponse{Side: side}, nil
 	})

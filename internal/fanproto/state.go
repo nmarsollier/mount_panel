@@ -54,60 +54,60 @@ func (c *Client) parseState(resp *proto.CSVResponse) (any, error) {
 	}
 
 	s := &StateResponse{
-		BootID:        ps.u32(f[0], "boot_id"),
+		BootID:        ps.U32(f[0], "boot_id"),
 		Mode:          ps.mode(f[1]),
-		Power:         ps.b(f[2], "power"),
-		Speed:         ps.rangeU32(f[3], 0, speedMax, "speed"),
-		ManualSpeed:   ps.rangeU32(f[4], manualMin, manualMax, "manual_speed"),
-		RPM:           ps.u32(f[5], "rpm"),
-		MirrorValid:   ps.b(f[6], "mirror_valid"),
+		Power:         ps.Bool(f[2], "power"),
+		Speed:         ps.RangeU32(f[3], 0, speedMax, "speed"),
+		ManualSpeed:   ps.RangeU32(f[4], manualMin, manualMax, "manual_speed"),
+		RPM:           ps.U32(f[5], "rpm"),
+		MirrorValid:   ps.Bool(f[6], "mirror_valid"),
 		MirrorC:       ps.temperature(f[7]),
-		SensorPresent: ps.b(f[8], "sensor_present"),
+		SensorPresent: ps.Bool(f[8], "sensor_present"),
 		ResetReason:   ps.resetReason(f[9]),
-		ConfigRev:     ps.u32(f[10], "config_rev"),
-		UptimeMs:      ps.u64(f[11], "uptime_ms"),
+		ConfigRev:     ps.U32(f[10], "config_rev"),
+		UptimeMs:      ps.U64(f[11], "uptime_ms"),
 	}
 
 	// Semantic invariants from FAN spec §6.2/§6.2.1. The running-RPM bound is
 	// capability-derived (FAN03); the rest are explicit wire-domain constraints.
-	if ps.err == nil {
+	if ps.Err() == nil {
 		off := s.Mode == "off"
 		if s.Power == off {
-			ps.fail("mode/relay consistency: mode=%q power=%v", s.Mode, s.Power)
+			ps.Fail("mode/relay consistency: mode=%q power=%v", s.Mode, s.Power)
 		}
 		switch s.Mode {
 		case "off":
 			if s.Speed != 0 {
-				ps.fail("OFF speed %d != 0", s.Speed)
+				ps.Fail("OFF speed %d != 0", s.Speed)
 			}
 			if s.RPM != 0 {
-				ps.fail("OFF rpm %d != 0", s.RPM)
+				ps.Fail("OFF rpm %d != 0", s.RPM)
 			}
 		case "auto":
 			if s.Speed != 100 && s.Speed != 1 {
-				ps.fail("AUTO speed %d not in {1,100}", s.Speed)
+				ps.Fail("AUTO speed %d not in {1,100}", s.Speed)
 			}
 			if caps != nil && (s.RPM < caps.RpmMin || s.RPM > caps.RpmMax) {
-				ps.fail("running rpm %d outside [%d,%d]", s.RPM, caps.RpmMin, caps.RpmMax)
+				ps.Fail("running rpm %d outside [%d,%d]", s.RPM, caps.RpmMin, caps.RpmMax)
 			}
 		case "manual":
 			if s.Speed != s.ManualSpeed {
-				ps.fail("MANUAL speed %d != manual_speed %d", s.Speed, s.ManualSpeed)
+				ps.Fail("MANUAL speed %d != manual_speed %d", s.Speed, s.ManualSpeed)
 			}
 			if caps != nil && (s.RPM < caps.RpmMin || s.RPM > caps.RpmMax) {
-				ps.fail("running rpm %d outside [%d,%d]", s.RPM, caps.RpmMin, caps.RpmMax)
+				ps.Fail("running rpm %d outside [%d,%d]", s.RPM, caps.RpmMin, caps.RpmMax)
 			}
 		}
 		if s.MirrorValid {
 			if !s.SensorPresent {
-				ps.fail("mirror_valid without sensor_present")
+				ps.Fail("mirror_valid without sensor_present")
 			}
 		} else if s.MirrorC != 0 {
-			ps.fail("mirror_valid=0 with mirror_c %v (want 0.00 padding)", s.MirrorC)
+			ps.Fail("mirror_valid=0 with mirror_c %v (want 0.00 padding)", s.MirrorC)
 		}
 	}
-	if ps.err != nil {
-		return nil, ps.err
+	if ps.Err() != nil {
+		return nil, ps.Err()
 	}
 	return s, nil
 }

@@ -11,10 +11,7 @@
 package events
 
 import (
-	"context"
 	"time"
-
-	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
 // Event type categories.
@@ -33,8 +30,6 @@ const (
 	SourceEAF    = "eaf"
 	SourceFan    = "fan"
 	SourceAmb    = "amb"
-	SourceUI     = "ui"
-	SourceSystem = "system"
 )
 
 // Event is one immutable fact in the log. The header fields go into the shared
@@ -76,9 +71,4 @@ func Record(e Event) {
 		correlationID: e.CorrelationID,
 		details:       e.Details,
 	})
-}
-
-func eventsCtx() context.Context {
-	return logx.CtxWithFields(context.Background(),
-		logx.NewFields().Add(logx.CONTROLLER, "Events"))
 }

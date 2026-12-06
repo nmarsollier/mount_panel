@@ -3,7 +3,6 @@
 package ui
 
 import (
-	"context"
 	"sync"
 	"time"
 
@@ -22,10 +21,6 @@ type App struct {
 // NewApp builds the binding struct handed to wails.Run.
 func NewApp() *App {
 	return &App{}
-}
-
-// Startup is invoked once by Wails at launch.
-func (*App) Startup(context.Context) {
 }
 
 // Status returns the full mount snapshot for the UI.

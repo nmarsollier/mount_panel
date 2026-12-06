@@ -50,49 +50,58 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
 
 - **proto/** — shared serial transport: CSV line framing and a request/response
   correlator by `id` (`proto.CSVClient`), shared strict field validation
-  (`csvfield`: numeric grammar, text percent-encoding), port opening/detection,
-  and shared decimal-`boot_id` handling (`BootIDHex`). Knows nothing about the
-  mount or accessory message contracts. The legacy JSON transport (`client.go`,
-  `frame.go`) is unused by the four CSV clients and remains until the accessory
-  Phase 7 cleanup.
+  (`csvfield`: numeric grammar, text percent-encoding), a shared response-field
+  accumulator (`parse.go`: `ParseState`), shared CDC device detection
+  (`detect.go`: `Detect` — serialized scan, atomic port claiming, handshake
+  timeout), port opening, and shared decimal-`boot_id` handling (`BootIDHex`).
+  Knows nothing about the mount or accessory message contracts. CSV is the only
+  supported serial transport.
 - **mountproto/** — the mount message contract: the 6 families (`capabilities`,
   `state`, `config`, `control`, `action`, `query`) as typed CSV requests, plus
-  mount port detection (handshake).
+  the mount handshake (device identity validation).
 - **eafproto/** — the focuser message contract: typed CSV requests/responses,
-  `device_type=1` (accessory). Port detection matches `device_id="eaf"`.
+  `device_type=1` (accessory); the handshake validates `device_id="eaf"`.
 - **fanproto/** — the fan + mirror-temperature message contract: typed CSV
-  requests/responses, `device_type=1`. Port detection matches `device_id="fan"`.
+  requests/responses, `device_type=1`; the handshake validates `device_id="fan"`.
 - **ambproto/** — the ambient/humidity/vibration message contract: typed CSV
-  requests/responses, `device_type=1`. Port detection matches `device_id="amb"`.
+  requests/responses, `device_type=1`; the handshake validates `device_id="amb"`.
 - **mount/** — mount model: manages the connection (detection and hot-unplug
   detection; reconnection is **manual** — see E226) and translates high-level
-  operations (slew, move axis, guide, track, park…) into `mountproto` calls. No
-  state cache.
+  operations (slew, move axis, guide, track, park…) into `mountproto` calls.
+  STATE and CONFIG reads go through session-owned snapshot caches with
+  per-consumer freshness (PERF01).
 - **eaf/** — focuser model: manages its serial link and exposes focuser
-  operations to the UI. No state cache.
+  operations to the UI. STATE reads go through a session-owned snapshot cache
+  (PERF01); Position derives from the firmware STATE.
 - **fan/** — fan model: manages its serial link and exposes fan and
-  mirror-temperature operations to the UI. No state cache.
+  mirror-temperature operations to the UI. STATE reads go through a shared
+  snapshot cache with a fixed freshness (PERF01).
 - **amb/** — ambient/vibration model: manages its serial link and exposes
-  ambient/humidity/dew/vibration readings to the UI. No state cache, except a
-  rolling 2-minute vibration history (for the UI chart).
-- **alpaca_mount/** — Alpaca REST server for the telescope: ITelescopeV4 endpoints
+  ambient/humidity/dew/vibration readings to the UI. Four STATE snapshot caches
+  with a fixed freshness (PERF01), plus a rolling 2-minute vibration history
+  (for the UI chart).
+- **statecache/** — demand-driven snapshot cache: per-consumer freshness
+  (`maxAge`), concurrent-acquisition coalescing, and generation-based
+  invalidation. Transport- and device-agnostic.
+- **events/** — persistent append-only SQLite audit log (Alpaca command/response,
+  mount command/response, and sensor readings), written asynchronously.
+- **alpaca/** — shared Alpaca HTTP framework (GIN engine singleton, response
+  envelope, param parsing, error numbers, server identity).
+- **mountaplaca/** — Alpaca REST server for the telescope: ITelescopeV4 endpoints
   (properties + methods) plus `management` and UDP discovery. Translates
   Alpaca → `mount` → `mountproto`. `Start()` builds the router and registers
   both the telescope and the accessory devices.
-  - **alpaca_mount/server/** — shared GIN framework (engine singleton, response
-    envelope, param parsing, error numbers, server identity).
-- **alpaca_eaf/** — Alpaca REST server for the focuser: IFocuserV4 (→ `eaf` +
+- **eafaplaca/** — Alpaca REST server for the focuser: IFocuserV4 (→ `eaf` +
   `amb` + `fan`; the focuser Temperature is derived from the ambient and mirror
   sensors).
-- **alpaca_amb/** — Alpaca REST server for the ambient controller:
+- **ambaplaca/** — Alpaca REST server for the ambient controller:
   ObservingConditions V2 (→ `amb`).
-- **alpaca_fan/** — Alpaca REST server for the fan controller: Switch V3
+- **fanaplaca/** — Alpaca REST server for the fan controller: Switch V3
   (→ `fan` + `amb`).
 - **ui/** — Wails binding (`App`): exposes `mount`, `eaf`, `fan` and `amb` to the
   desktop UI.
 - **frontend/** — web assets (HTML/CSS/JS Alpine.js) served by Wails, which call
   `window.go.ui.App.*`.
-- **tools/** — cross-cutting: `logx` (logger) and `env` (config).
 
 ## General rules
 
@@ -104,9 +113,9 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
 - **No swagger, no coverage.** There are Alpaca integration tests in
   `test/alpaca` (build tag `integration`), separate from the functional code.
 - **GIN** for HTTP, following the pattern of the reference repo
-  `nmarsollier/resourcesgo`: `engine` singleton in `server`, an
-  `init<Endpoint>` that registers the route + a `get<X>`/`post<X>` handler per
-  endpoint.
+  `nmarsollier/resourcesgo`: `engine` singleton in `alpaca`, an
+  `Init`/`init<Endpoint>` that registers the routes + a `get<X>`/`post<X>`
+  handler per endpoint.
 - **Never commit or push** without explicit authorization.
 - Commit only when the feature is verified and compiling.
 - The source code (`.go` files) is the single source of truth.
@@ -121,10 +130,14 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
 - **Alpaca errors**: endpoints always respond HTTP 200; the error goes in the
   body's `ErrorNumber` (`1024` = not implemented, `1025` = invalid value). HTTP
   status codes are not used for business errors.
-- **Config**: `env.Get()` singleton with values from environment variables and
-  defaults.
-- **Logging**: `tools/logx` with context and `correlation_id`, no `fmt.Println`.
-- **JSON**: use `encoding/json` directly, no wrappers in `tools`.
+- **Config**: fixed defaults — the Alpaca HTTP server binds `127.0.0.1:11111`
+  (`alpaca.Host` / `alpaca.Port`), all four serial devices auto-detect, and the
+  SQLite event log uses `events.DefaultDBPath()`. No runtime environment
+  configuration.
+- **Logging**: standard-library `log.Printf` with a severity label and component
+  name (e.g. `log.Printf("WARN Mount: …")`). Persistent auditing lives in the
+  `events` package, not in the logger.
+- **JSON**: use `encoding/json` directly, no wrappers.
 - Comments inside `.go` files are written in **English**.
 - Documentation (`.md` files) is written in **English**.
 - Respect: DRY - YAGNI - KISS.
@@ -135,14 +148,16 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
 
 ## Package relationships (dependencies)
 
-- `alpaca_mount` → `mount` → `mountproto` → `proto`; `alpaca_mount` →
-  `alpaca_eaf` + `alpaca_amb` + `alpaca_fan`. Each accessory server maps to
-  its model: `alpaca_eaf` → `eaf` (+ `amb` + `fan`), `alpaca_amb` → `amb`,
-  `alpaca_fan` → `fan` (+ `amb`), and each model maps to its own device
+- `mountaplaca` → `mount` → `mountproto` → `proto`; `mountaplaca` →
+  `eafaplaca` + `ambaplaca` + `fanaplaca`. Each accessory server maps to
+  its model: `eafaplaca` → `eaf` (+ `amb` + `fan`), `ambaplaca` → `amb`,
+  `fanaplaca` → `fan` (+ `amb`), and each model maps to its own device
   protocol — `eaf` → `eafproto`, `fan` → `fanproto`, `amb` → `ambproto` — and
   those → `proto` (no reverse dependencies). All four Alpaca servers use
-  `alpaca_mount/server` for the shared HTTP framework.
+  `alpaca` for the shared HTTP framework.
 - `ui` → `mount`, `ui` → `eaf`, `ui` → `fan`, `ui` → `amb`.
 - `proto` is self-contained: serial port, framing, request/response with `id`,
   and the disconnection signal.
-- `tools/*` depends on no other package; the others may use `tools`.
+- `mount`, `eaf`, `fan` and `amb` → `statecache` (snapshot caching); `mountproto`
+  and `alpaca` → `events` (audit). `statecache` and `events` depend on no other
+  package.

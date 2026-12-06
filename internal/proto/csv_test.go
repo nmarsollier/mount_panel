@@ -73,6 +73,55 @@ func (p *scriptedCSVPort) GetModemStatusBits() (*serial.ModemStatusBits, error) 
 func (p *scriptedCSVPort) SetReadTimeout(time.Duration) error { return nil }
 func (p *scriptedCSVPort) Break(time.Duration) error          { return nil }
 
+// fakePort is a scripted serial.Port for testing the client without a device.
+// Read blocks until Close; Write can be made to block until Close (writeBlock)
+// to exercise interrupting a blocked write.
+type fakePort struct {
+	closeCh    chan struct{}
+	closeOnce  sync.Once
+	writeBlock bool
+	writeStart chan struct{}
+	writeErr   error
+}
+
+func newFakePort() *fakePort {
+	return &fakePort{closeCh: make(chan struct{}), writeStart: make(chan struct{})}
+}
+
+func (p *fakePort) Read(_ []byte) (int, error) {
+	<-p.closeCh
+	return 0, errors.New("port closed")
+}
+
+func (p *fakePort) Write(b []byte) (int, error) {
+	if p.writeBlock {
+		close(p.writeStart)
+		<-p.closeCh
+		return 0, errors.New("port closed")
+	}
+	if p.writeErr != nil {
+		return 0, p.writeErr
+	}
+	return len(b), nil
+}
+
+func (p *fakePort) Close() error {
+	p.closeOnce.Do(func() { close(p.closeCh) })
+	return nil
+}
+
+func (p *fakePort) SetMode(*serial.Mode) error { return nil }
+func (p *fakePort) Drain() error               { return nil }
+func (p *fakePort) ResetInputBuffer() error    { return nil }
+func (p *fakePort) ResetOutputBuffer() error   { return nil }
+func (p *fakePort) SetDTR(bool) error          { return nil }
+func (p *fakePort) SetRTS(bool) error          { return nil }
+func (p *fakePort) GetModemStatusBits() (*serial.ModemStatusBits, error) {
+	return nil, nil
+}
+func (p *fakePort) SetReadTimeout(time.Duration) error { return nil }
+func (p *fakePort) Break(time.Duration) error          { return nil }
+
 func TestCSVLineScannerFragmented(t *testing.T) {
 	var s csvLineScanner
 	var got []string
@@ -326,94 +375,20 @@ func TestCSVRoundTripTimeoutFailsClient(t *testing.T) {
 	}
 }
 
-// The CSV mount path and the JSON accessory path share the port-ownership map
-// but must not interfere: each name is claimed and released independently.
-func TestCSVAndJSONClientsCoexist(t *testing.T) {
-	if !ClaimPort("csv-port") {
-		t.Fatal("could not claim csv port")
+// The CSV clients share the port-ownership map: each name is claimed and
+// released independently, and a second claim of an owned name fails.
+func TestCSVPortOwnership(t *testing.T) {
+	if !ClaimPort("port-a") {
+		t.Fatal("could not claim port-a")
 	}
-	if !ClaimPort("json-port") {
-		t.Fatal("could not claim json port")
+	if !ClaimPort("port-b") {
+		t.Fatal("could not claim port-b")
 	}
-	if ClaimPort("csv-port") {
-		t.Fatal("duplicate claim of csv port allowed")
+	if ClaimPort("port-a") {
+		t.Fatal("duplicate claim of port-a allowed")
 	}
-	ReleasePort("csv-port")
-	ReleasePort("json-port")
-}
-
-// singleReadPort returns one scripted byte sequence on Read (after a Write),
-// then blocks until Close. It serves a length-prefixed JSON response.
-type singleReadPort struct {
-	data    []byte
-	respCh  chan struct{}
-	closeCh chan struct{}
-	once    sync.Once
-}
-
-func newSingleReadPort(data []byte) *singleReadPort {
-	return &singleReadPort{data: data, respCh: make(chan struct{}, 1), closeCh: make(chan struct{})}
-}
-
-func (p *singleReadPort) Read(buf []byte) (int, error) {
-	select {
-	case <-p.respCh:
-		return copy(buf, p.data), nil
-	case <-p.closeCh:
-		return 0, errors.New("port closed")
-	}
-}
-
-func (p *singleReadPort) Write(b []byte) (int, error) {
-	select {
-	case p.respCh <- struct{}{}:
-	default:
-	}
-	return len(b), nil
-}
-
-func (p *singleReadPort) Close() error {
-	p.once.Do(func() { close(p.closeCh) })
-	return nil
-}
-
-func (p *singleReadPort) SetMode(*serial.Mode) error { return nil }
-func (p *singleReadPort) Drain() error               { return nil }
-func (p *singleReadPort) ResetInputBuffer() error    { return nil }
-func (p *singleReadPort) ResetOutputBuffer() error   { return nil }
-func (p *singleReadPort) SetDTR(bool) error          { return nil }
-func (p *singleReadPort) SetRTS(bool) error          { return nil }
-func (p *singleReadPort) GetModemStatusBits() (*serial.ModemStatusBits, error) {
-	return nil, nil
-}
-func (p *singleReadPort) SetReadTimeout(time.Duration) error { return nil }
-func (p *singleReadPort) Break(time.Duration) error          { return nil }
-
-// TestCSVAndJSONSimulatedCoexist runs a JSON (length-prefixed) client and a CSV
-// (line) client side by side and verifies each round trip completes without the
-// other interfering.
-func TestCSVAndJSONSimulatedCoexist(t *testing.T) {
-	jsonClient := NewClient(newSingleReadPort(encodeFrame([]byte(`{"id":1,"ok":true}`))), "json", time.Second)
-	defer jsonClient.Close()
-
-	csvClient := NewCSVClient(newScriptedCSVPort("7,1,0\n"), "csv", time.Second)
-	defer csvClient.Close()
-
-	csvResp, err := csvClient.RoundTrip(context.Background(), 7, nil)
-	if err != nil {
-		t.Fatalf("CSV round trip: %v", err)
-	}
-	if csvResp.Cmd != 7 || csvResp.ID != 1 || csvResp.Result != 0 {
-		t.Fatalf("bad CSV correlation: %+v", csvResp)
-	}
-
-	jsonResp, err := jsonClient.RoundTrip(context.Background(), 1, []byte(`{"type":"state","id":1}`))
-	if err != nil {
-		t.Fatalf("JSON round trip: %v", err)
-	}
-	if !strings.Contains(string(jsonResp), `"ok":true`) {
-		t.Fatalf("bad JSON response: %s", jsonResp)
-	}
+	ReleasePort("port-a")
+	ReleasePort("port-b")
 }
 
 // A response whose command does not match, then one whose id does not match,
