@@ -12,8 +12,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/nmarsollier/mount_panel/internal/alpaca_mount/server"
+	"github.com/nmarsollier/mount_panel/internal/amb"
 	"github.com/nmarsollier/mount_panel/internal/eaf"
 	"github.com/nmarsollier/mount_panel/internal/eafproto"
+	"github.com/nmarsollier/mount_panel/internal/fan"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
@@ -125,12 +127,12 @@ func TestGetMaxStepMaxIncrementConnected(t *testing.T) {
 }
 
 func TestGetPositionConnected(t *testing.T) {
-	newConnectedEAF(t)
+	newConnectedEAF(t, "2,1,0,12345,0,200000,1,1,1,1,0,0\n") // STATE: counter 200000
 	r := do(t, "GET", "/", getPosition)
 	if r.ErrorNumber != 0 {
 		t.Fatalf("Position ErrorNumber=%d, want 0", r.ErrorNumber)
 	}
-	if string(r.Value) != "200000" { // NewForTest seeds position = maxCounter
+	if string(r.Value) != "200000" {
 		t.Fatalf("Position Value=%s, want 200000", r.Value)
 	}
 }
@@ -323,17 +325,66 @@ func TestPutMoveMalformed(t *testing.T) {
 // represented as the external int32 surfaces as 1025 (InvalidValue), never a
 // not-connected (EAF-G10-B).
 func TestGetPositionUnrepresentableCounter(t *testing.T) {
-	p := newScriptedPort()
+	// STATE reports a counter (5000000000) beyond the external int32 range, so
+	// Position surfaces 1025 (InvalidValue), never a not-connected.
+	p := newScriptedPort("2,1,0,0,0,5000000000,1,1,1,1,0,0\n")
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 
 	prev := eaf.Get()
-	// min=0, max > MaxInt32 → NewForTest seeds position = max, unrepresentable.
+	// min=0, max > MaxInt32; the counter from STATE is what is unrepresentable.
 	eaf.SetInstance(eaf.NewForTest(c, 0, 0, 5000000000))
 	t.Cleanup(func() { eaf.SetInstance(prev) })
 
 	r := do(t, "GET", "/", getPosition)
 	if r.ErrorNumber != server.ErrInvalidValue {
 		t.Fatalf("ErrorNumber=%d, want %d (InvalidValue)", r.ErrorNumber, server.ErrInvalidValue)
+	}
+}
+
+// TestGetDeviceStateSharedSnapshot (E275) verifies the aggregate DeviceState
+// derives IsMoving and Position from a single STATE acquisition, with the
+// temperature omitted when no sensor is available.
+func TestGetDeviceStateSharedSnapshot(t *testing.T) {
+	// Disconnected ambient/fan singletons (properly initialized via their existing
+	// constructors, so the shared caches are non-nil) make the derived temperature
+	// fail, so the Temperature entry is omitted and the test focuses on the
+	// operational properties.
+	prevAmb := amb.Get()
+	amb.SetInstance(amb.NewForTest(nil, 0))
+	t.Cleanup(func() { amb.SetInstance(prevAmb) })
+	prevFan := fan.Get()
+	fan.SetInstance(fan.NewForTest(nil, 0, 0, 0, 0, 0))
+	t.Cleanup(func() { fan.SetInstance(prevFan) })
+
+	p := newConnectedEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,0\n") // state=busy, counter 100000
+	r := do(t, "GET", "/", getDeviceState)
+	if r.ErrorNumber != 0 {
+		t.Fatalf("DeviceState ErrorNumber=%d, want 0", r.ErrorNumber)
+	}
+
+	var entries []struct {
+		Name  string          `json:"Name"`
+		Value json.RawMessage `json:"Value"`
+	}
+	if err := json.Unmarshal(r.Value, &entries); err != nil {
+		t.Fatalf("DeviceState value: %v", err)
+	}
+	got := map[string]string{}
+	for _, e := range entries {
+		got[e.Name] = string(e.Value)
+	}
+	if got["IsMoving"] != "true" {
+		t.Fatalf("IsMoving = %q, want true (derived from the shared snapshot)", got["IsMoving"])
+	}
+	if got["Position"] != "100000" {
+		t.Fatalf("Position = %q, want 100000 (derived from the shared snapshot)", got["Position"])
+	}
+	if _, ok := got["Temperature"]; ok {
+		t.Fatal("Temperature should be omitted when no sensor is available")
+	}
+	// One STATE acquisition served both operational properties.
+	if got := p.sent(); got != "2,1\n" {
+		t.Fatalf("wire = %q, want a single STATE read for the aggregate", got)
 	}
 }

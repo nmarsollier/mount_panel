@@ -86,7 +86,7 @@ calling `mount` through **Wails bindings** (no HTTP). See the
   is **manual** (the operator re-connects from the UI); there is no automatic
   reconnection (see E226). Works on macOS and Windows.
 - **Provide the time (SNTP)**: the ESP no longer syncs time (it has no network).
-  This app sends the time to the ESP via `config.utc` on connect, on a new
+  This app sends the time to the ESP via `CONFIG_UTC` on connect, on a new
   `boot_id`, when `state.time_valid` is false, and periodically (~1 h). Details in
   the migration section.
 - **No state cache**: every Alpaca property read fetches a fresh `state` snapshot
@@ -115,7 +115,7 @@ the ESP**.
 | `usb_cdc_init` + `proto_init` | stays | ESP |
 | `esp_netif_init` + `esp_event_loop` | **removed** | — (no network) |
 | `usb_net_init` (NCM) | **removed** | — (replaced by CDC) |
-| `sntp_start` | **migrates to Go** | Go sends `config.utc` |
+| `sntp_start` | **migrates to Go** | Go sends `CONFIG_UTC` |
 | `rest_server_start` (REST/UI) | **migrates to Go** | Go serves the UI |
 | `rest_alpaca_server_start` (Alpaca) | **migrates to Go** | Go serves Alpaca |
 | `udp_alpaca_start` (discovery) | **migrates to Go** | Go answers discovery |
@@ -128,9 +128,9 @@ requires a valid time).
 
 Without the network, **the ESP has no time source**. The Go gateway provides it:
 
-1. **On connect** (and on a new `boot_id`), it sends `config.utc` with the current
+1. **On connect** (and on a new `boot_id`), it sends `CONFIG_UTC` with the current
    time.
-2. **Periodically** (every ~1 h, like the firmware did) it re-sends `config.utc`
+2. **Periodically** (every ~1 h, like the firmware did) it re-sends `CONFIG_UTC`
    to correct the ESP RTC drift.
 
 The time source in Go is the **host system clock** (macOS/Linux keep it synced via
@@ -141,14 +141,14 @@ that case Go could run its own SNTP, but normally `time.Now().UTC()` is enough.
 
 | What | Status |
 | --- | --- |
-| Time (`config.utc`) | ✅ implemented (`mount` provides time + re-sync) |
-| Alpaca (ITelescopeV4) | ✅ implemented in `internal/alpaca` |
+| Time (`CONFIG_UTC`) | ✅ implemented (`mount` provides time + re-sync) |
+| Alpaca (ITelescopeV4) | ✅ implemented in `internal/alpaca_mount` |
 | Desktop UI | ✅ implemented in `internal/ui` (Wails) |
-| UDP discovery (32227) | ✅ implemented in `internal/alpaca` |
+| UDP discovery (32227) | ✅ implemented in `internal/alpaca_mount` |
 | Serial detection (manual reconnect) | ✅ implemented in `internal/proto` + `internal/mount` |
-| **Reset/reboot** the ESP | ✅ `action.reset` |
-| **Set current position as** (home/limits) | ✅ `action.limits` |
-| **Move N degrees relative** (Manual Slew) | ✅ `action.move` |
+| **Reset/reboot** the ESP | ✅ `RESET` |
+| **Set current position as** (home/limits) | ✅ `LIMITS` |
+| **Move N degrees relative** (Manual Slew) | ✅ `MOVE` |
 
 Every desktop-UI command has a protocol equivalent. See the protocol at
 [`mount_firmware/docs/PROTO01_SPECIFICATION.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/PROTO01_SPECIFICATION.md).
@@ -159,9 +159,11 @@ Every desktop-UI command has a protocol equivalent. See the protocol at
 main.go                     # entry point: init mount + accessories + Alpaca + Wails
 frontend/                   # embedded desktop UI (HTML/CSS/JS Alpine.js)
 internal/
-  proto/                    # serial protocol client (framing + detection)
-  mountproto/               # mount message contract
-  eafproto/                 # accessory message contract (eaf/fan/amb, by device_id)
+  proto/                    # shared CSV transport: framing, field validation, boot_id
+  mountproto/               # mount message contract (CSV)
+  eafproto/                 # focuser message contract (CSV)
+  fanproto/                 # fan + mirror-temperature message contract (CSV)
+  ambproto/                 # ambient/humidity/vibration message contract (CSV)
   mount/                    # mount model (connection + operations, no cache)
   eaf/                      # focuser model (connection + operations, no cache)
   fan/                      # fan + mirror-temperature model (no cache)

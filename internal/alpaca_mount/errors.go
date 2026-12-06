@@ -4,8 +4,23 @@ import (
 	"errors"
 
 	"github.com/nmarsollier/mount_panel/internal/alpaca_mount/server"
+	"github.com/nmarsollier/mount_panel/internal/mount"
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
 )
+
+// readErrorNumber maps a mount read-operation error. It preserves the established
+// read contract — every read error is NotConnected (1027) — except the
+// specifically approved mutation-invalidation distinction: a snapshot invalidated
+// by an ordinary command (mount.ErrSnapshotInvalidated) is an invalid value
+// (1025), never a false disconnection (PERF01 §6, E283/E288). A genuine firmware
+// INVALID_REQUEST, a protocol failure and a transport failure all preserve their
+// previous external mapping (1027).
+func readErrorNumber(err error) int {
+	if errors.Is(err, mount.ErrSnapshotInvalidated) {
+		return server.ErrInvalidValue
+	}
+	return server.ErrNotConnected
+}
 
 // mountErrorNumber maps a mount operation error to the Alpaca error number
 // (PROTO01 §8, E212):

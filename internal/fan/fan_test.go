@@ -2,6 +2,7 @@ package fan
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/nmarsollier/mount_panel/internal/fanproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
+	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
 
 // scriptedPort returns the given lines (LF-terminated) on Read, one per Write.
@@ -144,7 +146,7 @@ func TestStaleSnapshotRejected(t *testing.T) {
 	cB := &fanproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 	t.Cleanup(func() { cA.Close(); cB.Close() })
 
-	f := &Fan{conn: cA, bootID: 12345, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200}
+	f := &Fan{conn: cA, bootID: 12345, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200, state: statecache.New[*fanproto.StateResponse]()}
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -194,6 +196,7 @@ func newTestFan(t *testing.T, responses ...string) *Fan {
 		speedMax:  100,
 		rpmMin:    450,
 		rpmMax:    2200,
+		state:     statecache.New[*fanproto.StateResponse](),
 	}
 }
 
@@ -257,8 +260,8 @@ func TestMirrorTemperatureDistinguishesValidZero(t *testing.T) {
 // TestFetchStateDetectsRestart verifies a changed boot_id invalidates the session.
 func TestFetchStateDetectsRestart(t *testing.T) {
 	f := newTestFan(t, "2,1,0,99999,1,1,100,100,2200,1,22.50,1,0,0,0\n")
-	if _, err := f.FanPower(); !errors.Is(err, errNotConnected) {
-		t.Fatalf("want errNotConnected on restart, got %v", err)
+	if _, err := f.FanPower(); !errors.Is(err, statecache.ErrInvalidated) {
+		t.Fatalf("want ErrInvalidated on restart, got %v", err)
 	}
 	if f.IsConnected() {
 		t.Fatal("fan still connected after a boot_id change")
@@ -311,13 +314,13 @@ func TestSetFanSpeedValidTransmitted(t *testing.T) {
 	}
 }
 
-// FAN06: HANDSHAKE_REQUIRED invalidates the session.
+// FAN06: HANDSHAKE_REQUIRED invalidates the session. With the shared STATE cache
+// the in-flight acquisition is invalidated by the session loss, so the consumer
+// receives statecache.ErrInvalidated and the session is gone.
 func TestHandshakeRequiredInvalidates(t *testing.T) {
 	f := newTestFan(t, "2,1,2\n")
-	_, err := f.FanPower()
-	var pe *fanproto.Error
-	if !errors.As(err, &pe) || pe.Code != fanproto.ResultHandshakeRequired {
-		t.Fatalf("want HANDSHAKE_REQUIRED, got %v", err)
+	if _, err := f.FanPower(); !errors.Is(err, statecache.ErrInvalidated) {
+		t.Fatalf("want ErrInvalidated on HANDSHAKE_REQUIRED, got %v", err)
 	}
 	if f.IsConnected() {
 		t.Fatal("fan still connected after HANDSHAKE_REQUIRED")
@@ -330,7 +333,7 @@ func TestObsoleteClientDisconnectDoesNotModifySession(t *testing.T) {
 	cB := &fanproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 	t.Cleanup(func() { cA.Close(); cB.Close() })
 
-	f := &Fan{conn: cB, bootID: 999, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200}
+	f := &Fan{conn: cB, bootID: 999, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200, state: statecache.New[*fanproto.StateResponse]()}
 	f.disconnect(cA)
 	if f.conn != cB {
 		t.Fatal("disconnecting an obsolete client cleared the current session")
@@ -344,8 +347,8 @@ func TestObsoleteClientDisconnectDoesNotModifySession(t *testing.T) {
 // cached capabilities.
 func TestFetchStateDetectsRestartClearsCaps(t *testing.T) {
 	f := newTestFan(t, "2,1,0,99999,1,1,100,100,2200,1,22.50,1,0,0,0\n")
-	if _, err := f.FanPower(); !errors.Is(err, errNotConnected) {
-		t.Fatalf("want errNotConnected on restart, got %v", err)
+	if _, err := f.FanPower(); !errors.Is(err, statecache.ErrInvalidated) {
+		t.Fatalf("want ErrInvalidated on restart, got %v", err)
 	}
 	if f.SpeedMax() != 0 || f.RpmMax() != 0 {
 		t.Fatalf("caps not cleared on restart: %d %d", f.SpeedMax(), f.RpmMax())
@@ -448,10 +451,10 @@ func TestRestartPreventsSubsequentTransmit(t *testing.T) {
 	p := newScriptedPort("2,1,0,99999,1,1,100,100,2200,1,22.50,1,0,0,0\n")
 	c := &fanproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	f := &Fan{conn: c, bootID: 12345, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200}
+	f := &Fan{conn: c, bootID: 12345, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200, state: statecache.New[*fanproto.StateResponse]()}
 
-	if _, err := f.FanPower(); !errors.Is(err, errNotConnected) {
-		t.Fatalf("want errNotConnected on restart, got %v", err)
+	if _, err := f.FanPower(); !errors.Is(err, statecache.ErrInvalidated) {
+		t.Fatalf("want ErrInvalidated on restart, got %v", err)
 	}
 
 	// The obsolete client must not transmit a new request after invalidation.
@@ -469,7 +472,7 @@ func TestConcurrentBootIDMismatchBlocksQueuedWrite(t *testing.T) {
 	p := newDelayedPort("2,1,0,99999,1,1,100,100,2200,1,22.50,1,0,0,0\n")
 	c := &fanproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	f := &Fan{conn: c, bootID: 12345, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200}
+	f := &Fan{conn: c, bootID: 12345, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200, state: statecache.New[*fanproto.StateResponse]()}
 
 	readDone := make(chan error, 1)
 	go func() { _, err := f.FanPower(); readDone <- err }()
@@ -480,8 +483,8 @@ func TestConcurrentBootIDMismatchBlocksQueuedWrite(t *testing.T) {
 
 	close(p.release) // release the delayed STATE (changed boot_id)
 
-	if err := <-readDone; !errors.Is(err, errNotConnected) {
-		t.Fatalf("read: want errNotConnected, got %v", err)
+	if err := <-readDone; !errors.Is(err, statecache.ErrInvalidated) {
+		t.Fatalf("read: want ErrInvalidated, got %v", err)
 	}
 	if err := <-writeDone; !errors.Is(err, errNotConnected) {
 		t.Fatalf("write: want errNotConnected, got %v", err)
@@ -497,7 +500,7 @@ func TestConcurrentHandshakeRequiredBlocksQueuedWrite(t *testing.T) {
 	p := newDelayedPort("2,1,2\n")
 	c := &fanproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	f := &Fan{conn: c, bootID: 12345, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200}
+	f := &Fan{conn: c, bootID: 12345, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200, state: statecache.New[*fanproto.StateResponse]()}
 
 	readDone := make(chan error, 1)
 	go func() { _, err := f.FanPower(); readDone <- err }()
@@ -530,5 +533,259 @@ func TestInitSessionErrorState(t *testing.T) {
 	}
 	if f.conn != c {
 		t.Fatal("session not published despite recoverable ERROR_STATE")
+	}
+}
+
+// newTestFanWithPort is newTestFan plus the scripted port, so a test can inspect
+// the wire requests actually sent (e.g. count STATE reads).
+func newTestFanWithPort(t *testing.T, responses ...string) (*Fan, *scriptedPort) {
+	t.Helper()
+	p := newScriptedPort(responses...)
+	c := &fanproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	t.Cleanup(func() { c.Close() })
+	f := &Fan{
+		conn:      c,
+		bootID:    12345,
+		bootIDSet: true,
+		speedMin:  1,
+		speedMax:  100,
+		rpmMin:    450,
+		rpmMax:    2200,
+		state:     statecache.New[*fanproto.StateResponse](),
+	}
+	return f, p
+}
+
+// stateReads counts the STATE commands (lines starting "2,") written to the port.
+func stateReads(p *scriptedPort) int {
+	n := 0
+	for _, line := range strings.Split(p.sent(), "\n") {
+		if strings.HasPrefix(line, "2,") {
+			n++
+		}
+	}
+	return n
+}
+
+// PERF01: multiple FAN properties share one cached STATE acquisition, including
+// the Web UI status and the EAF temperature derivation (MirrorTemperature).
+func TestSharedStateSnapshot(t *testing.T) {
+	f, p := newTestFanWithPort(t, "2,1,0,12345,1,1,100,60,2200,1,22.50,1,0,0,0\n")
+	if st := f.Status(); !st.Detected {
+		t.Fatal("status not detected")
+	}
+	for _, read := range []func() error{
+		func() error { _, err := f.FanMode(); return err },
+		func() error { _, err := f.FanPower(); return err },
+		func() error { _, err := f.FanSpeed(); return err },
+		func() error { _, err := f.FanManualSpeed(); return err },
+		func() error { _, err := f.FanRPM(); return err },
+		func() error { _, err := f.MirrorTemperature(); return err },
+	} {
+		if err := read(); err != nil {
+			t.Fatalf("property read failed: %v", err)
+		}
+	}
+	if got := stateReads(p); got != 1 {
+		t.Fatalf("STATE reads = %d, want 1 (shared snapshot)", got)
+	}
+}
+
+// PERF01: the fixed 800 ms freshness reuses a fresh snapshot and renews an
+// expired one.
+func TestFixedFreshness(t *testing.T) {
+	f, p := newTestFanWithPort(t,
+		"2,1,0,12345,1,1,100,60,2200,1,22.50,1,0,0,0\n",
+		"2,2,0,12345,1,1,100,60,2200,1,22.50,1,0,0,0\n",
+	)
+	if _, err := f.FanMode(); err != nil {
+		t.Fatal(err)
+	}
+	// Within the fixed freshness window the snapshot is reused.
+	if _, err := f.FanMode(); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateReads(p); got != 1 {
+		t.Fatalf("STATE reads = %d, want 1 (fresh snapshot reused)", got)
+	}
+	// After the window the snapshot expires and is renewed.
+	time.Sleep(850 * time.Millisecond)
+	if _, err := f.FanMode(); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateReads(p); got != 2 {
+		t.Fatalf("STATE reads = %d, want 2 (expired snapshot renewed)", got)
+	}
+}
+
+// PERF01: concurrent state consumers coalesce onto one acquisition.
+func TestConcurrentStateCoalescing(t *testing.T) {
+	f, p := newTestFanWithPort(t, "2,1,0,12345,1,1,100,60,2200,1,22.50,1,0,0,0\n")
+	const n = 8
+	start := make(chan struct{})
+	vals := make([]bool, n)
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	wg.Add(n)
+	for i := 0; i < n; i++ {
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			vals[i], errs[i] = f.FanPower()
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	for i := 0; i < n; i++ {
+		if errs[i] != nil {
+			t.Fatalf("consumer %d err = %v, want nil", i, errs[i])
+		}
+		if !vals[i] {
+			t.Fatalf("consumer %d value = false, want true", i)
+		}
+	}
+	if got := stateReads(p); got != 1 {
+		t.Fatalf("STATE reads = %d, want 1 (coalesced)", got)
+	}
+}
+
+// PERF01: SET_MODE does not invalidate the cached snapshot.
+func TestSetModePreservesSnapshot(t *testing.T) {
+	f, p := newTestFanWithPort(t,
+		"2,1,0,12345,1,1,100,60,2200,1,22.50,1,0,0,0\n",
+		"4,2,0\n", // SET_MODE OK
+	)
+	if _, err := f.FanPower(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetFanMode("manual"); err != nil {
+		t.Fatalf("SET_MODE: %v", err)
+	}
+	if _, err := f.FanPower(); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateReads(p); got != 1 {
+		t.Fatalf("STATE reads = %d, want 1 (SET_MODE must not invalidate)", got)
+	}
+}
+
+// PERF01: SET_SPEED does not invalidate the cached snapshot.
+func TestSetSpeedPreservesSnapshot(t *testing.T) {
+	f, p := newTestFanWithPort(t,
+		"2,1,0,12345,1,1,100,60,2200,1,22.50,1,0,0,0\n",
+		"5,2,0\n", // SET_SPEED OK
+	)
+	if _, err := f.FanPower(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetFanSpeed(80); err != nil {
+		t.Fatalf("SET_SPEED: %v", err)
+	}
+	if _, err := f.FanPower(); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateReads(p); got != 1 {
+		t.Fatalf("STATE reads = %d, want 1 (SET_SPEED must not invalidate)", got)
+	}
+}
+
+// PERF01: a recoverable command error (ERROR_STATE) preserves the cached snapshot
+// while the session remains valid. A genuinely ambiguous outcome (a transport
+// timeout) necessarily invalidates the transport — proto.CSVClient's roundTrip
+// calls fail on timeout, closing the connection — so it is a session loss, not a
+// command-preserving case.
+func TestRecoverableCommandErrorPreservesSnapshot(t *testing.T) {
+	f, p := newTestFanWithPort(t,
+		"2,1,0,12345,1,1,100,60,2200,1,22.50,1,0,0,0\n",
+		"4,2,13\n", // SET_MODE → ERROR_STATE (recoverable, not a session loss)
+	)
+	if _, err := f.FanPower(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetFanMode("manual"); err == nil {
+		t.Fatal("want ERROR_STATE from SET_MODE")
+	}
+	if !f.IsConnected() {
+		t.Fatal("fan disconnected on a recoverable command error")
+	}
+	if _, err := f.FanPower(); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateReads(p); got != 1 {
+		t.Fatalf("STATE reads = %d, want 1 (command error must not invalidate)", got)
+	}
+}
+
+// PERF01: session loss invalidates the cache, so the old snapshot is not reused.
+func TestSessionLossInvalidatesCache(t *testing.T) {
+	f, _ := newTestFanWithPort(t, "2,1,0,12345,1,1,100,60,2200,1,22.50,1,0,0,0\n")
+	if _, err := f.FanPower(); err != nil {
+		t.Fatal(err)
+	}
+	f.Disconnect()
+	if _, err := f.FanPower(); !errors.Is(err, errNotConnected) {
+		t.Fatalf("want errNotConnected after disconnect, got %v", err)
+	}
+}
+
+// PERF01: reconnection must not reuse the previous session's cached snapshot.
+func TestReconnectPreventsReuse(t *testing.T) {
+	p1 := newScriptedPort("2,1,0,12345,1,1,100,60,2200,1,22.50,1,0,0,0\n")
+	c1 := &fanproto.Client{CSVClient: proto.NewCSVClient(p1, "fake", time.Second)}
+	f := &Fan{conn: c1, bootID: 12345, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200, state: statecache.New[*fanproto.StateResponse]()}
+	t.Cleanup(func() { c1.Close() })
+	if _, err := f.FanPower(); err != nil {
+		t.Fatal(err)
+	}
+	f.Disconnect()
+
+	p2 := newScriptedPort("2,1,0,99999,1,1,100,60,2200,1,22.50,1,0,0,0\n")
+	c2 := &fanproto.Client{CSVClient: proto.NewCSVClient(p2, "fake", time.Second)}
+	t.Cleanup(func() { c2.Close() })
+	f.mu.Lock()
+	f.conn = c2
+	f.bootID = 99999
+	f.bootIDSet = true
+	f.speedMin, f.speedMax, f.rpmMin, f.rpmMax = 1, 100, 450, 2200
+	f.mu.Unlock()
+
+	if _, err := f.FanPower(); err != nil {
+		t.Fatal(err)
+	}
+	if got := p2.sent(); !strings.HasPrefix(got, "2,1\n") {
+		t.Fatalf("reconnect did not trigger a fresh STATE read: %q", got)
+	}
+}
+
+// PERF01: an in-flight acquisition invalidated by a session loss is not returned.
+func TestInFlightInvalidation(t *testing.T) {
+	p := newDelayedPort("2,1,0,12345,1,1,100,60,2200,1,22.50,1,0,0,0\n")
+	c := &fanproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	f := &Fan{conn: c, bootID: 12345, bootIDSet: true, speedMin: 1, speedMax: 100, rpmMin: 450, rpmMax: 2200, state: statecache.New[*fanproto.StateResponse]()}
+	t.Cleanup(func() { c.Close() })
+
+	done := make(chan error, 1)
+	go func() { _, err := f.FanPower(); done <- err }()
+	<-p.written // the STATE request is in flight
+
+	f.disconnect(c) // invalidate the session mid-acquisition
+
+	close(p.release)
+
+	if err := <-done; !errors.Is(err, statecache.ErrInvalidated) {
+		t.Fatalf("in-flight invalidation: got %v, want ErrInvalidated", err)
+	}
+}
+
+// PERF01: a recoverable STATE error propagates without invalidating the session.
+func TestAcquisitionErrorPropagation(t *testing.T) {
+	f, _ := newTestFanWithPort(t, "2,1,13\n") // STATE → ERROR_STATE
+	_, err := f.FanPower()
+	var pe *fanproto.Error
+	if !errors.As(err, &pe) || pe.Code != fanproto.ResultErrorState {
+		t.Fatalf("want ERROR_STATE, got %v", err)
+	}
+	if !f.IsConnected() {
+		t.Fatal("fan disconnected on a recoverable STATE error")
 	}
 }

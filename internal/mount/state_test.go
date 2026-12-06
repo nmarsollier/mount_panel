@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
+	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
 
 func TestPierSideStateTranslation(t *testing.T) {
@@ -111,7 +112,8 @@ func TestDeviceStateSideOfPierSafeguard(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := newQueueMountClient(tc.state, configRead)
 			defer c.Close()
-			m := &Mount{conn: c, meridianFlip: tc.meridianFlip}
+			m := &Mount{conn: c, meridianFlip: tc.meridianFlip,
+				stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
 
 			ds, err := m.DeviceState()
 			if err != nil {
@@ -142,7 +144,8 @@ func TestStatusPierSideSafeguard(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := newQueueMountClient(tc.state, configRead)
 			defer c.Close()
-			m := &Mount{conn: c, meridianFlip: tc.meridianFlip}
+			m := &Mount{conn: c, meridianFlip: tc.meridianFlip,
+				stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
 
 			if got := m.Status().PierSide; got != tc.want {
 				t.Errorf("Status PierSide = %q, want %q", got, tc.want)

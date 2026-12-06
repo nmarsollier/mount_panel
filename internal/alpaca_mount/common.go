@@ -84,7 +84,7 @@ func getDeviceState(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	ds, err := mount.Get().DeviceState()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 

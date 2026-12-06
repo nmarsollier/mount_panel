@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
+	"github.com/nmarsollier/mount_panel/internal/statecache"
 	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
@@ -14,12 +15,29 @@ import (
 // link to the mount is down.
 var errNotConnected = errors.New("mount not connected")
 
+// Snapshot freshnesses (PERF01). STATE serves the UI at 800 ms, the Alpaca
+// operational properties at 100 ms and IsPulseGuiding at 50 ms; CONFIG_GET serves
+// informational consumers at 1000 ms and UTCDate fresh (0).
+const (
+	uiFreshness     = 800 * time.Millisecond
+	alpacaFreshness = 100 * time.Millisecond
+	pulseFreshness  = 50 * time.Millisecond
+	configFreshness = 1000 * time.Millisecond
+)
+
 // invalidValue reports a local validation rejection: the requested value is out
 // of the documented range. It maps to the Alpaca invalid-value error rather than
 // not-connected (E212).
 func invalidValue(msg string) error {
 	return &mountproto.Error{Code: mountproto.ResultInvalidRequest, Name: msg}
 }
+
+// ErrSnapshotInvalidated is returned when a cached STATE or CONFIG_GET snapshot is
+// invalidated by an ordinary mutation (MOVE/STOP/GOTO/…) while the session stays
+// valid. It is a narrow internal model sentinel, distinct from a genuine firmware
+// *mountproto.Error{ResultInvalidRequest}, so the Alpaca layer maps it to 1025
+// while preserving the historical 1027 for firmware domain errors (E288).
+var ErrSnapshotInvalidated = errors.New("mount snapshot invalidated")
 
 // Mount is the model of the telescope: it manages the serial connection and
 // translates high-level operations into protocol calls. It does not cache the
@@ -50,6 +68,16 @@ type Mount struct {
 	// movement holds the rolling mount-movement window for the UI chart overlay
 	// (history.go).
 	movement []MovementSample
+
+	// Shared STATE and CONFIG_GET snapshot caches, session-owned (PERF01). Both are
+	// invalidated on every session loss; STATE is invalidated by motion/tracking
+	// commands, both by configuration writes.
+	stateCache  *statecache.Cache[*mountproto.StateResponse]
+	configCache *statecache.Cache[*mountproto.ConfigResponse]
+
+	// caps is the complete capabilities response, cached for the session lifetime
+	// (PERF01). It is set at connect and discarded on disconnect.
+	caps *mountproto.CapabilitiesResponse
 }
 
 var (
@@ -62,15 +90,45 @@ func Get() *Mount {
 	return inst
 }
 
+// SetInstance replaces the singleton with m. It is the minimum test seam for
+// cross-package integration tests that inject a simulated session; production
+// code uses Init. It cannot introduce invalid state beyond what a test explicitly
+// provides.
+func SetInstance(m *Mount) {
+	inst = m
+}
+
 // Init starts the mount model. It makes a single startup connection attempt and
 // starts the time sync loop; it does not block. Further connection attempts are
 // manual, from the UI, via Connect.
 func Init(serialPort string) {
 	once.Do(func() {
-		inst = &Mount{serialPort: serialPort, selectedTrackingRate: 0, meridianFlip: true}
+		inst = &Mount{
+			serialPort:          serialPort,
+			selectedTrackingRate: 0,
+			meridianFlip:        true,
+			stateCache:          statecache.New[*mountproto.StateResponse](),
+			configCache:         statecache.New[*mountproto.ConfigResponse](),
+		}
 		go inst.timeSyncLoop()
 		go inst.Connect()
 	})
+}
+
+// NewForTest builds a Mount over the given client with the given boot identity,
+// meridian flip and session capabilities, for integration tests. All values are
+// provided explicitly, so it cannot introduce invalid production state. The STATE
+// and CONFIG_GET caches start empty; a connected read populates them lazily.
+func NewForTest(conn *mountproto.Client, bootID uint32, meridianFlip bool, caps *mountproto.CapabilitiesResponse) *Mount {
+	return &Mount{
+		conn:         conn,
+		bootID:       bootID,
+		bootIDSet:    true,
+		meridianFlip: meridianFlip,
+		caps:         caps,
+		stateCache:   statecache.New[*mountproto.StateResponse](),
+		configCache:  statecache.New[*mountproto.ConfigResponse](),
+	}
 }
 
 // Connect makes a single attempt to open and verify the mount. It is a no-op
@@ -152,6 +210,7 @@ func (m *Mount) tryConnect() (*mountproto.Client, error) {
 	m.meridianFlip = caps.Capabilities.Caps.MeridianFlip
 	m.bootID = caps.BootID
 	m.bootIDSet = true
+	m.caps = caps // session-lifetime capabilities (PERF01)
 	m.mu.Unlock()
 
 	logx.Info(mountCtx(), "connected on "+c.PortName())
@@ -176,8 +235,27 @@ func (m *Mount) disconnect(c *mountproto.Client) {
 		m.targetRa, m.targetDec = 0, 0
 		m.manualUTC = nil
 		m.movement = nil
+		m.caps = nil
+		m.resetCaches()
 	}
 	m.mu.Unlock()
+}
+
+// resetCaches invalidates the previous STATE and CONFIG_GET caches (so any
+// pending acquisition in them is discarded) and replaces them with fresh empty
+// instances for the next session (PERF01). The caller must hold m.mu.
+func (m *Mount) resetCaches() {
+	m.stateCache.Invalidate()
+	m.configCache.Invalidate()
+	m.stateCache = statecache.New[*mountproto.StateResponse]()
+	m.configCache = statecache.New[*mountproto.ConfigResponse]()
+}
+
+// current reports whether c is still the model's current session.
+func (m *Mount) current(c *mountproto.Client) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.conn == c
 }
 
 // getConn returns the current serial connection, or an error when disconnected.
@@ -190,26 +268,65 @@ func (m *Mount) getConn() (*mountproto.Client, error) {
 	return m.conn, nil
 }
 
-// action sends an action request on the current connection.
+// action sends an action request on the current connection and invalidates the
+// affected snapshots (PERF01): motion/guiding actions invalidate STATE, RESET
+// invalidates the whole session.
 func (m *Mount) action(req mountproto.ActionRequest) error {
 	c, err := m.getConn()
 	if err != nil {
 		return err
 	}
 	err = c.Action(req)
+	m.invalidateAction(req.Action, c)
 	m.onSessionError(c, err)
 	return err
 }
 
-// control sends a control request on the current connection.
+// control sends a control request on the current connection and invalidates the
+// STATE snapshot (tracking and manual rates change the operational state).
 func (m *Mount) control(req mountproto.ControlRequest) error {
 	c, err := m.getConn()
 	if err != nil {
 		return err
 	}
 	err = c.Control(req)
+	m.invalidateState(c)
 	m.onSessionError(c, err)
 	return err
+}
+
+// invalidateAction invalidates the snapshots affected by an action command,
+// bound to the client that executed it (an obsolete command never invalidates a
+// replacement session's caches). RESET reboots the firmware and invalidates the
+// whole session.
+func (m *Mount) invalidateAction(action string, c *mountproto.Client) {
+	if action == "reset" {
+		m.disconnect(c)
+		return
+	}
+	m.invalidateState(c)
+}
+
+// invalidateState invalidates the STATE cache after a state-mutating command on
+// client c, only when c is still the current session (PERF01).
+func (m *Mount) invalidateState(c *mountproto.Client) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.conn == c {
+		m.stateCache.Invalidate()
+	}
+}
+
+// invalidateStateAndConfig invalidates both caches after a configuration write
+// on client c (STATE carries config_rev and config-dependent fields), only when
+// c is still the current session (PERF01).
+func (m *Mount) invalidateStateAndConfig(c *mountproto.Client) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.conn == c {
+		m.stateCache.Invalidate()
+		m.configCache.Invalidate()
+	}
 }
 
 // onSessionError invalidates the session when err means the firmware no longer
@@ -266,13 +383,22 @@ func (m *Mount) timeSyncLoop() {
 	}
 }
 
-// fetchState returns a fresh state snapshot, and detects a firmware restart
-// (a changed boot_id): it invalidates the protocol session (and, with it, the
-// session-owned transient state) so the next operation re-handshakes (E201).
+// fetchState returns a fresh state snapshot (bypassing the cache), for critical
+// prerequisites such as AbortSlew's tracking pre-read.
 func (m *Mount) fetchState() (*mountproto.StateResponse, error) {
 	c, err := m.getConn()
 	if err != nil {
 		return nil, err
+	}
+	return m.loadState(c)
+}
+
+// loadState performs a fresh STATE acquisition on the bound client, with restart
+// detection. It is the STATE cache loader (PERF01): the client captured before
+// Cache.Get must still be current, and a changed boot_id invalidates the session.
+func (m *Mount) loadState(c *mountproto.Client) (*mountproto.StateResponse, error) {
+	if !m.current(c) {
+		return nil, errNotConnected
 	}
 	s, err := c.State()
 	if err != nil {
@@ -304,6 +430,103 @@ func (m *Mount) fetchState() (*mountproto.StateResponse, error) {
 	return s, nil
 }
 
+// sessionDead reports whether the client's transport has terminally closed: the
+// reader exited and Done is closed (a read error, timeout, short write, or an
+// explicit close). It distinguishes terminal closure from a recoverable command
+// failure or protocol error, which leave Done open (E281).
+func sessionDead(c *mountproto.Client) bool {
+	select {
+	case <-c.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+// sessionCapture is a coherent snapshot of the current session: the client, both
+// cache instances, and the session metadata a consumer needs to interpret the
+// snapshots. It is captured under one m.mu read so a composite operation binds
+// every acquisition and the metadata to the same session (E280, E287).
+type sessionCapture struct {
+	c            *mountproto.Client
+	stateCache   *statecache.Cache[*mountproto.StateResponse]
+	configCache  *statecache.Cache[*mountproto.ConfigResponse]
+	meridianFlip bool
+	name         string
+}
+
+// captureSession returns the current session's client, cache instances and
+// metadata together under one m.mu read.
+func (m *Mount) captureSession() sessionCapture {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return sessionCapture{
+		c:            m.conn,
+		stateCache:   m.stateCache,
+		configCache:  m.configCache,
+		meridianFlip: m.meridianFlip,
+		name:         m.name,
+	}
+}
+
+// readState reads the STATE cache bound to client c (already captured, non-nil).
+// A terminally closed transport is not operational and reads as not-connected,
+// even on a cache hit (E281).
+func (m *Mount) readState(c *mountproto.Client, cache *statecache.Cache[*mountproto.StateResponse], maxAge time.Duration) (*mountproto.StateResponse, error) {
+	if sessionDead(c) {
+		return nil, errNotConnected
+	}
+	snap, err := cache.Get(context.Background(), maxAge, func(_ context.Context) (*mountproto.StateResponse, error) {
+		return m.loadState(c)
+	})
+	if err != nil {
+		if errors.Is(err, statecache.ErrInvalidated) {
+			// Distinguish a normal mutation (a command invalidating the snapshot
+			// while the session stays valid and the transport alive) from an actual
+			// session loss (E274/E286).
+			if m.current(c) && !sessionDead(c) {
+				return nil, ErrSnapshotInvalidated
+			}
+			return nil, errNotConnected
+		}
+		return nil, err
+	}
+	if !m.current(c) || sessionDead(c) {
+		return nil, errNotConnected
+	}
+	return snap.Value, nil
+}
+
+// state returns a STATE snapshot through the shared cache, bound to the current
+// session, at the given freshness.
+func (m *Mount) state(maxAge time.Duration) (*mountproto.StateResponse, error) {
+	cap := m.captureSession()
+	if cap.c == nil {
+		return nil, errNotConnected
+	}
+	return m.readState(cap.c, cap.stateCache, maxAge)
+}
+
+// stateConfig reads STATE and CONFIG_GET bound to the same captured session, so
+// the aggregate cannot mix snapshots from two sessions (E280). It also returns the
+// session's meridian flip, captured with the snapshots (E287). It is strict: a
+// failure of either acquisition fails the aggregate.
+func (m *Mount) stateConfig(maxStateAge, maxConfigAge time.Duration) (*mountproto.StateResponse, *mountproto.ConfigResponse, bool, error) {
+	cap := m.captureSession()
+	if cap.c == nil {
+		return nil, nil, false, errNotConnected
+	}
+	s, err := m.readState(cap.c, cap.stateCache, maxStateAge)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	cfg, err := m.readConfig(cap.c, cap.configCache, maxConfigAge)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return s, cfg, cap.meridianFlip, nil
+}
+
 // isHandshakeRequired reports whether err is the firmware's HANDSHAKE_REQUIRED
 // result (the session is no longer authorised).
 func isHandshakeRequired(err error) bool {
@@ -311,26 +534,70 @@ func isHandshakeRequired(err error) bool {
 	return errors.As(err, &pe) && pe.Code == mountproto.ResultHandshakeRequired
 }
 
-// fetchConfig returns the current configuration.
-func (m *Mount) fetchConfig() (*mountproto.ConfigResponse, error) {
-	c, err := m.getConn()
-	if err != nil {
-		return nil, err
+// loadConfig performs a fresh CONFIG_GET acquisition on the bound client. It is
+// the CONFIG_GET cache loader (PERF01).
+func (m *Mount) loadConfig(c *mountproto.Client) (*mountproto.ConfigResponse, error) {
+	if !m.current(c) {
+		return nil, errNotConnected
 	}
 	cfg, err := c.ConfigGet()
-	m.onSessionError(c, err)
-	return cfg, err
-}
-
-// fetchCaps returns the mount capabilities.
-func (m *Mount) fetchCaps() (*mountproto.CapabilitiesResponse, error) {
-	c, err := m.getConn()
 	if err != nil {
+		m.onSessionError(c, err)
 		return nil, err
 	}
-	caps, err := c.Capabilities()
-	m.onSessionError(c, err)
-	return caps, err
+	if !m.current(c) {
+		return nil, errNotConnected
+	}
+	return cfg, nil
+}
+
+// readConfig reads the CONFIG_GET cache bound to client c (already captured,
+// non-nil). A terminally closed transport is not operational, even on a cache hit.
+func (m *Mount) readConfig(c *mountproto.Client, cache *statecache.Cache[*mountproto.ConfigResponse], maxAge time.Duration) (*mountproto.ConfigResponse, error) {
+	if sessionDead(c) {
+		return nil, errNotConnected
+	}
+	snap, err := cache.Get(context.Background(), maxAge, func(_ context.Context) (*mountproto.ConfigResponse, error) {
+		return m.loadConfig(c)
+	})
+	if err != nil {
+		if errors.Is(err, statecache.ErrInvalidated) {
+			if m.current(c) && !sessionDead(c) {
+				return nil, ErrSnapshotInvalidated
+			}
+			return nil, errNotConnected
+		}
+		return nil, err
+	}
+	if !m.current(c) || sessionDead(c) {
+		return nil, errNotConnected
+	}
+	return snap.Value, nil
+}
+
+// config returns a CONFIG_GET snapshot through the shared cache, bound to the
+// current session, at the given freshness (1000 ms informational; 0 fresh).
+func (m *Mount) config(maxAge time.Duration) (*mountproto.ConfigResponse, error) {
+	cap := m.captureSession()
+	if cap.c == nil {
+		return nil, errNotConnected
+	}
+	return m.readConfig(cap.c, cap.configCache, maxAge)
+}
+
+// capsForRead returns the session-lifetime capabilities, or an error when
+// disconnected or the transport has terminally closed (PERF01: capabilities are
+// not re-requested during a session; a dead transport is not operational, E281).
+func (m *Mount) capsForRead() (*mountproto.CapabilitiesResponse, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.caps == nil {
+		return nil, errNotConnected
+	}
+	if m.conn == nil || sessionDead(m.conn) {
+		return nil, errNotConnected
+	}
+	return m.caps, nil
 }
 
 // provideTime sends the current UTC clock so GOTO works now that the mount has
@@ -350,13 +617,14 @@ func (m *Mount) provideTime() error {
 		utc = *manual
 	}
 	_, err = c.ConfigSet(mountproto.ConfigRequest{Utc: &utc})
+	m.invalidateStateAndConfig(c) // a UTC write changes config_rev and STATE
 	m.onSessionError(c, err)
 	return err
 }
 
 // IsError reports whether the mount is in the unrecoverable error state.
 func (m *Mount) IsError() (bool, error) {
-	s, err := m.fetchState()
+	s, err := m.state(alpacaFreshness)
 	if err != nil {
 		return false, err
 	}

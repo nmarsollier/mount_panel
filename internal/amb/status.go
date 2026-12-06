@@ -1,12 +1,11 @@
 package amb
 
 import (
-	"time"
+	"context"
 
 	"github.com/nmarsollier/mount_panel/internal/ambproto"
 	"github.com/nmarsollier/mount_panel/internal/events"
 	"github.com/nmarsollier/mount_panel/internal/proto"
-	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
 // EnvironmentView is the ambient environment subset shown in the UI. The mirror
@@ -60,90 +59,67 @@ func zeroStatus() Status {
 	return Status{Detected: false, Health: "unknown", SensorHealth: "unknown"}
 }
 
-// Status aggregates the device, environment, vibration and orientation
-// readings. The whole read cycle is serialised by opMu so that STATE_VIBRATION
-// — a read-and-reset command — has exactly one reader per logical poll and a
-// concurrent invocation queues behind and observes a fresh (possibly empty)
-// window rather than splitting it (AUD04).
-//
-// Session invalidation (AMB-G01): a HANDSHAKE_REQUIRED from any stage
-// invalidates the session and stops the operation — no further command is
-// transmitted and no snapshot is published. A recoverable error at a later
-// stage leaves that stage empty and continues with a partial snapshot; a sensor
-// absence/fault is reported inside a successful STATE response, never as a
-// disconnection. A changed boot_id invalidates the session and clears history.
-//
-// Obsolete-client isolation (AMB-G02): the snapshot is published only when the
-// client is still current, atomically with the history append, so a disconnect
-// or replacement during any request cannot publish stale data, append a stale
-// sample, or emit a stale event as current.
+// Status aggregates the device, environment, vibration and orientation readings
+// through the four shared STATE caches. Each cache loader is serialised by opMu
+// and owns its own session check; the vibration history publication is owned by
+// the STATE_VIBRATION loader (E247), not here. A session loss discards the whole
+// snapshot; a recoverable error leaves that stage empty and continues with a
+// partial snapshot.
 func (t *Amb) Status() Status {
-	t.opMu.Lock()
-	defer t.opMu.Unlock()
-
-	c, err := t.getConn()
-	if err != nil {
+	// Capture the session and its cache instances together under t.mu, so the
+	// whole aggregate — and each acquisition — belongs to one session and an
+	// obsolete consumer is isolated from a replacement (E261/E265/E266/E268).
+	t.mu.RLock()
+	c := t.conn
+	devCache := t.stateDevice
+	envCache := t.stateEnvironment
+	vibCache := t.stateVibration
+	oriCache := t.stateOrientation
+	t.mu.RUnlock()
+	if c == nil {
 		return zeroStatus()
 	}
 
-	// STATE_DEVICE — restart detection and device health (AMB spec §13.5).
-	dev, err := c.StateDevice()
-	if err != nil {
-		t.onSessionError(c, err)
-		logx.Warn(ambCtx(), "state/device: "+err.Error())
-		return zeroStatus()
-	}
-	t.mu.Lock()
-	if t.conn != c {
-		t.mu.Unlock()
-		return zeroStatus()
-	}
-	restarted := t.bootIDSet && dev.BootID != t.bootID
-	if restarted {
-		t.detachLocked(c)
-	}
-	t.mu.Unlock()
-	if restarted {
-		c.Close()
+	devSnap, devErr := devCache.Get(context.Background(), fixedFreshness, func(_ context.Context) (*ambproto.DeviceResponse, error) {
+		return t.loadDevice(c)
+	})
+	if devErr != nil {
 		return zeroStatus()
 	}
 
-	// STATE_ENVIRONMENT / STATE_VIBRATION / STATE_ORIENTATION.
-	var (
-		env *ambproto.EnvironmentResponse
-		vib *ambproto.VibrationResponse
-		ori *ambproto.OrientationResponse
-	)
-	if r, e := c.StateEnvironment(); e != nil {
-		if !t.stageError(c, e, "state/environment") {
-			return zeroStatus()
-		}
-	} else {
-		env = r
+	envSnap, envErr := envCache.Get(context.Background(), fixedFreshness, func(_ context.Context) (*ambproto.EnvironmentResponse, error) {
+		return t.loadEnvironment(c)
+	})
+	if sessionError(envErr) {
+		return zeroStatus()
 	}
-	if r, e := c.StateVibration(); e != nil {
-		if !t.stageError(c, e, "state/vibration") {
-			return zeroStatus()
-		}
-	} else {
-		vib = r
+	vibSnap, vibErr := vibCache.Get(context.Background(), fixedFreshness, func(_ context.Context) (*ambproto.VibrationResponse, error) {
+		return t.loadVibration(c)
+	})
+	if sessionError(vibErr) {
+		return zeroStatus()
 	}
-	if r, e := c.StateOrientation(); e != nil {
-		if !t.stageError(c, e, "state/orientation") {
-			return zeroStatus()
-		}
-	} else {
-		ori = r
+	oriSnap, oriErr := oriCache.Get(context.Background(), fixedFreshness, func(_ context.Context) (*ambproto.OrientationResponse, error) {
+		return t.loadOrientation(c)
+	})
+	if sessionError(oriErr) {
+		return zeroStatus()
 	}
 
-	// Assemble the snapshot.
+	// The aggregate must still belong to the captured session (E261).
+	if !t.current(c) {
+		return zeroStatus()
+	}
+
+	dev := devSnap.Value
 	st := Status{
 		Detected:     true,
 		BootID:       proto.BootIDHex(dev.BootID),
 		Health:       dev.Health,
 		SensorHealth: dev.SensorHealth,
 	}
-	if env != nil {
+
+	if env := envSnap.Value; env != nil {
 		st.Environment = EnvironmentView{
 			Error:       env.Error,
 			AmbientC:    env.AmbientC,
@@ -151,8 +127,7 @@ func (t *Amb) Status() Status {
 			DewPointC:   env.DewPointC,
 		}
 	}
-	var sample *VibrationSample
-	if vib != nil {
+	if vib := vibSnap.Value; vib != nil {
 		st.Vibration = VibrationView{
 			Error:          vib.Error,
 			RmsTotal:       vib.RmsTotal,
@@ -161,15 +136,8 @@ func (t *Amb) Status() Status {
 			VelPeakTotal:   umPerSToMmPerS(vib.VelPeakTotal),
 			IsoZone:        vib.IsoZone,
 		}
-		if st.Vibration.VelRmsTotal != nil {
-			s := VibrationSample{
-				TsMs:   time.Now().UnixMilli(),
-				VelRms: *st.Vibration.VelRmsTotal,
-			}
-			sample = &s
-		}
 	}
-	if ori != nil {
+	if ori := oriSnap.Value; ori != nil {
 		st.Orientation = OrientationView{
 			Error:    ori.Error,
 			PitchDeg: ori.PitchDeg,
@@ -179,24 +147,6 @@ func (t *Amb) Status() Status {
 			AzG:      ori.AzG,
 		}
 	}
-
-	// Acquisition publication point (AMB-G02-B): this critical section is where a
-	// snapshot becomes current — the client identity check and the history append
-	// happen atomically under mu, so a concurrent disconnect or replacement either
-	// runs before it (and this snapshot is discarded) or after it (and this
-	// snapshot is a legitimate historical measurement of the pre-disconnect
-	// session, carrying its own boot identity). The subsequent events.Record is a
-	// best-effort asynchronous audit of that already-committed snapshot; it never
-	// rewrites session identity and never touches the replacement session.
-	t.mu.Lock()
-	if t.conn != c {
-		t.mu.Unlock()
-		return zeroStatus()
-	}
-	if sample != nil {
-		t.history = appendSample(t.history, *sample)
-	}
-	t.mu.Unlock()
 
 	events.Record(events.Event{
 		Type:    events.TypeSensorReading,
@@ -227,16 +177,6 @@ func (t *Amb) Status() Status {
 	})
 
 	return st
-}
-
-// stageError applies the session-invalidation policy to a Status sub-read error
-// and reports whether the operation may continue. HANDSHAKE_REQUIRED invalidates
-// the session (the caller stops and publishes nothing); a recoverable error
-// leaves the session current (the caller continues with a partial snapshot).
-func (t *Amb) stageError(c *ambproto.Client, err error, stage string) bool {
-	t.onSessionError(c, err)
-	logx.Warn(ambCtx(), stage+": "+err.Error())
-	return t.current(c)
 }
 
 // umPerSToMmPerS converts the firmware's µm/s velocity to mm/s for display. A

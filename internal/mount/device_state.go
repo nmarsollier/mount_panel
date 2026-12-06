@@ -17,19 +17,16 @@ type DeviceState struct {
 
 // DeviceState reads the mount once and returns the operational properties the
 // Alpaca DeviceState endpoint aggregates, avoiding one serial round-trip per
-// property and a mix of different instants.
+// property and a mix of different instants. The STATE, CONFIG_GET and meridian
+// flip are all bound to the same session (E280, E287).
 func (m *Mount) DeviceState() (DeviceState, error) {
-	s, err := m.fetchState()
+	s, cfg, flip, err := m.stateConfig(alpacaFreshness, configFreshness)
 	if err != nil {
 		return DeviceState{}, err
 	}
-	lat, err := m.SiteLatitude()
-	if err != nil {
-		return DeviceState{}, err
-	}
-	alt, az := horizontal(s.Ra, s.Dec, lat, s.Lst)
+	alt, az := horizontal(s.Ra, s.Dec, cfg.Config.Lat, s.Lst)
 
-	side := sideOfPier(s, m.MeridianFlip())
+	side := sideOfPier(s, flip)
 
 	return DeviceState{
 		Altitude:       alt,

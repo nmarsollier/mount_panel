@@ -42,15 +42,14 @@ func healthFor(fault uint8) string {
 	}
 }
 
-// Status builds the focuser snapshot from a single STATE read. When the
-// controller is not connected it returns a zero snapshot with Detected=false.
-// The position cache is refreshed from the validated STATE (never optimistically
-// assigned). The event is recorded after the snapshot is committed, outside the
-// model locks.
+// Status builds the focuser snapshot from a single cached STATE snapshot (800 ms
+// freshness). When the controller is not connected it returns a zero snapshot
+// with Detected=false. The event is recorded after the snapshot is committed,
+// outside the model locks.
 func (e *EAF) Status() Status {
 	st := Status{Detected: false, Health: "unknown"}
 
-	s, err := e.fetchState()
+	s, err := e.state(uiFreshness)
 	if err != nil {
 		return st
 	}

@@ -49,8 +49,10 @@ type Status struct {
 // Status builds the UI snapshot from a single state/config read and the host
 // clock.
 func (m *Mount) Status() Status {
-	s, sErr := m.fetchState()
-	cfg, _ := m.fetchConfig()
+	// Capture the session, its cache instances and its metadata together, so the
+	// STATE, CONFIG_GET and the interpretation metadata all belong to one session
+	// (E280, E287).
+	cap := m.captureSession()
 
 	st := Status{
 		Status:   "disconnected",
@@ -62,7 +64,24 @@ func (m *Mount) Status() Status {
 		PierSide: "Unknown",
 		Time:     "",
 	}
-	st.Name = m.Name()
+	st.Name = cap.name
+
+	if cap.c == nil {
+		// No link: keep a host-clock LST so the header stays meaningful.
+		st.Lst = formatHours(lstHours(0, time.Now()))
+		return st
+	}
+
+	c := cap.c
+	s, sErr := m.readState(c, cap.stateCache, uiFreshness)
+	cfg, _ := m.readConfig(c, cap.configCache, configFreshness)
+
+	// A session replacement or a terminal transport closure between the two
+	// acquisitions discards the aggregate (E280, E289): a closed client can remain
+	// temporarily attached, so identity alone is insufficient.
+	if !m.current(c) || sessionDead(c) {
+		return st
+	}
 
 	if s != nil {
 		st.Status = s.State
@@ -72,7 +91,7 @@ func (m *Mount) Status() Status {
 		st.Dec = formatDec(s.Dec)
 		st.IsHome = s.AtHome
 		st.Lst = formatHours(s.Lst)
-		switch sideOfPier(s, m.MeridianFlip()) {
+		switch sideOfPier(s, cap.meridianFlip) {
 		case 1:
 			st.PierSide = "West"
 		case 0:
@@ -92,8 +111,7 @@ func (m *Mount) Status() Status {
 		st.Debug.Limits.DecMax = s.Limits.DecMax
 		st.Debug.UptimeS = s.UptimeMs / 1000
 	} else if errors.Is(sErr, errNotConnected) {
-		// No link: keep a host-clock LST so the header stays meaningful, but
-		// never present it as a mount reading (a timeout stays "--:--:--").
+		// A terminally-closed transport reads as no-link: keep a host-clock LST.
 		st.Lst = formatHours(lstHours(0, time.Now()))
 	}
 
@@ -108,7 +126,7 @@ func (m *Mount) Status() Status {
 		// "slewing" is the only reliable movement signal: the firmware reports a
 		// nonzero ra/dec speed even while sidereal tracking, which would
 		// otherwise mark tracking as movement.
-		m.movementAppend(MovementSample{
+		m.movementAppend(c, MovementSample{
 			TsMs:   time.Now().UnixMilli(),
 			Moving: slewingState(s),
 		})

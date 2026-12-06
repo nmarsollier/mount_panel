@@ -1,17 +1,20 @@
 // Package eaf models the electronic focuser that hangs off the BFT mount over
 // its own USB CDC-ACM link. It is a singleton that keeps the CSV serial link up
-// and translates high-level operations into eafproto calls. The position is
-// cached from the firmware STATE (never optimistically assigned), and the
-// movement limits come from the firmware CAPABILITIES.
+// and translates high-level operations into eafproto calls. The position comes
+// from the firmware STATE through a shared snapshot cache (never optimistically
+// assigned from a MOVE acceptance), and the movement limits come from the
+// firmware CAPABILITIES.
 package eaf
 
 import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/eafproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
+	"github.com/nmarsollier/mount_panel/internal/statecache"
 	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
@@ -19,6 +22,13 @@ import (
 // link to the focuser is down. It is exported so the Alpaca layer maps it to the
 // NotConnected error number (1027).
 var ErrNotConnected = errors.New("focuser controller not connected")
+
+// uiFreshness is the UI Status snapshot freshness.
+const uiFreshness = 800 * time.Millisecond
+
+// alpacaFreshness is the Alpaca operational (Position/IsMoving/PositionValid)
+// snapshot freshness.
+const alpacaFreshness = 100 * time.Millisecond
 
 // EAF is the model of the focuser controller: it manages the serial connection
 // and exposes the focuser operations to the UI and Alpaca.
@@ -42,10 +52,9 @@ type EAF struct {
 	minCounter int64
 	maxCounter int64
 
-	// Position cache, refreshed exclusively from validated firmware STATE reads.
-	// It is never updated from a MOVE acceptance (EAF-G02). Cleared on disconnect.
-	position      int64
-	positionValid bool
+	// stateCache is the session-owned STATE snapshot cache. Position, IsMoving
+	// and Status read through it; movement prerequisites bypass it (PERF01).
+	stateCache *statecache.Cache[*eafproto.StateResponse]
 }
 
 var (
@@ -69,17 +78,15 @@ func SetInstance(e *EAF) {
 // NewForTest builds a connected EAF over the given client with the given
 // firmware-declared limits and boot identity, for integration tests. All values
 // are provided explicitly, so it cannot introduce invalid production state. The
-// position cache is seeded at maxCounter (a valid in-range counter) so a
-// connected Alpaca read has a defined value; production seeds it from STATE.
+// STATE cache starts empty; a connected read populates it lazily from STATE.
 func NewForTest(conn *eafproto.Client, bootID uint32, minCounter, maxCounter int64) *EAF {
 	return &EAF{
-		conn:          conn,
-		bootID:        bootID,
-		bootIDSet:     true,
-		minCounter:    minCounter,
-		maxCounter:    maxCounter,
-		position:      maxCounter,
-		positionValid: true,
+		conn:       conn,
+		bootID:     bootID,
+		bootIDSet:  true,
+		minCounter: minCounter,
+		maxCounter: maxCounter,
+		stateCache: statecache.New[*eafproto.StateResponse](),
 	}
 }
 
@@ -87,7 +94,7 @@ func NewForTest(conn *eafproto.Client, bootID uint32, minCounter, maxCounter int
 // further attempts are manual, from the UI, via Connect.
 func Init(serialPort string) {
 	once.Do(func() {
-		inst = &EAF{serialPort: serialPort}
+		inst = &EAF{serialPort: serialPort, stateCache: statecache.New[*eafproto.StateResponse]()}
 		go inst.Connect()
 	})
 }
@@ -202,27 +209,37 @@ func (e *EAF) initSession(c *eafproto.Client) error {
 	e.bootIDSet = true
 	e.minCounter = caps.MinCounter
 	e.maxCounter = caps.MaxCounter
-	e.position = st.CounterSteps
-	e.positionValid = st.CounterValid
 	e.mu.Unlock()
 	return nil
 }
 
 // detachLocked clears the session state; the caller must hold e.mu. It only
 // clears state when c is still the current client, so an obsolete client can
-// never clear a replacement session (EAF-G07).
-func (e *EAF) detachLocked(c *eafproto.Client) {
+// never clear a replacement session (EAF-G07). It reports whether c was actually
+// the current session and was detached.
+func (e *EAF) detachLocked(c *eafproto.Client) bool {
 	if e.conn == c {
 		e.conn = nil
 		e.minCounter, e.maxCounter = 0, 0
-		e.position = 0
-		e.positionValid = false
+		e.resetCache()
+		return true
 	}
+	return false
+}
+
+// resetCache invalidates the previous STATE cache (so any pending acquisition is
+// discarded) and replaces it with a fresh instance for the next session
+// (E268/E269). The caller must hold e.mu.
+func (e *EAF) resetCache() {
+	e.stateCache.Invalidate()
+	e.stateCache = statecache.New[*eafproto.StateResponse]()
 }
 
 // disconnect detaches the client atomically and closes the transport outside the
 // model mutex. An obsolete client is only closed and never modifies the current
-// session.
+// session. When the current session is actually detached, its STATE cache is
+// invalidated and replaced, so a later consumer cannot reuse its snapshot and an
+// obsolete consumer is isolated from the replacement session (PERF01).
 func (e *EAF) disconnect(c *eafproto.Client) {
 	e.mu.Lock()
 	e.detachLocked(c)
@@ -254,8 +271,9 @@ func (e *EAF) getSession() (*eafproto.Client, int64, int64, error) {
 // stateLocked fetches STATE and re-validates the session identity under an
 // already-held opMu (the caller holds opMu). A changed boot_id or a known
 // terminal transport closure detaches the session atomically and closes the
-// transport; otherwise the position cache is refreshed from the validated STATE
-// (EAF-G02/G08/G08-C). The caller must hold opMu.
+// transport; otherwise the validated snapshot is returned (EAF-G02/G08/G08-C).
+// The caller must hold opMu. It bypasses the STATE cache — movement prerequisites
+// require fresh state.
 func (e *EAF) stateLocked(c *eafproto.Client) (*eafproto.StateResponse, error) {
 	s, err := c.State()
 	if err != nil {
@@ -274,9 +292,6 @@ func (e *EAF) stateLocked(c *eafproto.Client) (*eafproto.StateResponse, error) {
 		// A changed boot_id or a known terminal transport closure must not
 		// publish a valid snapshot (EAF-G08-C).
 		e.detachLocked(c)
-	} else {
-		e.position = s.CounterSteps
-		e.positionValid = s.CounterValid
 	}
 	e.mu.Unlock()
 
@@ -287,19 +302,73 @@ func (e *EAF) stateLocked(c *eafproto.Client) (*eafproto.StateResponse, error) {
 	return s, nil
 }
 
-// fetchState returns a fresh STATE snapshot and detects a firmware restart (a
-// changed boot_id). The whole operation — request, parse, session-identity check
-// and invalidation — is serialised by opMu, so a subsequent EAF operation cannot
-// transmit before this operation's session validity has been established.
-func (e *EAF) fetchState() (*eafproto.StateResponse, error) {
+// current reports whether c is still the model's current session.
+func (e *EAF) current(c *eafproto.Client) bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.conn == c
+}
+
+// loadState is the STATE cache loader: it acquires opMu and performs the fresh
+// STATE acquisition on the bound client, checking the session identity before
+// transmitting (E266).
+func (e *EAF) loadState(c *eafproto.Client) (*eafproto.StateResponse, error) {
 	e.opMu.Lock()
 	defer e.opMu.Unlock()
-
-	c, err := e.getConn()
-	if err != nil {
-		return nil, err
+	if !e.current(c) {
+		return nil, ErrNotConnected
 	}
 	return e.stateLocked(c)
+}
+
+// state returns a STATE snapshot through the shared cache, bound to the current
+// session (captured together with its cache instance), at the given freshness. A
+// terminally closed transport is not operational and reads as not-connected even
+// on a cache hit (EAF-G08-C).
+func (e *EAF) state(maxAge time.Duration) (*eafproto.StateResponse, error) {
+	e.mu.RLock()
+	c := e.conn
+	cache := e.stateCache
+	e.mu.RUnlock()
+	if c == nil || sessionDead(c) {
+		return nil, ErrNotConnected
+	}
+	snap, err := cache.Get(context.Background(), maxAge, func(_ context.Context) (*eafproto.StateResponse, error) {
+		return e.loadState(c)
+	})
+	if err != nil {
+		if errors.Is(err, statecache.ErrInvalidated) {
+			// Distinguish a normal mutation (MOVE/STOP/ENABLE invalidating the
+			// snapshot while the session stays valid) from an actual session loss.
+			// Only a session loss is a disconnection (E274). ErrCounterChanged is the
+			// closest existing operational error: readErrorNumber maps it to 1025
+			// (invalid value), not 1027, and — being a plain error, not the firmware's
+			// *eafproto.Error{ResultCounterChanged} — it never triggers COUNTER_CHANGED
+			// recovery (isCounterChanged).
+			if e.current(c) && !sessionDead(c) {
+				return nil, ErrCounterChanged
+			}
+			return nil, ErrNotConnected
+		}
+		return nil, err
+	}
+	if !e.current(c) || sessionDead(c) { // a cached result must belong to the current, live session
+		return nil, ErrNotConnected
+	}
+	return snap.Value, nil
+}
+
+// invalidateState invalidates the STATE cache after a state-mutating command on
+// client c, so a subsequent state request cannot reuse a pre-command snapshot.
+// It invalidates only when c is still the current session, so an obsolete
+// operation whose session has since been detached can never invalidate a
+// replacement session's cache (E273). The caller holds opMu.
+func (e *EAF) invalidateState(c *eafproto.Client) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.conn == c {
+		e.stateCache.Invalidate()
+	}
 }
 
 // onSessionError invalidates the session when err means the firmware no longer

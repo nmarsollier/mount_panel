@@ -57,29 +57,21 @@ func horizontal(raHours, decDeg, latDeg, lst float64) (alt, az float64) {
 
 // Altitude returns the current telescope altitude in degrees.
 func (m *Mount) Altitude() (float64, error) {
-	s, err := m.fetchState()
+	s, cfg, _, err := m.stateConfig(alpacaFreshness, configFreshness)
 	if err != nil {
 		return 0, err
 	}
-	lat, err := m.SiteLatitude()
-	if err != nil {
-		return 0, err
-	}
-	alt, _ := horizontal(s.Ra, s.Dec, lat, s.Lst)
+	alt, _ := horizontal(s.Ra, s.Dec, cfg.Config.Lat, s.Lst)
 	return alt, nil
 }
 
 // Azimuth returns the current telescope azimuth in degrees (0 = North).
 func (m *Mount) Azimuth() (float64, error) {
-	s, err := m.fetchState()
+	s, cfg, _, err := m.stateConfig(alpacaFreshness, configFreshness)
 	if err != nil {
 		return 0, err
 	}
-	lat, err := m.SiteLatitude()
-	if err != nil {
-		return 0, err
-	}
-	_, az := horizontal(s.Ra, s.Dec, lat, s.Lst)
+	_, az := horizontal(s.Ra, s.Dec, cfg.Config.Lat, s.Lst)
 	return az, nil
 }
 
@@ -87,7 +79,7 @@ func (m *Mount) Azimuth() (float64, error) {
 // mount. It does not fall back to the host clock: a communication failure is
 // returned as an error rather than masked as a valid reading.
 func (m *Mount) SiderealTime() (float64, error) {
-	s, err := m.fetchState()
+	s, err := m.state(alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}

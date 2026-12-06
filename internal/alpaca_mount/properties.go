@@ -23,7 +23,7 @@ func getAltitude(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().Altitude()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteFloat(c, v, cid, stx)
@@ -43,7 +43,7 @@ func getAtHome(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().AtHome()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteBool(c, v, cid, stx)
@@ -53,7 +53,7 @@ func getAtPark(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().AtPark()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteBool(c, v, cid, stx)
@@ -63,7 +63,7 @@ func getAzimuth(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().Azimuth()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteFloat(c, v, cid, stx)
@@ -73,7 +73,7 @@ func getDeclination(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().Declination()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteFloat(c, v, cid, stx)
@@ -98,7 +98,7 @@ func getGuideRateDeclination(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().GuideRateDec()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteFloat(c, v, cid, stx)
@@ -108,7 +108,7 @@ func getGuideRateRightAscension(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().GuideRateRA()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteFloat(c, v, cid, stx)
@@ -118,7 +118,7 @@ func getIsPulseGuiding(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().IsPulseGuiding()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteBool(c, v, cid, stx)
@@ -128,7 +128,7 @@ func getRightAscension(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().RightAscension()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteFloat(c, v, cid, stx)
@@ -143,7 +143,7 @@ func getSideOfPier(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().SideOfPier()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteInt(c, v, cid, stx)
@@ -153,7 +153,7 @@ func getSiderealTime(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().SiderealTime()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteFloat(c, v, cid, stx)
@@ -163,7 +163,7 @@ func getSiteElevation(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().SiteElevation()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteInt(c, v, cid, stx)
@@ -173,7 +173,7 @@ func getSiteLatitude(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().SiteLatitude()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteFloat(c, v, cid, stx)
@@ -183,7 +183,7 @@ func getSiteLongitude(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().SiteLongitude()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteFloat(c, v, cid, stx)
@@ -193,7 +193,7 @@ func getSlewing(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().Slewing()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteBool(c, v, cid, stx)
@@ -218,7 +218,7 @@ func getTracking(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().Tracking()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteBool(c, v, cid, stx)
@@ -238,7 +238,7 @@ func getUTCDate(c *gin.Context) {
 	cid, stx := server.ClientTransactionID(c), server.NextServerTx()
 	v, err := mount.Get().UTCDate()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteString(c, v, cid, stx)
@@ -255,7 +255,7 @@ func getAxisRates(c *gin.Context) {
 	// ladder (E163).
 	hi, err := m.MoveAxisMax()
 	if err != nil {
-		server.WriteError(c, server.ErrNotConnected, err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteValue(c, []byte(`[{"Minimum":0,"Maximum":`+strconv.FormatFloat(hi, 'f', -1, 64)+`}]`), cid, stx)
@@ -277,7 +277,7 @@ func getDestinationSideOfPier(c *gin.Context) {
 	}
 	pier, err := mount.Get().DestinationSideOfPier(ra, dec)
 	if err != nil {
-		server.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
+		server.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
 	server.WriteInt(c, pier, cid, stx)

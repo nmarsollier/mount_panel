@@ -3,6 +3,7 @@ package eaf
 import (
 	"errors"
 	"math"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/nmarsollier/mount_panel/internal/eafproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
+	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
 
 const testBootID = 12345
@@ -281,17 +283,32 @@ func (p *gatedPort) GetModemStatusBits() (*serial.ModemStatusBits, error) {
 }
 
 // newTestEAF constructs a connected EAF model over a scripted port whose
-// responses follow, with the nominal boot identity and firmware limits.
+// responses follow, with the nominal boot identity and firmware limits. The
+// STATE cache starts empty; a connected read populates it lazily from STATE.
 func newTestEAF(t *testing.T, responses ...string) (*EAF, *scriptedPort) {
 	t.Helper()
 	p := newScriptedPort(responses...)
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	return &EAF{
-		conn: c, bootID: testBootID, bootIDSet: true,
-		minCounter: 0, maxCounter: 200000,
-		position: 100000, positionValid: true,
+		conn:       c,
+		bootID:     testBootID,
+		bootIDSet:  true,
+		minCounter: 0,
+		maxCounter: 200000,
+		stateCache: statecache.New[*eafproto.StateResponse](),
 	}, p
+}
+
+// stateReads counts the STATE commands (lines starting "2,") written to the port.
+func stateReads(p *scriptedPort) int {
+	n := 0
+	for _, line := range strings.Split(p.sent(), "\n") {
+		if strings.HasPrefix(line, "2,") {
+			n++
+		}
+	}
+	return n
 }
 
 // ── Movement (EAF-G02/G03/G05) ───────────────────────────────────────────────
@@ -405,11 +422,14 @@ func TestMoveOverflowDelta(t *testing.T) {
 }
 
 // TestMoveDoesNotUpdatePosition (EAF-G02): a MOVE acceptance does not change the
-// reported physical position — it still reflects the last firmware STATE.
+// reported physical position — it still reflects the last firmware STATE. The
+// MOVE invalidates the STATE cache, so the post-move Position re-reads STATE
+// rather than reusing an optimistic position.
 func TestMoveDoesNotUpdatePosition(t *testing.T) {
-	e, _ := newTestEAF(t,
+	e, p := newTestEAF(t,
 		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE: counter 100000
 		"18,2,0\n",                           // MOVE: OK (no position payload)
+		"2,3,0,12345,0,100000,1,1,1,1,0,0\n", // STATE after MOVE: counter still 100000
 	)
 	if err := e.MoveBy(100); err != nil {
 		t.Fatalf("move: %v", err)
@@ -417,6 +437,9 @@ func TestMoveDoesNotUpdatePosition(t *testing.T) {
 	pos, err := e.Position()
 	if err != nil || pos != 100000 {
 		t.Fatalf("position after move = %d, %v; want 100000 (no optimistic update)", pos, err)
+	}
+	if got := p.sent(); got != "2,1\n18,2,100,100000\n2,3\n" {
+		t.Fatalf("wire = %q (MOVE must invalidate the cache, so Position re-reads STATE)", got)
 	}
 }
 
@@ -428,7 +451,7 @@ func TestNoRetransmitOnAmbiguousMove(t *testing.T) {
 	p := newHangPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n") // STATE succeeds; MOVE hangs
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", 20*time.Millisecond)}
 	t.Cleanup(func() { c.Close() })
-	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, position: 100000, positionValid: true}
+	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
 
 	if err := e.MoveBy(100); err == nil {
 		t.Fatal("expected a timeout error")
@@ -458,9 +481,6 @@ func TestInitSession(t *testing.T) {
 	}
 	if e.minCounter != 0 || e.maxCounter != 200000 {
 		t.Fatalf("limits not cached: %d %d", e.minCounter, e.maxCounter)
-	}
-	if e.position != 100000 || !e.positionValid {
-		t.Fatalf("position not seeded from STATE: %d valid=%v", e.position, e.positionValid)
 	}
 }
 
@@ -505,11 +525,13 @@ func TestInitSessionBootIDMismatch(t *testing.T) {
 	}
 }
 
-// TestFetchStateDetectsRestart: a changed boot_id invalidates the session and
-// clears the cached limits and position.
-func TestFetchStateDetectsRestart(t *testing.T) {
+// TestRestartDetectedOnRead: a changed boot_id invalidates the session and
+// clears the cached limits; the read surfaces as ErrNotConnected (the session
+// loss invalidates the in-flight acquisition, which the shared cache translates
+// to the device-level not-connected).
+func TestRestartDetectedOnRead(t *testing.T) {
 	e, _ := newTestEAF(t, "2,1,0,99999,0,100000,1,1,1,1,0,0\n")
-	if _, err := e.fetchState(); !errors.Is(err, ErrNotConnected) {
+	if _, err := e.Position(); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("want ErrNotConnected on restart, got %v", err)
 	}
 	if e.IsConnected() {
@@ -523,13 +545,12 @@ func TestFetchStateDetectsRestart(t *testing.T) {
 	}
 }
 
-// TestHandshakeRequiredInvalidates: HANDSHAKE_REQUIRED invalidates the session.
+// TestHandshakeRequiredInvalidates: HANDSHAKE_REQUIRED invalidates the session,
+// surfaced through the read path as ErrNotConnected.
 func TestHandshakeRequiredInvalidates(t *testing.T) {
 	e, _ := newTestEAF(t, "2,1,2\n")
-	_, err := e.fetchState()
-	var pe *eafproto.Error
-	if !errors.As(err, &pe) || pe.Code != eafproto.ResultHandshakeRequired {
-		t.Fatalf("want HANDSHAKE_REQUIRED, got %v", err)
+	if _, err := e.Position(); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("want ErrNotConnected on HANDSHAKE_REQUIRED, got %v", err)
 	}
 	if e.IsConnected() {
 		t.Fatal("eaf still connected after HANDSHAKE_REQUIRED")
@@ -537,20 +558,19 @@ func TestHandshakeRequiredInvalidates(t *testing.T) {
 }
 
 // TestObsoleteClientDisconnectDoesNotModifySession (EAF-G07): disconnecting an
-// obsolete client must not clear the current session (position, limits, identity).
+// obsolete client must not clear the current session (limits, identity).
 func TestObsoleteClientDisconnectDoesNotModifySession(t *testing.T) {
 	cA := &eafproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 	cB := &eafproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 	t.Cleanup(func() { cA.Close(); cB.Close() })
 
-	e := &EAF{conn: cB, bootID: 999, bootIDSet: true, minCounter: 0, maxCounter: 200000, position: 150000, positionValid: true}
+	e := &EAF{conn: cB, bootID: 999, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
 	e.disconnect(cA) // obsolete client
 	if e.conn != cB {
 		t.Fatal("disconnecting an obsolete client cleared the current session")
 	}
-	if e.MaxStep() != 200000 || e.position != 150000 || !e.positionValid {
-		t.Fatalf("obsolete disconnect cleared current state: max=%d pos=%d valid=%v",
-			e.MaxStep(), e.position, e.positionValid)
+	if e.MaxStep() != 200000 {
+		t.Fatalf("obsolete disconnect cleared current limits: max=%d", e.MaxStep())
 	}
 }
 
@@ -562,11 +582,11 @@ func TestStaleSnapshotRejected(t *testing.T) {
 	cB := &eafproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 	t.Cleanup(func() { cA.Close(); cB.Close() })
 
-	e := &EAF{conn: cA, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, position: 100000, positionValid: true}
+	e := &EAF{conn: cA, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
 
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := e.fetchState()
+		_, err := e.Position()
 		errCh <- err
 	}()
 	<-pA.written // STATE request written; read is in flight
@@ -574,7 +594,6 @@ func TestStaleSnapshotRejected(t *testing.T) {
 	// Install a replacement session.
 	e.mu.Lock()
 	e.conn = cB
-	e.position = 200000
 	e.mu.Unlock()
 
 	close(pA.release) // release the stale response
@@ -587,7 +606,7 @@ func TestStaleSnapshotRejected(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("read did not return after the stale response")
 	}
-	if e.conn != cB || e.position != 200000 {
+	if e.conn != cB {
 		t.Fatal("replacement session was modified by the obsolete client")
 	}
 }
@@ -603,7 +622,7 @@ func TestConcurrentMoveBlocksQueuedMove(t *testing.T) {
 	p := newDelayedPort("2,1,0,99999,0,100000,1,1,1,1,0,0\n") // boot_id 99999 ≠ 12345
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, position: 100000, positionValid: true}
+	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
 
 	first := make(chan error, 1)
 	go func() { first <- e.MoveBy(100) }()
@@ -820,7 +839,7 @@ func TestStopQueuesBehindReconciliation(t *testing.T) {
 	)
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, position: 100000, positionValid: true}
+	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
 
 	// Deterministic ordering: start the move, wait until it has written its first
 	// request (holding opMu), then request STOP — which must queue behind it.
@@ -851,9 +870,9 @@ func TestTerminalTransportClosureInvalidates(t *testing.T) {
 	p := newHangPort()
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", 20*time.Millisecond)}
 	t.Cleanup(func() { c.Close() })
-	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, position: 100000, positionValid: true}
+	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
 
-	if _, err := e.fetchState(); err == nil {
+	if _, err := e.Position(); err == nil {
 		t.Fatal("expected a timeout error")
 	}
 	if e.IsConnected() {
@@ -871,10 +890,10 @@ func TestExplicitDisconnectDuringBlockedOperation(t *testing.T) {
 	p := newDelayedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, position: 100000, positionValid: true}
+	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
 
 	done := make(chan error, 1)
-	go func() { _, err := e.fetchState(); done <- err }()
+	go func() { _, err := e.Position(); done <- err }()
 	<-p.written // STATE written; read is in flight (blocked on release)
 
 	e.Disconnect() // explicit disconnect must interrupt the blocked read
@@ -897,11 +916,11 @@ func TestExplicitDisconnectDuringBlockedOperation(t *testing.T) {
 func TestSessionRecoveryRequiresFreshInit(t *testing.T) {
 	old := &eafproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 	t.Cleanup(func() { old.Close() })
-	e := &EAF{conn: old, bootID: 111, bootIDSet: true, minCounter: 0, maxCounter: 100, position: 50, positionValid: true}
+	e := &EAF{conn: old, bootID: 111, bootIDSet: true, minCounter: 0, maxCounter: 100, stateCache: statecache.New[*eafproto.StateResponse]()}
 
-	// Detach the old session — limits and position are cleared. bootID/bootIDSet
-	// intentionally persist (restart detection re-reads them on the next
-	// initSession), matching the fan/amb models.
+	// Detach the old session — limits are cleared. bootID/bootIDSet intentionally
+	// persist (restart detection re-reads them on the next initSession), matching
+	// the fan/amb models.
 	e.disconnect(old)
 	if e.IsConnected() || e.MaxStep() != 0 || e.PositionValid() {
 		t.Fatal("stale session state not cleared on detach")
@@ -921,9 +940,6 @@ func TestSessionRecoveryRequiresFreshInit(t *testing.T) {
 	if e.bootID != 0 || e.MaxStep() != 200000 || e.MaxIncrement() != 200000 {
 		t.Fatalf("fresh session reused stale identity/limits: boot=%d max=%d inc=%d",
 			e.bootID, e.MaxStep(), e.MaxIncrement())
-	}
-	if e.position != 100000 || !e.positionValid {
-		t.Fatalf("fresh session position not re-seeded from STATE: %d valid=%v", e.position, e.positionValid)
 	}
 }
 
@@ -978,11 +994,11 @@ func TestDeadTransportNotOperational(t *testing.T) {
 	p := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, position: 100000, positionValid: true}
+	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
 
-	// A successful STATE read establishes the position cache.
-	if _, err := e.fetchState(); err != nil {
-		t.Fatalf("fetchState: %v", err)
+	// A successful STATE read establishes the position snapshot.
+	if _, err := e.Position(); err != nil {
+		t.Fatalf("Position: %v", err)
 	}
 
 	// Terminally close the transport without detaching the client (the window
@@ -997,5 +1013,533 @@ func TestDeadTransportNotOperational(t *testing.T) {
 	}
 	if e.PositionValid() {
 		t.Fatal("dead transport still reports a valid position")
+	}
+}
+
+// ── PERF01 — shared STATE cache regression tests ─────────────────────────────
+
+// TestSharedPositionIsMovingSnapshot verifies Position and IsMoving share one
+// STATE acquisition within the 100 ms Alpaca window.
+func TestSharedPositionIsMovingSnapshot(t *testing.T) {
+	e, p := newTestEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,1\n") // state=busy
+	if pos, err := e.Position(); err != nil || pos != 100000 {
+		t.Fatalf("Position = %d, %v; want 100000", pos, err)
+	}
+	if moving, err := e.IsMoving(); err != nil || !moving {
+		t.Fatalf("IsMoving = %v, %v; want true", moving, err)
+	}
+	if got := stateReads(p); got != 1 {
+		t.Fatalf("STATE reads = %d, want 1 (shared snapshot)", got)
+	}
+}
+
+// TestMixedConsumerFreshness verifies the Alpaca 100 ms and UI 800 ms
+// freshnesses share one cache: a 100 ms consumer renews an expired snapshot while
+// the 800 ms consumer still reuses it.
+func TestMixedConsumerFreshness(t *testing.T) {
+	e, p := newTestEAF(t,
+		"2,1,0,12345,0,100000,1,1,1,1,0,0\n",
+		"2,2,0,12345,0,100000,1,1,1,1,0,0\n",
+	)
+	// Alpaca (100 ms): first read acquires, second reuses.
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateReads(p); got != 1 {
+		t.Fatalf("STATE reads = %d, want 1 (within 100 ms window)", got)
+	}
+	// After the 100 ms window the Alpaca snapshot expires and is renewed.
+	time.Sleep(200 * time.Millisecond)
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateReads(p); got != 2 {
+		t.Fatalf("STATE reads = %d, want 2 (expired snapshot renewed)", got)
+	}
+	// The UI (800 ms) snapshot is still fresh from the last renewal.
+	if st := e.Status(); !st.Detected {
+		t.Fatal("status not detected")
+	}
+	if got := stateReads(p); got != 2 {
+		t.Fatalf("STATE reads = %d, want 2 (UI reuses the renewed snapshot)", got)
+	}
+}
+
+// TestConcurrentStateCoalescing verifies concurrent Position consumers coalesce
+// onto one STATE acquisition.
+func TestConcurrentStateCoalescing(t *testing.T) {
+	e, p := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	const n = 8
+	start := make(chan struct{})
+	pos := make([]int32, n)
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	wg.Add(n)
+	for i := 0; i < n; i++ {
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			pos[i], errs[i] = e.Position()
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	for i := 0; i < n; i++ {
+		if errs[i] != nil {
+			t.Fatalf("consumer %d err = %v, want nil", i, errs[i])
+		}
+		if pos[i] != 100000 {
+			t.Fatalf("consumer %d pos = %d, want 100000", i, pos[i])
+		}
+	}
+	if got := stateReads(p); got != 1 {
+		t.Fatalf("STATE reads = %d, want 1 (coalesced)", got)
+	}
+}
+
+// TestMovePrerequisiteUsesFreshState verifies a move reads fresh STATE even when
+// a valid snapshot is cached: the movement prerequisite bypasses the cache.
+func TestMovePrerequisiteUsesFreshState(t *testing.T) {
+	e, p := newTestEAF(t,
+		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE for Position (cache)
+		"2,2,0,12345,0,100000,1,1,1,1,0,0\n", // fresh STATE for the move prerequisite
+		"18,3,0\n",                           // MOVE OK
+	)
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.MoveBy(100); err != nil {
+		t.Fatalf("move: %v", err)
+	}
+	if got := p.sent(); got != "2,1\n2,2\n18,3,100,100000\n" {
+		t.Fatalf("wire = %q, want a fresh STATE for the move prerequisite", got)
+	}
+}
+
+// TestMoveInvalidatesState verifies a MOVE invalidates the cache, so the next
+// read observes post-command state (command completion followed by a state read).
+// The MOVE's own prerequisite STATE read is fresh (id 2) and the post-move read
+// is fresh again (id 4), never the pre-move cached snapshot.
+func TestMoveInvalidatesState(t *testing.T) {
+	e, p := newTestEAF(t,
+		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE (Position cache)
+		"2,2,0,12345,0,100000,1,1,1,1,0,0\n", // fresh STATE (move prerequisite)
+		"18,3,0\n",                           // MOVE OK
+		"2,4,0,12345,0,100100,1,1,1,1,0,0\n", // fresh STATE after MOVE (counter moved)
+	)
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.MoveBy(100); err != nil {
+		t.Fatal(err)
+	}
+	pos, err := e.Position()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pos != 100100 {
+		t.Fatalf("position = %d, want 100100 (fresh post-move STATE)", pos)
+	}
+	if got := p.sent(); got != "2,1\n2,2\n18,3,100,100000\n2,4\n" {
+		t.Fatalf("wire = %q, want a fresh post-move STATE (MOVE invalidated the cache)", got)
+	}
+}
+
+// TestStopInvalidatesState verifies STOP invalidates the cache.
+func TestStopInvalidatesState(t *testing.T) {
+	e, p := newTestEAF(t,
+		"2,1,0,12345,1,100000,1,1,1,1,0,1\n", // STATE busy (cache)
+		"10,2,0\n",                           // STOP OK
+		"2,3,0,12345,0,100000,1,1,1,1,0,0\n", // fresh STATE ready
+	)
+	if moving, err := e.IsMoving(); err != nil || !moving {
+		t.Fatalf("IsMoving = %v, %v; want true", moving, err)
+	}
+	if err := e.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if moving, err := e.IsMoving(); err != nil || moving {
+		t.Fatalf("IsMoving after STOP = %v, %v; want false (fresh STATE)", moving, err)
+	}
+	if got := stateReads(p); got != 2 {
+		t.Fatalf("STATE reads = %d, want 2", got)
+	}
+}
+
+// TestEnableInvalidatesState verifies ENABLE invalidates the cache.
+func TestEnableInvalidatesState(t *testing.T) {
+	e, p := newTestEAF(t,
+		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE enabled=1 (cache)
+		"21,2,0\n",                           // ENABLE(false) OK
+		"2,3,0,12345,0,100000,1,0,1,1,0,0\n", // fresh STATE enabled=0 (field 4)
+	)
+	if st := e.Status(); !st.Focuser.Enabled {
+		t.Fatal("expected enabled initially")
+	}
+	if err := e.SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.Status(); st.Focuser.Enabled {
+		t.Fatal("still enabled after SetEnabled(false) (stale snapshot reused)")
+	}
+	if got := stateReads(p); got != 2 {
+		t.Fatalf("STATE reads = %d, want 2", got)
+	}
+}
+
+// TestRecoverableMoveErrorInvalidatesState verifies a recoverable MOVE error
+// (ERROR_STATE) preserves the session but still invalidates the cache, so the
+// next read is fresh (recoverable outcome invalidation).
+func TestRecoverableMoveErrorInvalidatesState(t *testing.T) {
+	e, p := newTestEAF(t,
+		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE (cache)
+		"2,2,0,12345,0,100000,1,1,1,1,0,0\n", // fresh STATE (move prerequisite)
+		"18,3,13\n",                          // MOVE → ERROR_STATE (recoverable)
+		"2,4,0,12345,0,100000,1,1,1,1,0,0\n", // fresh STATE after the recoverable error
+	)
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.MoveBy(100); err == nil {
+		t.Fatal("want ERROR_STATE from MOVE")
+	}
+	if !e.IsConnected() {
+		t.Fatal("session disconnected on a recoverable MOVE error")
+	}
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateReads(p); got != 3 {
+		t.Fatalf("STATE reads = %d, want 3 (recoverable MOVE error invalidated the cache)", got)
+	}
+}
+
+// TestRecoverableStateErrorPropagation verifies a recoverable STATE error
+// (INTERNAL) propagates with its specific code without invalidating the session.
+func TestRecoverableStateErrorPropagation(t *testing.T) {
+	e, _ := newTestEAF(t, "2,1,4\n") // STATE → INTERNAL (recoverable)
+	_, err := e.Position()
+	var pe *eafproto.Error
+	if !errors.As(err, &pe) || pe.Code != eafproto.ResultInternal {
+		t.Fatalf("want INTERNAL, got %v", err)
+	}
+	if !e.IsConnected() {
+		t.Fatal("disconnected on a recoverable STATE error")
+	}
+}
+
+// TestInFlightAcquisitionInvalidated verifies a session loss during an in-flight
+// acquisition rejects it as not-connected (the cache invalidated the result).
+func TestInFlightAcquisitionInvalidated(t *testing.T) {
+	p := newDelayedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	t.Cleanup(func() { c.Close() })
+	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
+
+	done := make(chan error, 1)
+	go func() { _, err := e.Position(); done <- err }()
+	<-p.written // STATE in flight
+
+	e.disconnect(c) // session loss invalidates the in-flight acquisition
+
+	close(p.release)
+
+	if err := <-done; !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("in-flight invalidation = %v, want ErrNotConnected", err)
+	}
+}
+
+// TestSessionDetachReplacesCache verifies session detachment invalidates the
+// previous cache and replaces it with a distinct instance.
+func TestSessionDetachReplacesCache(t *testing.T) {
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	old := e.stateCache
+	e.Disconnect()
+	if e.stateCache == old {
+		t.Fatal("STATE cache not replaced on detachment")
+	}
+	if _, err := e.Position(); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("Position after detach = %v, want ErrNotConnected", err)
+	}
+}
+
+// TestReconnectPreventsReuse verifies a reconnection performs a fresh STATE read
+// rather than reusing the previous session's cached snapshot.
+func TestReconnectPreventsReuse(t *testing.T) {
+	p1 := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	c1 := &eafproto.Client{CSVClient: proto.NewCSVClient(p1, "fake", time.Second)}
+	t.Cleanup(func() { c1.Close() })
+	e := &EAF{conn: c1, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	e.Disconnect()
+
+	p2 := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	c2 := &eafproto.Client{CSVClient: proto.NewCSVClient(p2, "fake", time.Second)}
+	t.Cleanup(func() { c2.Close() })
+	e.mu.Lock()
+	e.conn = c2
+	e.bootID = testBootID
+	e.bootIDSet = true
+	e.minCounter, e.maxCounter = 0, 200000
+	e.mu.Unlock()
+
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	if got := p2.sent(); got != "2,1\n" {
+		t.Fatalf("reconnect did not trigger a fresh STATE read: %q", got)
+	}
+}
+
+// TestLoaderBoundToSessionRejectsReplacement verifies a loader bound to a session
+// that has since been replaced returns ErrNotConnected without transmitting
+// against the replacement session.
+func TestLoaderBoundToSessionRejectsReplacement(t *testing.T) {
+	cA := &eafproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
+	t.Cleanup(func() { cA.Close() })
+	e := &EAF{conn: cA, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
+
+	pB := newScriptedPort()
+	cB := &eafproto.Client{CSVClient: proto.NewCSVClient(pB, "fake", time.Second)}
+	t.Cleanup(func() { cB.Close() })
+	e.mu.Lock()
+	e.conn = cB
+	e.mu.Unlock()
+
+	if _, err := e.loadState(cA); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("bound loader = %v, want ErrNotConnected", err)
+	}
+	if got := pB.sent(); got != "" {
+		t.Fatalf("obsolete acquisition transmitted against the replacement: %q", got)
+	}
+}
+
+// TestObsoleteCommandInvalidationSkipsReplacement (E273) verifies an obsolete
+// operation bound to a detached client does not invalidate a replacement
+// session's cache: the replacement snapshot stays reusable.
+func TestObsoleteCommandInvalidationSkipsReplacement(t *testing.T) {
+	cA := &eafproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
+	t.Cleanup(func() { cA.Close() })
+	pB := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	cB := &eafproto.Client{CSVClient: proto.NewCSVClient(pB, "fake", time.Second)}
+	t.Cleanup(func() { cB.Close() })
+
+	e := &EAF{conn: cB, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
+
+	// Populate the replacement session's cache.
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	oldCache := e.stateCache
+
+	// An obsolete command bound to the detached client A must skip invalidation.
+	e.invalidateState(cA)
+
+	if e.stateCache != oldCache {
+		t.Fatal("obsolete invalidation replaced the current cache instance")
+	}
+	// The snapshot is still reusable: the next read is a cache hit.
+	if _, err := e.Position(); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateReads(pB); got != 1 {
+		t.Fatalf("STATE reads = %d, want 1 (obsolete invalidation must not invalidate the replacement cache)", got)
+	}
+}
+
+// TestMutationInvalidationNotDisconnected (E274) verifies a STATE acquisition
+// invalidated by a normal mutation (a MOVE/STOP/ENABLE invalidateState) while the
+// session remains valid surfaces as ErrCounterChanged, never ErrNotConnected.
+func TestMutationInvalidationNotDisconnected(t *testing.T) {
+	p := newDelayedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	t.Cleanup(func() { c.Close() })
+	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
+
+	// Start a read; it acquires opMu and blocks on the wire response.
+	done := make(chan error, 1)
+	go func() { _, err := e.Position(); done <- err }()
+	<-p.written // STATE request written; loadState holds opMu
+
+	// A mutation invalidates the snapshot while the session stays valid.
+	e.invalidateState(c)
+
+	close(p.release) // release the response; the in-flight acquisition is invalidated
+
+	if err := <-done; errors.Is(err, ErrNotConnected) {
+		t.Fatal("mutation invalidation incorrectly reported not-connected")
+	} else if !errors.Is(err, ErrCounterChanged) {
+		t.Fatalf("mutation invalidation = %v, want ErrCounterChanged", err)
+	}
+	if !e.IsConnected() {
+		t.Fatal("session disconnected by a mutation-only invalidation")
+	}
+}
+
+// stagePort serves lines in order and gates the response at gateIdx until gate is
+// closed, signalling each write via the buffered writes channel. It lets a test
+// deterministically hold an in-flight acquisition (opMu held) while a second
+// operation queues behind it.
+type stagePort struct {
+	mu      sync.Mutex
+	lines   []string
+	idx     int
+	written []byte
+	respCh  chan struct{}
+	gateIdx int
+	gate    chan struct{}
+	writes  chan struct{}
+	closeCh chan struct{}
+	once    sync.Once
+}
+
+func newStagePort(gateIdx int, lines ...string) *stagePort {
+	return &stagePort{
+		lines:   lines,
+		respCh:  make(chan struct{}, 1),
+		gateIdx: gateIdx,
+		gate:    make(chan struct{}),
+		writes:  make(chan struct{}, len(lines)+1),
+		closeCh: make(chan struct{}),
+	}
+}
+
+func (p *stagePort) Read(buf []byte) (int, error) {
+	select {
+	case <-p.respCh:
+	case <-p.closeCh:
+		return 0, errors.New("port closed")
+	}
+	p.mu.Lock()
+	if p.idx == p.gateIdx {
+		p.mu.Unlock()
+		select {
+		case <-p.gate:
+		case <-p.closeCh:
+			return 0, errors.New("port closed")
+		}
+		p.mu.Lock()
+	}
+	defer p.mu.Unlock()
+	if p.idx >= len(p.lines) {
+		return 0, errors.New("no more responses")
+	}
+	n := copy(buf, p.lines[p.idx])
+	p.idx++
+	return n, nil
+}
+
+func (p *stagePort) Write(b []byte) (int, error) {
+	p.mu.Lock()
+	p.written = append(p.written, b...)
+	p.mu.Unlock()
+	select {
+	case p.writes <- struct{}{}:
+	default:
+	}
+	select {
+	case p.respCh <- struct{}{}:
+	default:
+	}
+	return len(b), nil
+}
+
+func (p *stagePort) sent() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return string(p.written)
+}
+
+func (p *stagePort) Close() error {
+	p.once.Do(func() { close(p.closeCh) })
+	return nil
+}
+func (p *stagePort) SetMode(*serial.Mode) error          { return nil }
+func (p *stagePort) Drain() error                        { return nil }
+func (p *stagePort) ResetInputBuffer() error             { return nil }
+func (p *stagePort) ResetOutputBuffer() error            { return nil }
+func (p *stagePort) SetDTR(bool) error                   { return nil }
+func (p *stagePort) SetRTS(bool) error                   { return nil }
+func (p *stagePort) SetReadTimeout(time.Duration) error  { return nil }
+func (p *stagePort) Break(time.Duration) error           { return nil }
+func (p *stagePort) GetModemStatusBits() (*serial.ModemStatusBits, error) {
+	return nil, nil
+}
+
+// TestPendingAcquisitionSerializedWithCommand (E276/E277) verifies the actual
+// opMu serialization: a pending STATE acquisition completes, a real STOP command
+// runs and invalidates the snapshot while preserving the session, and the next
+// read observes fresh post-command state rather than the stale pre-command
+// snapshot. Because the STATE loader releases opMu before Cache.Get finishes
+// publishing, the concurrent STOP may invalidate the acquisition before
+// publication; both the "completed first" and "invalidated first" outcomes are
+// valid (E277).
+func TestPendingAcquisitionSerializedWithCommand(t *testing.T) {
+	p := newStagePort(0,
+		"2,1,0,12345,1,100000,1,1,1,1,0,1\n", // STATE: busy (pending read)
+		"10,2,0\n",                           // STOP OK
+		"2,3,0,12345,0,100000,1,1,1,1,0,0\n", // STATE: ready (post-command read)
+	)
+	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	t.Cleanup(func() { c.Close() })
+	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
+
+	// A read blocks on its gated STATE response while holding opMu.
+	readADone := make(chan struct {
+		moving bool
+		err    error
+	}, 1)
+	go func() {
+		moving, err := e.IsMoving()
+		readADone <- struct {
+			moving bool
+			err    error
+		}{moving, err}
+	}()
+	<-p.writes // read A's STATE request written; loadState holds opMu
+
+	// A real STOP queues behind the pending read (blocks on opMu).
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- e.Stop() }()
+
+	close(p.gate) // release read A's gated STATE response
+
+	// The concurrent STOP may invalidate the acquisition before publication, so
+	// the read reports either the pre-command busy snapshot or ErrCounterChanged
+	// (never ErrNotConnected and never another error) (E277).
+	ra := <-readADone
+	switch {
+	case ra.err == nil && ra.moving:
+		// completed before STOP's invalidation
+	case errors.Is(ra.err, ErrCounterChanged):
+		// STOP invalidated the acquisition before publication
+	default:
+		t.Fatalf("pending read = moving %v, err %v; want (true, nil) or ErrCounterChanged", ra.moving, ra.err)
+	}
+	if err := <-stopDone; err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if !e.IsConnected() {
+		t.Fatal("session lost after STOP")
+	}
+
+	// The next read observes fresh post-command state, not the stale busy snapshot.
+	moving, err := e.IsMoving()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moving {
+		t.Fatal("post-command read still busy (stale snapshot reused)")
+	}
+	if got := p.sent(); got != "2,1\n10,2\n2,3\n" {
+		t.Fatalf("wire = %q, want STATE, STOP, STATE", got)
 	}
 }

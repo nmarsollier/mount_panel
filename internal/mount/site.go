@@ -26,13 +26,16 @@ func (m *Mount) SetSiteElevation(elev int) error {
 	return m.configWrite(mountproto.ConfigRequest{Elevation: &elev})
 }
 
-// configWrite sends a partial config update.
+// configWrite sends a partial config update and invalidates both STATE and
+// CONFIG_GET (a configuration write changes config_rev and config-dependent
+// STATE fields).
 func (m *Mount) configWrite(req mountproto.ConfigRequest) error {
 	c, err := m.getConn()
 	if err != nil {
 		return err
 	}
 	_, err = c.ConfigSet(req)
+	m.invalidateStateAndConfig(c)
 	m.onSessionError(c, err)
 	return err
 }

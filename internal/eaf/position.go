@@ -3,6 +3,8 @@ package eaf
 import (
 	"errors"
 	"math"
+
+	"github.com/nmarsollier/mount_panel/internal/eafproto"
 )
 
 var (
@@ -31,29 +33,39 @@ func (e *EAF) SetConnected(connected bool) {
 	e.mu.Unlock()
 }
 
-// Position returns the last firmware-reported absolute position (the cached
-// counter, refreshed only from STATE reads — never optimistically assigned from
-// a MOVE acceptance). It errors when disconnected or when the transport has
-// terminally closed, and when the counter cannot be represented as the external
-// int32 (an integer-representation failure, not a disconnection — EAF-G10-B).
-func (e *EAF) Position() (int32, error) {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	if e.conn == nil || sessionDead(e.conn) {
-		return 0, ErrNotConnected
-	}
-	if e.position > math.MaxInt32 || e.position < math.MinInt32 {
-		return 0, ErrPositionRange
-	}
-	return int32(e.position), nil
+// StateSnapshot returns the current STATE snapshot through the shared cache at
+// the Alpaca freshness. The aggregate DeviceState response obtains this single
+// snapshot and derives Position and IsMoving from it, so both properties reflect
+// one acquisition even if the snapshot expires or is invalidated between the two
+// derivations (E275).
+func (e *EAF) StateSnapshot() (*eafproto.StateResponse, error) {
+	return e.state(alpacaFreshness)
 }
 
-// PositionValid reports whether the firmware's position reference is current. A
-// terminally closed transport is not a valid reference (EAF-G08-C).
+// Position returns the firmware-reported absolute position through the shared
+// STATE snapshot (100 ms freshness). It never derives position from a MOVE
+// acceptance, and errors when disconnected or when the counter cannot be
+// represented as the external int32 (EAF-G10-B).
+func (e *EAF) Position() (int32, error) {
+	s, err := e.state(alpacaFreshness)
+	if err != nil {
+		return 0, err
+	}
+	if s.CounterSteps > math.MaxInt32 || s.CounterSteps < math.MinInt32 {
+		return 0, ErrPositionRange
+	}
+	return int32(s.CounterSteps), nil
+}
+
+// PositionValid reports whether the firmware's position reference is current,
+// through the shared STATE snapshot (100 ms freshness). A terminally closed
+// transport is not a valid reference (EAF-G08-C).
 func (e *EAF) PositionValid() bool {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	return e.conn != nil && !sessionDead(e.conn) && e.positionValid
+	s, err := e.state(alpacaFreshness)
+	if err != nil {
+		return false
+	}
+	return s.CounterValid
 }
 
 // MaxStep returns the absolute position ceiling, derived from the
@@ -107,11 +119,11 @@ func (e *EAF) StepSize() (float64, error) {
 	return 0, errStepSizeUnknown
 }
 
-// IsMoving reports whether the focuser is currently moving (a live STATE read;
-// state == busy). It never derives motion from a cached or optimistically
-// assigned position (EAF spec §10.1).
+// IsMoving reports whether the focuser is currently moving, through the shared
+// STATE snapshot (100 ms freshness). It never derives motion from a cached or
+// optimistically assigned position (EAF spec §10.1).
 func (e *EAF) IsMoving() (bool, error) {
-	s, err := e.fetchState()
+	s, err := e.state(alpacaFreshness)
 	if err != nil {
 		return false, err
 	}

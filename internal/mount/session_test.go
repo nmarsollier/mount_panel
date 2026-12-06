@@ -10,6 +10,7 @@ import (
 
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
+	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
 
 // csvPort returns one scripted CSV response line after each Write, then blocks
@@ -145,7 +146,8 @@ func TestIsHandshakeRequired(t *testing.T) {
 
 func TestOnSessionErrorDisconnectsOnHandshakeRequired(t *testing.T) {
 	c, _ := newMountClient("")
-	m := &Mount{conn: c}
+	m := &Mount{conn: c,
+		stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
 	m.onSessionError(c, &mountproto.Error{Code: mountproto.ResultHandshakeRequired})
 	if m.conn != nil {
 		t.Fatal("session not invalidated on HANDSHAKE_REQUIRED")
@@ -154,7 +156,8 @@ func TestOnSessionErrorDisconnectsOnHandshakeRequired(t *testing.T) {
 
 func TestOnSessionErrorIgnoresDomainError(t *testing.T) {
 	c, _ := newMountClient("")
-	m := &Mount{conn: c}
+	m := &Mount{conn: c,
+		stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
 	m.onSessionError(c, &mountproto.Error{Code: mountproto.ResultBusy})
 	if m.conn == nil {
 		t.Fatal("session invalidated on a non-handshake rejection")
@@ -166,7 +169,8 @@ func TestFetchStateDetectsRestart(t *testing.T) {
 	// The firmware restarts and reports a new boot_id in a successful STATE.
 	state := "2,1,0,2,1,9999,10,-20,12.5,45.0,1.5,-33.0,3.0,0,0.0,0.0,128,0,0,0,0,0,1,1,-100.0,100.0,-150.0,150.0,3,1000\n"
 	c, _ := newMountClient(state)
-	m := &Mount{conn: c, bootID: 12345, bootIDSet: true, targetRa: 5.0, targetDec: -33.0}
+	m := &Mount{conn: c, bootID: 12345, bootIDSet: true, targetRa: 5.0, targetDec: -33.0,
+		stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
 
 	s, err := m.fetchState()
 	if err == nil {
@@ -193,7 +197,12 @@ func TestMoveAxisMaxUsesMoveMaxDps(t *testing.T) {
 	caps := "1,1,0,NRM-HA,0,300.0000,0.9000,256,1.000000,3.000000,4.500000,6.000000,0.008356,0.033425,0.133698,0.534793,1.069587,2.000000,2.0000,2.0000,8.0000,-180.0000,180.0000,-180.0000,180.0000,-100.0000,100.0000,-150.0000,150.0000,383\n"
 	c, _ := newMountClient(caps)
 	defer c.Close()
-	m := &Mount{conn: c}
+	parsed, err := c.Capabilities()
+	if err != nil {
+		t.Fatalf("Capabilities: %v", err)
+	}
+	m := &Mount{conn: c, caps: parsed,
+		stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
 
 	got, err := m.MoveAxisMax()
 	if err != nil {
@@ -207,7 +216,8 @@ func TestMoveAxisMaxUsesMoveMaxDps(t *testing.T) {
 func TestDisconnectClearsTransientState(t *testing.T) {
 	c, _ := newMountClient("")
 	utc := "2026-01-01T00:00:00Z"
-	m := &Mount{conn: c, connected: true, targetRa: 5.0, targetDec: -33.0, manualUTC: &utc}
+	m := &Mount{conn: c, connected: true, targetRa: 5.0, targetDec: -33.0, manualUTC: &utc,
+		stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
 
 	m.disconnect(c)
 
@@ -225,7 +235,8 @@ func TestDisconnectClearsTransientState(t *testing.T) {
 func TestObsoleteClientDoesNotModifySession(t *testing.T) {
 	current, _ := newMountClient("")
 	obsolete, _ := newMountClient("")
-	m := &Mount{conn: current, connected: true, targetRa: 5.0, targetDec: -33.0}
+	m := &Mount{conn: current, connected: true, targetRa: 5.0, targetDec: -33.0,
+		stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
 
 	// An obsolete client (no longer the current conn) must not modify the
 	// current session's connection, logical link or transient state (E201).
@@ -308,7 +319,8 @@ func TestFetchStateIgnoresObsoleteClient(t *testing.T) {
 	p := newDelayedPort(state)
 	c1 := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	defer c1.Close()
-	m := &Mount{conn: c1, bootID: 100, bootIDSet: true}
+	m := &Mount{conn: c1, bootID: 100, bootIDSet: true,
+		stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
 
 	done := make(chan error, 1)
 	go func() {

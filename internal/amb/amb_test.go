@@ -11,6 +11,7 @@ import (
 
 	"github.com/nmarsollier/mount_panel/internal/ambproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
+	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
 
 // scriptedPort returns the given lines (LF-terminated) on Read, one per Write.
@@ -285,7 +286,7 @@ func TestStatusMapping(t *testing.T) {
 
 // TestStatusDisconnected verifies a zero snapshot when the module is down.
 func TestStatusDisconnected(t *testing.T) {
-	a := &Amb{}
+	a := &Amb{stateDevice: statecache.New[*ambproto.DeviceResponse](), stateEnvironment: statecache.New[*ambproto.EnvironmentResponse](), stateVibration: statecache.New[*ambproto.VibrationResponse](), stateOrientation: statecache.New[*ambproto.OrientationResponse]()}
 	st := a.Status()
 	if st.Detected || st.Health != "unknown" {
 		t.Errorf("disconnected status not zero: %+v", st)
@@ -358,7 +359,7 @@ func TestStaleSnapshotRejected(t *testing.T) {
 	cB := &ambproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 	t.Cleanup(func() { cA.Close(); cB.Close() })
 
-	a := &Amb{conn: cA, bootID: 12345, bootIDSet: true}
+	a := &Amb{conn: cA, bootID: 12345, bootIDSet: true, stateDevice: statecache.New[*ambproto.DeviceResponse](), stateEnvironment: statecache.New[*ambproto.EnvironmentResponse](), stateVibration: statecache.New[*ambproto.VibrationResponse](), stateOrientation: statecache.New[*ambproto.OrientationResponse]()}
 
 	resCh := make(chan Status, 1)
 	go func() { resCh <- a.Status() }()
@@ -391,7 +392,7 @@ func TestObsoleteClientDisconnectDoesNotModifySession(t *testing.T) {
 	cB := &ambproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 	t.Cleanup(func() { cA.Close(); cB.Close() })
 
-	a := &Amb{conn: cB, bootID: 999, bootIDSet: true}
+	a := &Amb{conn: cB, bootID: 999, bootIDSet: true, stateDevice: statecache.New[*ambproto.DeviceResponse](), stateEnvironment: statecache.New[*ambproto.EnvironmentResponse](), stateVibration: statecache.New[*ambproto.VibrationResponse](), stateOrientation: statecache.New[*ambproto.OrientationResponse]()}
 	a.disconnect(cA)
 	if a.conn != cB {
 		t.Fatal("disconnecting an obsolete client cleared the current session")
@@ -445,39 +446,35 @@ func TestVibrationHistoryDoesNotReadWire(t *testing.T) {
 	}
 }
 
-// TestOverlappingStatusSerialize (AUD04) verifies two concurrent Status calls
-// serialize as whole read cycles rather than interleaving their STATE_VIBRATION
-// reads. With opMu, the second Status queues behind the first and each physical
-// read-and-reset happens once per logical poll.
-func TestOverlappingStatusSerialize(t *testing.T) {
-	p := newGatedPort(
-		devResp, envResp, vibResp, oriResp,
-		"2,5,0,0,0,0,12345\n",
-		"3,6,0,0,1,18.42,55.10,9.31\n",
-		"4,7,0,0,1,100,2.130,1.870,3.010,4.130,8.400,6.200,12.700,16.300,340.200,291.400,512.700,680.900,1240.500,980.100,2100.300,2600.800,0\n",
-		"5,8,0,0,-20.70,41.41,-0.353,0.661,0.662\n",
-	)
+// TestConcurrentStatusCoalesce (AUD04/PERF01) verifies two concurrent Status
+// calls coalesce onto one read cycle: with the shared caches, the second Status
+// reuses the first's snapshots and issues no additional wire requests, so the
+// read-and-reset STATE_VIBRATION happens once.
+func TestConcurrentStatusCoalesce(t *testing.T) {
+	p := newGatedPort(devResp, envResp, vibResp, oriResp)
 	c := &ambproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	a := NewForTest(c, 12345)
 
 	resA := make(chan Status, 1)
 	go func() { resA <- a.Status() }()
-	<-p.firstW // A wrote STATE_DEVICE and holds opMu
+	<-p.firstW // A wrote STATE_DEVICE and holds the cache loader
 
 	resB := make(chan Status, 1)
 	go func() { resB <- a.Status() }()
 
 	close(p.gate) // release A's first read
 
-	<-resA
-	<-resB
+	a1 := <-resA
+	b1 := <-resB
+	if !a1.Detected || !b1.Detected || a1.Health != "ok" || b1.Health != "ok" {
+		t.Fatalf("coalesced status wrong: %+v %+v", a1, b1)
+	}
 
-	// A's whole cycle (ids 1..4) must precede B's (ids 5..8); an interleaving
-	// would show B's STATE_DEVICE (id 5) before A's STATE_VIBRATION (id 3).
-	want := "2,1\n3,2\n4,3\n5,4\n2,5\n3,6\n4,7\n5,8\n"
+	// One read cycle (ids 1..4); the second Status coalesced and issued no reads.
+	want := "2,1\n3,2\n4,3\n5,4\n"
 	if got := p.sent(); got != want {
-		t.Fatalf("serialized order = %q, want %q", got, want)
+		t.Fatalf("coalesced order = %q, want %q", got, want)
 	}
 }
 
@@ -515,7 +512,7 @@ func TestInitSession(t *testing.T) {
 	p := newScriptedPort("2,1,0,0,0,0,0\n") // STATE_DEVICE boot_id 0
 	c := &ambproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	a := &Amb{}
+	a := &Amb{stateDevice: statecache.New[*ambproto.DeviceResponse](), stateEnvironment: statecache.New[*ambproto.EnvironmentResponse](), stateVibration: statecache.New[*ambproto.VibrationResponse](), stateOrientation: statecache.New[*ambproto.OrientationResponse]()}
 	if err := a.initSession(c); err != nil {
 		t.Fatalf("init: %v", err)
 	}
@@ -528,7 +525,7 @@ func TestInitSessionBootIDMismatch(t *testing.T) {
 	p := newScriptedPort("2,1,0,0,0,0,999\n")
 	c := &ambproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	a := &Amb{}
+	a := &Amb{stateDevice: statecache.New[*ambproto.DeviceResponse](), stateEnvironment: statecache.New[*ambproto.EnvironmentResponse](), stateVibration: statecache.New[*ambproto.VibrationResponse](), stateOrientation: statecache.New[*ambproto.OrientationResponse]()}
 	if err := a.initSession(c); err == nil {
 		t.Fatal("want error on boot_id mismatch")
 	}
@@ -680,7 +677,7 @@ func TestClientReplacementDuringStatus(t *testing.T) {
 			cA := &ambproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 			cB := &ambproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 			t.Cleanup(func() { cA.Close(); cB.Close() })
-			a := &Amb{conn: cA, bootID: 12345, bootIDSet: true}
+			a := &Amb{conn: cA, bootID: 12345, bootIDSet: true, stateDevice: statecache.New[*ambproto.DeviceResponse](), stateEnvironment: statecache.New[*ambproto.EnvironmentResponse](), stateVibration: statecache.New[*ambproto.VibrationResponse](), stateOrientation: statecache.New[*ambproto.OrientationResponse]()}
 			// Seed one sample to prove the obsolete read does not append on top.
 			a.mu.Lock()
 			a.history = []VibrationSample{{TsMs: 1000, VelRms: 0.5}}
@@ -725,7 +722,7 @@ func TestQueuedEnvironmentReadAfterRestart(t *testing.T) {
 	p := newDelayedPort("2,1,0,0,0,0,99999\n")
 	c := &ambproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	a := &Amb{conn: c, bootID: 12345, bootIDSet: true}
+	a := &Amb{conn: c, bootID: 12345, bootIDSet: true, stateDevice: statecache.New[*ambproto.DeviceResponse](), stateEnvironment: statecache.New[*ambproto.EnvironmentResponse](), stateVibration: statecache.New[*ambproto.VibrationResponse](), stateOrientation: statecache.New[*ambproto.OrientationResponse]()}
 
 	statusDone := make(chan struct{}, 1)
 	go func() { a.Status(); statusDone <- struct{}{} }()
@@ -768,5 +765,216 @@ func TestTerminalTransportFailureStopsStatus(t *testing.T) {
 	}
 	if got := p.sent(); got != "2,1\n3,2\n" {
 		t.Fatalf("sent = %q, want %q (no STATE_VIBRATION/ORIENTATION after closure)", got, "2,1\n3,2\n")
+	}
+}
+
+// ── PERF01 shared-cache regression tests ────────────────────────────────────
+
+// TestFixedFreshnessAllCaches verifies all four STATE snapshots are reused
+// within the fixed 800 ms window and renewed after it.
+func TestFixedFreshnessAllCaches(t *testing.T) {
+	p := newScriptedPort(
+		devResp, envResp, vibResp, oriResp,
+		"2,5,0,0,0,0,12345\n",
+		"3,6,0,0,1,18.42,55.10,9.31\n",
+		"4,7,0,0,1,100,2.130,1.870,3.010,4.130,8.400,6.200,12.700,16.300,340.200,291.400,512.700,680.900,1240.500,980.100,2100.300,2600.800,0\n",
+		"5,8,0,0,-20.70,41.41,-0.353,0.661,0.662\n",
+	)
+	c := &ambproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	t.Cleanup(func() { c.Close() })
+	a := NewForTest(c, 12345)
+
+	if st := a.Status(); !st.Detected {
+		t.Fatal("first status not detected")
+	}
+	if st := a.Status(); !st.Detected {
+		t.Fatal("cached status not detected")
+	}
+	if got := p.sent(); got != "2,1\n3,2\n4,3\n5,4\n" {
+		t.Fatalf("fresh window reused: %q", got)
+	}
+
+	time.Sleep(850 * time.Millisecond)
+	if st := a.Status(); !st.Detected {
+		t.Fatal("renewed status not detected")
+	}
+	want := "2,1\n3,2\n4,3\n5,4\n2,5\n3,6\n4,7\n5,8\n"
+	if got := p.sent(); got != want {
+		t.Fatalf("expired snapshot not renewed: got %q want %q", got, want)
+	}
+}
+
+// TestSharedEnvironmentSnapshot verifies the environmental getters share one
+// STATE_ENVIRONMENT acquisition.
+func TestSharedEnvironmentSnapshot(t *testing.T) {
+	p := newScriptedPort("3,1,0,0,1,18.42,55.10,9.31\n")
+	c := &ambproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	t.Cleanup(func() { c.Close() })
+	a := NewForTest(c, 12345)
+
+	if _, err := a.Humidity(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DewPoint(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.AmbientTemperature(); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.sent(); got != "3,1\n" {
+		t.Fatalf("environment getters issued extra reads: %q", got)
+	}
+}
+
+// TestVibrationOneSamplePerAcquisition verifies exactly one history sample per
+// valid acquisition and none on a cache hit.
+func TestVibrationOneSamplePerAcquisition(t *testing.T) {
+	a := newTestAmb(t, devResp, envResp, vibResp, oriResp)
+	a.Status() // fresh acquisition: one sample
+	if h := a.VibrationHistory(); h.Stats.Count != 1 {
+		t.Fatalf("history count = %d, want 1", h.Stats.Count)
+	}
+	a.Status() // cache hit: no additional sample
+	if h := a.VibrationHistory(); h.Stats.Count != 1 {
+		t.Fatalf("history count = %d, want 1 (no sample on cache hit)", h.Stats.Count)
+	}
+}
+
+// TestSessionLossInvalidatesAllCaches verifies a disconnect invalidates all four
+// caches so no stale snapshot is reused.
+func TestSessionLossInvalidatesAllCaches(t *testing.T) {
+	a := newTestAmb(t, devResp, envResp, vibResp, oriResp)
+	if st := a.Status(); !st.Detected {
+		t.Fatal("status not detected before disconnect")
+	}
+	a.Disconnect()
+	if st := a.Status(); st.Detected {
+		t.Fatal("snapshot published after disconnect")
+	}
+	if a.IsConnected() {
+		t.Fatal("still connected after disconnect")
+	}
+}
+
+// TestReconnectPreventsReuse verifies a reconnection performs a fresh read cycle
+// rather than reusing the previous session's cached snapshots.
+func TestReconnectPreventsReuse(t *testing.T) {
+	p1 := newScriptedPort(devResp, envResp, vibResp, oriResp)
+	c1 := &ambproto.Client{CSVClient: proto.NewCSVClient(p1, "fake", time.Second)}
+	t.Cleanup(func() { c1.Close() })
+	a := NewForTest(c1, 12345)
+	if st := a.Status(); !st.Detected {
+		t.Fatal("status not detected")
+	}
+	a.Disconnect()
+
+	p2 := newScriptedPort(devResp, envResp, vibResp, oriResp)
+	c2 := &ambproto.Client{CSVClient: proto.NewCSVClient(p2, "fake", time.Second)}
+	t.Cleanup(func() { c2.Close() })
+	a.mu.Lock()
+	a.conn = c2
+	a.bootID = 12345
+	a.bootIDSet = true
+	a.mu.Unlock()
+
+	if st := a.Status(); !st.Detected {
+		t.Fatal("reconnected status not detected")
+	}
+	if got := p2.sent(); got != "2,1\n3,2\n4,3\n5,4\n" {
+		t.Fatalf("reconnect did not trigger fresh reads: %q", got)
+	}
+}
+
+// TestRecoverableErrorPropagation verifies a recoverable STATE_ENVIRONMENT error
+// propagates with its specific code without invalidating the session.
+func TestRecoverableErrorPropagation(t *testing.T) {
+	a := newTestAmb(t, "3,1,4\n") // STATE_ENVIRONMENT → INTERNAL (recoverable)
+	_, err := a.Humidity()
+	var pe *ambproto.Error
+	if !errors.As(err, &pe) || pe.Code != ambproto.ResultInternal {
+		t.Fatalf("want INTERNAL, got %v", err)
+	}
+	if !a.IsConnected() {
+		t.Fatal("disconnected on a recoverable INTERNAL error")
+	}
+}
+
+// TestLoaderBoundToSessionRejectsReplacement (E266) verifies a loader bound to a
+// session that has since been replaced returns errNotConnected without
+// transmitting against the replacement session. It is deterministic: the loader
+// is bound explicitly, so there is no scheduling assumption about a goroutine.
+func TestLoaderBoundToSessionRejectsReplacement(t *testing.T) {
+	cA := &ambproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
+	t.Cleanup(func() { cA.Close() })
+	a := NewForTest(cA, 12345)
+
+	pB := newScriptedPort()
+	cB := &ambproto.Client{CSVClient: proto.NewCSVClient(pB, "fake", time.Second)}
+	t.Cleanup(func() { cB.Close() })
+	a.mu.Lock()
+	a.conn = cB
+	a.mu.Unlock()
+
+	if _, err := a.loadEnvironment(cA); !errors.Is(err, errNotConnected) {
+		t.Fatalf("bound loader = %v, want errNotConnected", err)
+	}
+	if got := pB.sent(); got != "" {
+		t.Fatalf("obsolete acquisition transmitted against the replacement: %q", got)
+	}
+}
+
+// TestVibrationSampleSurvivesOrientationError (E268/E271) verifies a valid
+// vibration history sample survives an independent recoverable orientation
+// command error: per the partial-status contract the orientation stage is left
+// absent (the command error is logged, not surfaced as a sensor error field),
+// while environment and vibration remain available and no extra acquisition runs.
+func TestVibrationSampleSurvivesOrientationError(t *testing.T) {
+	p := newScriptedPort(devResp, envResp, vibResp, "5,4,4\n") // orientation → INTERNAL (recoverable)
+	c := &ambproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	t.Cleanup(func() { c.Close() })
+	a := NewForTest(c, 12345)
+
+	st := a.Status()
+	if !st.Detected {
+		t.Fatal("not detected after a recoverable orientation error")
+	}
+	if st.Orientation.Error != nil || st.Orientation.PitchDeg != nil || st.Orientation.RollDeg != nil {
+		t.Fatal("orientation data should be absent after a recoverable command error")
+	}
+	if st.Environment.AmbientC == nil || st.Vibration.RmsTotal == nil {
+		t.Fatal("environment or vibration data absent")
+	}
+	if h := a.VibrationHistory(); h.Stats.Count != 1 {
+		t.Fatalf("history count = %d, want 1", h.Stats.Count)
+	}
+	if got := p.sent(); got != "2,1\n3,2\n4,3\n5,4\n" {
+		t.Fatalf("wire = %q, want the four STATE commands (no extra acquisition)", got)
+	}
+}
+
+// TestSessionDetachInvalidatesAndReplacesCaches (E269/E272) verifies session
+// detachment invalidates the previous cache instance (an in-flight acquisition is
+// rejected) and replaces it with a distinct instance for the next session. The
+// rejection is observed through the device API, so the session-loss invalidation
+// is surfaced as the device-layer errNotConnected (E270), not the cache error.
+func TestSessionDetachInvalidatesAndReplacesCaches(t *testing.T) {
+	pA := newDelayedPort("3,1,0,0,1,18.42,55.10,9.31\n")
+	cA := &ambproto.Client{CSVClient: proto.NewCSVClient(pA, "fake", time.Second)}
+	t.Cleanup(func() { cA.Close() })
+	a := NewForTest(cA, 12345)
+
+	oldEnv := a.stateEnvironment
+
+	done := make(chan error, 1)
+	go func() { _, err := a.Humidity(); done <- err }()
+	<-pA.written // STATE_ENVIRONMENT in flight on the old instance
+
+	a.Disconnect() // detach: invalidate the old instance + replace it
+
+	if err := <-done; !errors.Is(err, errNotConnected) {
+		t.Fatalf("in-flight acquisition = %v, want errNotConnected", err)
+	}
+	if a.stateEnvironment == oldEnv {
+		t.Fatal("environment cache not replaced on detachment")
 	}
 }

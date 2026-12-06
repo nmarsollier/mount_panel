@@ -1,22 +1,29 @@
 // Package fan models the primary-mirror fan controller that hangs off the BFT
 // mount over its own USB CDC-ACM link. It is a singleton that keeps the CSV
-// serial link up and translates high-level operations into fanproto calls. No
-// state cache: every read fetches a fresh snapshot.
+// serial link up and translates high-level operations into fanproto calls. STATE
+// reads go through a shared snapshot cache with a fixed 800 ms freshness (PERF01).
 package fan
 
 import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/fanproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
+	"github.com/nmarsollier/mount_panel/internal/statecache"
 	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
 // errNotConnected is returned when an operation is requested but the serial
 // link to the fan controller is down.
 var errNotConnected = errors.New("fan controller not connected")
+
+// fixedFreshness is the fixed maximum age of the FAN shared STATE snapshot. Every
+// operational state consumer reads through it with this single value, never a
+// consumer-configurable maxAge (PERF01).
+const fixedFreshness = 800 * time.Millisecond
 
 // Fan is the model of the fan controller: it manages the serial connection and
 // exposes the fan and mirror-temperature operations to the UI.
@@ -41,6 +48,11 @@ type Fan struct {
 	speedMax uint32
 	rpmMin   uint32
 	rpmMax   uint32
+
+	// state is the shared STATE snapshot cache. Every operational state consumer
+	// reads through it with the fixed 800 ms freshness; it is invalidated on
+	// session loss (disconnect), never by FAN operational commands (PERF01).
+	state *statecache.Cache[*fanproto.StateResponse]
 }
 
 var (
@@ -73,6 +85,7 @@ func NewForTest(conn *fanproto.Client, bootID, speedMin, speedMax, rpmMin, rpmMa
 		speedMax:  speedMax,
 		rpmMin:    rpmMin,
 		rpmMax:    rpmMax,
+		state:     statecache.New[*fanproto.StateResponse](),
 	}
 }
 
@@ -80,7 +93,7 @@ func NewForTest(conn *fanproto.Client, bootID, speedMin, speedMax, rpmMin, rpmMa
 // further attempts are manual, from the UI, via Connect.
 func Init(serialPort string) {
 	once.Do(func() {
-		inst = &Fan{serialPort: serialPort}
+		inst = &Fan{serialPort: serialPort, state: statecache.New[*fanproto.StateResponse]()}
 		go inst.Connect()
 	})
 }
@@ -198,20 +211,27 @@ func (f *Fan) initSession(c *fanproto.Client) error {
 	return nil
 }
 
-// detachLocked clears the session state; the caller must hold f.mu.
-func (f *Fan) detachLocked(c *fanproto.Client) {
+// detachLocked clears the session state; the caller must hold f.mu. It reports
+// whether c was actually the current session and was detached (an obsolete
+// client is never detached, so it never clears a replacement session's state).
+func (f *Fan) detachLocked(c *fanproto.Client) bool {
 	if f.conn == c {
 		f.conn = nil
 		f.speedMin, f.speedMax, f.rpmMin, f.rpmMax = 0, 0, 0, 0
+		return true
 	}
+	return false
 }
 
 // disconnect detaches the client atomically and closes the transport outside the
 // model mutex. An obsolete client is only closed and never modifies the current
-// session.
+// session. When the current session is actually detached, the shared STATE cache
+// is invalidated so a later consumer cannot reuse its snapshot (PERF01).
 func (f *Fan) disconnect(c *fanproto.Client) {
 	f.mu.Lock()
-	f.detachLocked(c)
+	if f.detachLocked(c) {
+		f.state.Invalidate()
+	}
 	f.mu.Unlock()
 	c.Close()
 }
@@ -226,13 +246,22 @@ func (f *Fan) getConn() (*fanproto.Client, error) {
 	return f.conn, nil
 }
 
-// fetchState returns a fresh state snapshot and detects a firmware restart (a
-// changed boot_id). The whole operation — request, parse, session-identity check
-// and invalidation — is serialised by opMu, so a subsequent FAN operation cannot
-// transmit before this operation's session validity has been established
-// (FAN06-B). The session is detached atomically (under mu); the transport is
-// closed outside the model mutex.
+// fetchState returns a STATE snapshot through the shared cache with the fixed
+// 800 ms freshness. A stale or missing snapshot triggers one fresh acquisition;
+// concurrent consumers coalesce on that acquisition (PERF01).
 func (f *Fan) fetchState() (*fanproto.StateResponse, error) {
+	snap, err := f.state.Get(context.Background(), fixedFreshness, f.loadState)
+	if err != nil {
+		return nil, err
+	}
+	return snap.Value, nil
+}
+
+// loadState performs a fresh STATE acquisition under opMu, including the session
+// identity check (boot_id restart detection). It is the cache loader. The context
+// is deliberately not forwarded to the wire read: fanproto.State uses its own
+// timeout, so the loader relies on that rather than on the caller's cancellation.
+func (f *Fan) loadState(_ context.Context) (*fanproto.StateResponse, error) {
 	f.opMu.Lock()
 	defer f.opMu.Unlock()
 
@@ -252,13 +281,12 @@ func (f *Fan) fetchState() (*fanproto.StateResponse, error) {
 		return nil, errNotConnected
 	}
 	restarted := f.bootIDSet && s.BootID != f.bootID
-	if restarted {
-		f.detachLocked(c)
-	}
 	f.mu.Unlock()
 
 	if restarted {
-		c.Close()
+		// A boot_id change is a session loss: invalidate the shared STATE cache
+		// (via disconnect) so the old snapshot is never reused (PERF01).
+		f.disconnect(c)
 		return nil, errNotConnected
 	}
 	return s, nil

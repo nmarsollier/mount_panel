@@ -12,9 +12,12 @@ import (
 const maxMoveRetries = 3
 
 // ErrCounterChanged is returned when the focuser counter kept changing across
-// the bounded retries, so the move could not be accepted safely. It is exported
-// so the Alpaca layer maps it to the invalid-value error (1025), never
-// not-connected (EAF-G10-B).
+// the bounded retries, so the move could not be accepted safely, and when a
+// cached STATE acquisition is invalidated by a concurrent MOVE/STOP/ENABLE while
+// the session stays valid (E274). It is exported so the Alpaca layer maps it to
+// the invalid-value error (1025), never not-connected (EAF-G10-B). It is a
+// distinct Go error from the firmware's *eafproto.Error{ResultCounterChanged},
+// which alone triggers COUNTER_CHANGED recovery (isCounterChanged).
 var ErrCounterChanged = errors.New("focuser counter keeps changing (local control active?)")
 
 // MoveBy moves the focuser a relative number of steps. The sign follows the
@@ -46,8 +49,9 @@ func (e *EAF) MoveTo(position int32) error {
 // (EAF-G04): acquire the session, read fresh STATE, validate identity and
 // counter validity, compute and validate the movement, transmit MOVE, reconcile
 // COUNTER_CHANGED within the bound, and release the operation lock. A MOVE
-// acceptance does not touch the position cache (EAF-G02); a non-COUNTER_CHANGED
-// failure invalidates the session where the contract requires it (EAF-G06-B).
+// invalidates the STATE cache so the next read fetches fresh state, never an
+// optimistically assigned position (EAF-G02); a non-COUNTER_CHANGED failure
+// invalidates the session where the contract requires it (EAF-G06-B).
 func (e *EAF) moveWith(destFor func(counter int64) (int64, error)) error {
 	e.opMu.Lock()
 	defer e.opMu.Unlock()
@@ -79,6 +83,7 @@ func (e *EAF) moveWith(destFor func(counter int64) (int64, error)) error {
 			return nil // zero-displacement no-op (already validated as in-range)
 		}
 		err = c.Move(delta, s.CounterSteps)
+		e.invalidateState(c) // a MOVE was attempted; the operational state changed
 		if err == nil {
 			return nil // admission acknowledged; position stays as last reported
 		}
@@ -141,6 +146,7 @@ func (e *EAF) Stop() error {
 		return err
 	}
 	err = c.Stop()
+	e.invalidateState(c) // the state changed (busy → not busy)
 	e.onSessionError(c, err)
 	return err
 }
@@ -155,6 +161,7 @@ func (e *EAF) SetEnabled(enabled bool) error {
 		return err
 	}
 	err = c.Enable(enabled)
+	e.invalidateState(c) // the enabled state changed
 	e.onSessionError(c, err)
 	return err
 }

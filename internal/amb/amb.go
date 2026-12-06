@@ -1,23 +1,31 @@
 // Package amb models the ambient temperature/humidity and vibration module that
 // hangs off the BFT mount over its own USB CDC-ACM link. It mirrors the fan
 // package: a singleton that keeps the CSV serial link up and translates
-// high-level operations into ambproto calls. No state cache, except a rolling
-// vibration history for the UI chart (history.go).
+// high-level operations into ambproto calls. STATE reads go through four shared
+// snapshot caches with a fixed 800 ms freshness (PERF01); the vibration history
+// is a rolling window for the UI chart (history.go).
 package amb
 
 import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/ambproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
+	"github.com/nmarsollier/mount_panel/internal/statecache"
 	"github.com/nmarsollier/mount_panel/internal/tools/logx"
 )
 
 // errNotConnected is returned when an operation is requested but the serial
 // link to the ambient module is down.
 var errNotConnected = errors.New("ambient module not connected")
+
+// fixedFreshness is the fixed maximum age of every AMB STATE snapshot. All
+// operational consumers read through it with this single value, never a
+// consumer-configurable maxAge (PERF01).
+const fixedFreshness = 800 * time.Millisecond
 
 // Amb is the model of the ambient/vibration module: it manages the serial
 // connection and exposes the ambient and vibration readings to the UI.
@@ -41,6 +49,13 @@ type Amb struct {
 	// boot identity, for restart detection (boot_id may legitimately be zero).
 	bootID    uint32
 	bootIDSet bool
+
+	// Shared STATE snapshot caches, each with the fixed 800 ms freshness. They are
+	// invalidated on session loss, never by operational commands (PERF01).
+	stateDevice      *statecache.Cache[*ambproto.DeviceResponse]
+	stateEnvironment *statecache.Cache[*ambproto.EnvironmentResponse]
+	stateVibration   *statecache.Cache[*ambproto.VibrationResponse]
+	stateOrientation *statecache.Cache[*ambproto.OrientationResponse]
 }
 
 var (
@@ -65,14 +80,28 @@ func SetInstance(a *Amb) {
 // identity, for integration tests. All values are provided explicitly, so it
 // cannot introduce invalid production state.
 func NewForTest(conn *ambproto.Client, bootID uint32) *Amb {
-	return &Amb{conn: conn, bootID: bootID, bootIDSet: true}
+	return &Amb{
+		conn:             conn,
+		bootID:           bootID,
+		bootIDSet:        true,
+		stateDevice:      statecache.New[*ambproto.DeviceResponse](),
+		stateEnvironment: statecache.New[*ambproto.EnvironmentResponse](),
+		stateVibration:   statecache.New[*ambproto.VibrationResponse](),
+		stateOrientation: statecache.New[*ambproto.OrientationResponse](),
+	}
 }
 
 // Init starts the ambient model. It makes a single startup connection
 // attempt; further attempts are manual, from the UI, via Connect.
 func Init(serialPort string) {
 	once.Do(func() {
-		inst = &Amb{serialPort: serialPort}
+		inst = &Amb{
+			serialPort:       serialPort,
+			stateDevice:      statecache.New[*ambproto.DeviceResponse](),
+			stateEnvironment: statecache.New[*ambproto.EnvironmentResponse](),
+			stateVibration:   statecache.New[*ambproto.VibrationResponse](),
+			stateOrientation: statecache.New[*ambproto.OrientationResponse](),
+		}
 		go inst.Connect()
 	})
 }
@@ -175,35 +204,46 @@ func (t *Amb) initSession(c *ambproto.Client) error {
 	return nil
 }
 
-// detachLocked clears the session state; the caller must hold t.mu. The
-// vibration history is cleared on this path too (a boot_id change is caused
-// exclusively by a reboot, which necessarily drops the USB link; clearing the
-// history preserves the existing disconnect behaviour — AMB spec §13.5).
-func (t *Amb) detachLocked(c *ambproto.Client) {
+// detachLocked clears the session state; the caller must hold t.mu. It reports
+// whether c was actually the current session and was detached (an obsolete client
+// is never detached). The vibration history is cleared on this path too (a
+// boot_id change is caused exclusively by a reboot, which necessarily drops the
+// USB link; clearing the history preserves the existing disconnect behaviour —
+// AMB spec §13.5).
+func (t *Amb) detachLocked(c *ambproto.Client) bool {
 	if t.conn == c {
 		t.conn = nil
 		t.history = nil
+		t.resetCaches()
+		return true
 	}
+	return false
+}
+
+// resetCaches invalidates the four previous STATE caches (so any pending
+// acquisition in them is discarded) and then replaces them with fresh empty
+// instances for the next session (E268/E269). The caller must hold t.mu.
+func (t *Amb) resetCaches() {
+	t.stateDevice.Invalidate()
+	t.stateEnvironment.Invalidate()
+	t.stateVibration.Invalidate()
+	t.stateOrientation.Invalidate()
+	t.stateDevice = statecache.New[*ambproto.DeviceResponse]()
+	t.stateEnvironment = statecache.New[*ambproto.EnvironmentResponse]()
+	t.stateVibration = statecache.New[*ambproto.VibrationResponse]()
+	t.stateOrientation = statecache.New[*ambproto.OrientationResponse]()
 }
 
 // disconnect detaches the client atomically and closes the transport outside the
 // model mutex. An obsolete client is only closed and never modifies the current
-// session.
+// session. When the current session is actually detached, its STATE cache
+// instances are replaced, so a later consumer cannot reuse their snapshots and an
+// obsolete consumer is isolated from the replacement session (PERF01, E268).
 func (t *Amb) disconnect(c *ambproto.Client) {
 	t.mu.Lock()
 	t.detachLocked(c)
 	t.mu.Unlock()
 	c.Close()
-}
-
-// getConn returns the current serial connection, or an error when disconnected.
-func (t *Amb) getConn() (*ambproto.Client, error) {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	if t.conn == nil {
-		return nil, errNotConnected
-	}
-	return t.conn, nil
 }
 
 // current reports whether c is still the model's current session.
@@ -213,28 +253,147 @@ func (t *Amb) current(c *ambproto.Client) bool {
 	return t.conn == c
 }
 
-// fetchEnvironment returns a fresh environment snapshot (the ambient/humidity/
-// dew-point read shared by the Alpaca and UI paths). It never reads vibration,
-// so the Alpaca environment handlers cannot consume an accumulation window
-// (AUD04). The operation is serialised by opMu; a stale-client read is rejected.
+// fetchEnvironment returns an environment snapshot through the shared cache with
+// the fixed 800 ms freshness. It never reads vibration, so the Alpaca environment
+// handlers cannot consume an accumulation window (AUD04, PERF01).
 func (t *Amb) fetchEnvironment() (*ambproto.EnvironmentResponse, error) {
+	// Capture the session and its cache instance together under t.mu, so an
+	// obsolete consumer is isolated from a replacement session (E266/E268).
+	t.mu.RLock()
+	c := t.conn
+	cache := t.stateEnvironment
+	t.mu.RUnlock()
+	if c == nil {
+		return nil, errNotConnected
+	}
+	snap, err := cache.Get(context.Background(), fixedFreshness, func(_ context.Context) (*ambproto.EnvironmentResponse, error) {
+		return t.loadEnvironment(c)
+	})
+	if err != nil {
+		// A session-loss invalidation at the cache is the device-level "not
+		// connected" condition (E270).
+		if errors.Is(err, statecache.ErrInvalidated) {
+			return nil, errNotConnected
+		}
+		return nil, err
+	}
+	if !t.current(c) { // a cached result must also belong to the captured session (E266)
+		return nil, errNotConnected
+	}
+	return snap.Value, nil
+}
+
+// loadDevice performs a fresh STATE_DEVICE acquisition under opMu, including the
+// boot_id restart detection. It is the STATE_DEVICE cache loader.
+func (t *Amb) loadDevice(c *ambproto.Client) (*ambproto.DeviceResponse, error) {
 	t.opMu.Lock()
 	defer t.opMu.Unlock()
 
-	c, err := t.getConn()
-	if err != nil {
-		return nil, err
+	// The session captured before Cache.Get must still be current (E266).
+	if !t.current(c) {
+		return nil, errNotConnected
 	}
-	env, err := c.StateEnvironment()
+
+	dev, err := c.StateDevice()
 	if err != nil {
 		t.onSessionError(c, err)
+		logx.Warn(ambCtx(), "state/device: "+err.Error())
 		return nil, err
 	}
 
+	t.mu.Lock()
+	if t.conn != c {
+		t.mu.Unlock()
+		return nil, errNotConnected
+	}
+	restarted := t.bootIDSet && dev.BootID != t.bootID
+	t.mu.Unlock()
+
+	if restarted {
+		// A boot_id change is a session loss: invalidate the shared caches (via
+		// disconnect) so the old snapshots are never reused (PERF01).
+		t.disconnect(c)
+		return nil, errNotConnected
+	}
+	return dev, nil
+}
+
+// loadEnvironment performs a fresh STATE_ENVIRONMENT acquisition under opMu. It
+// is the STATE_ENVIRONMENT cache loader.
+func (t *Amb) loadEnvironment(c *ambproto.Client) (*ambproto.EnvironmentResponse, error) {
+	t.opMu.Lock()
+	defer t.opMu.Unlock()
+
+	if !t.current(c) { // the session captured before Cache.Get must still be current (E266)
+		return nil, errNotConnected
+	}
+
+	env, err := c.StateEnvironment()
+	if err != nil {
+		t.onSessionError(c, err)
+		logx.Warn(ambCtx(), "state/environment: "+err.Error())
+		return nil, err
+	}
 	if !t.current(c) {
 		return nil, errNotConnected
 	}
 	return env, nil
+}
+
+// loadVibration performs a fresh STATE_VIBRATION acquisition under opMu. It is
+// the STATE_VIBRATION cache loader and owns the exactly-once history publication:
+// the read-and-reset already consumed the firmware window, so a valid reading
+// appends exactly one sample when the session is still current (E247, E250).
+func (t *Amb) loadVibration(c *ambproto.Client) (*ambproto.VibrationResponse, error) {
+	t.opMu.Lock()
+	defer t.opMu.Unlock()
+
+	if !t.current(c) { // the session captured before Cache.Get must still be current (E266)
+		return nil, errNotConnected
+	}
+
+	vib, err := c.StateVibration()
+	if err != nil {
+		t.onSessionError(c, err)
+		logx.Warn(ambCtx(), "state/vibration: "+err.Error())
+		return nil, err
+	}
+
+	t.mu.Lock()
+	if t.conn != c {
+		t.mu.Unlock()
+		return nil, errNotConnected
+	}
+	if vib.VelRmsTotal != nil {
+		t.history = appendSample(t.history, VibrationSample{
+			TsMs:   time.Now().UnixMilli(),
+			VelRms: *vib.VelRmsTotal / 1000.0, // µm/s → mm/s (ISO 10816 velocity)
+		})
+	}
+	t.mu.Unlock()
+	return vib, nil
+}
+
+// loadOrientation performs a fresh STATE_ORIENTATION acquisition under opMu. It
+// is the STATE_ORIENTATION cache loader.
+func (t *Amb) loadOrientation(c *ambproto.Client) (*ambproto.OrientationResponse, error) {
+	t.opMu.Lock()
+	defer t.opMu.Unlock()
+
+	if !t.current(c) { // the session captured before Cache.Get must still be current (E266)
+		return nil, errNotConnected
+	}
+
+	ori, err := c.StateOrientation()
+	if err != nil {
+		t.onSessionError(c, err)
+		logx.Warn(ambCtx(), "state/orientation: "+err.Error())
+		return nil, err
+	}
+	if !t.current(c) {
+		return nil, errNotConnected
+	}
+	return ori, nil
 }
 
 // onSessionError invalidates the session when err means the firmware no longer
@@ -266,6 +425,13 @@ func sessionDead(c *ambproto.Client) bool {
 func isHandshakeRequired(err error) bool {
 	var pe *ambproto.Error
 	return errors.As(err, &pe) && pe.Code == ambproto.ResultHandshakeRequired
+}
+
+// sessionError reports whether err is a session loss (disconnected, or the cache
+// invalidated by a disconnect/restart), as opposed to a recoverable per-stage
+// error. Used by Status to decide between a discarded snapshot and a partial one.
+func sessionError(err error) bool {
+	return errors.Is(err, errNotConnected) || errors.Is(err, statecache.ErrInvalidated)
 }
 
 // IsConnected reports whether the serial link to the ambient module is up.
