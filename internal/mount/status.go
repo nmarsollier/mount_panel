@@ -68,7 +68,7 @@ func (m *Mount) Status() Status {
 
 	if cap.c == nil {
 		// No link: keep a host-clock LST so the header stays meaningful.
-		st.Lst = formatHours(lstHours(0, time.Now()))
+		st.Lst = formatHours(lstHours(0, float64(time.Now().UnixNano())/1e9))
 		return st
 	}
 
@@ -112,7 +112,7 @@ func (m *Mount) Status() Status {
 		st.Debug.UptimeS = s.UptimeMs / 1000
 	} else if errors.Is(sErr, errNotConnected) {
 		// A terminally-closed transport reads as no-link: keep a host-clock LST.
-		st.Lst = formatHours(lstHours(0, time.Now()))
+		st.Lst = formatHours(lstHours(0, float64(time.Now().UnixNano())/1e9))
 	}
 
 	if cfg != nil {

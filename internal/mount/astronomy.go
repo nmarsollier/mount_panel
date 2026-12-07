@@ -2,12 +2,13 @@ package mount
 
 import (
 	"math"
-	"time"
 )
 
-// unixToJD converts a UTC time to a Julian Date.
-func unixToJD(t time.Time) float64 {
-	return float64(t.Unix())/86400.0 + 2440587.5
+// julianDate converts a fractional unix instant (seconds, may be fractional) to a
+// Julian Date. Sub-second precision is preserved so LST/GMST do not degrade at low
+// tracking rates.
+func julianDate(unixSeconds float64) float64 {
+	return unixSeconds/86400.0 + 2440587.5
 }
 
 // gmstHours computes Greenwich Mean Sidereal Time in hours (USNO approximation).
@@ -22,10 +23,11 @@ func gmstHours(jd float64) float64 {
 	return gmst / 15.0
 }
 
-// lstHours computes Local Mean Sidereal Time in hours from the host clock and a
-// site longitude. Used only as a fallback when the mount is disconnected.
-func lstHours(lonDeg float64, t time.Time) float64 {
-	lst := gmstHours(unixToJD(t)) + lonDeg/15.0
+// lstHours computes Local Mean Sidereal Time in hours at a longitude and a
+// fractional unix instant. It is the single shared LST used by both the geometry
+// and the disconnected-UI fallback.
+func lstHours(lonDeg, unixSeconds float64) float64 {
+	lst := gmstHours(julianDate(unixSeconds)) + lonDeg/15.0
 	lst = math.Mod(lst, 24.0)
 	if lst < 0 {
 		lst += 24.0
