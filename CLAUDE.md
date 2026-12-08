@@ -8,8 +8,14 @@ This gateway talks to four ESP32-S3 devices over USB CDC-ACM. Each firmware live
 in its own local repo:
 
 - **`~/Dev/mount_firmware`** — mount firmware (three profiles: NRM-HA, BFT, Monturita). Serial protocol
-  spec in `docs/PROTO01_SPECIFICATION.md` (common rules in `docs/PROTO01_COMMON.md`),
-  rules in `CLAUDE.md`.
+  spec in `docs/specifications/PROTO01_SPECIFICATION.md` (common rules in `docs/specifications/PROTO01_COMMON.md`),
+  rules in `CLAUDE.md`. It is also the **central product documentation** home:
+  the authoritative product architecture (`docs/PRODUCT_AND_ARCHITECTURE.md`),
+  the architecture decision records (`docs/adr/`), the global ASTRO01 audit
+  (`docs/audit/ASTRO01_AUDIT.md`) and the global roadmap
+  (`docs/ROADMAP.md`) live there. When a
+  requirement, decision, contract or investigation affects both repositories, its
+  authoritative documentation is in `mount_firmware`.
 - **`~/Dev/eaf_firmware`** — focuser firmware (`device_id="eaf"`). Serial protocol
   spec in `docs/PROTO01_SPECIFICATION.md`.
 - **`~/Dev/fan_firmware`** — primary-mirror fan + mirror temperature firmware
@@ -23,6 +29,15 @@ value; the mount reports `device_type=0`) and are told apart by their
 firmware's own `docs/PROTO01_SPECIFICATION.md`. When firmware references are
 needed — the exact message formats or what each device exposes — look there.
 
+## Documentation
+
+Gateway-specific documentation lives under `docs/` (see `docs/README.md` for
+navigation): `docs/WORKFLOW.md` (adopts the canonical workflow in
+`mount_firmware/docs/WORKFLOW.md`), `docs/DEVELOPMENT.md`, `docs/VALIDATION.md`.
+Shared requirements, decisions, contracts and the historical audit are
+authoritative in `mount_firmware`; when a requirement affects both repositories or
+inspection of firmware behaviour is mandatory, read the central documentation.
+
 ## Project definition
 
 - Desktop gateway and UI for the mount (the `mount_firmware` firmware), which
@@ -31,8 +46,8 @@ needed — the exact message formats or what each device exposes — look there.
 - Talks to the mount and the three accessory controllers (focuser, fan,
   temperature/vibration) over a **USB CDC-ACM CSV serial protocol** and exposes
   **ASCOM Alpaca** (N.I.N.A., PHD2) + a **desktop UI (Wails)**.
-- The protocol specs live in the firmware: `mount_firmware/docs/PROTO01_SPECIFICATION.md`
-  (shared rules in `docs/PROTO01_COMMON.md`), and each accessory firmware's own
+- The protocol specs live in the firmware: `mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md`
+  (shared rules in `docs/specifications/PROTO01_COMMON.md`), and each accessory firmware's own
   `docs/PROTO01_SPECIFICATION.md`; all are mirrored in `docs/reference/proto01/` here.
 
 ## Architecture

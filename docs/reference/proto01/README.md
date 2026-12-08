@@ -27,32 +27,44 @@ Governance rules:
   four snapshots were re-verified unchanged.
 - Re-synchronized: **2026-12-08** — the mount snapshot was re-copied after the
   upstream `mount_firmware` specification was rewritten to **MOUNT v3** (proto `2`
-  → `3`, 18 commands). The v3 document is transcribed from `docs/ASTRO01_AUDIT.md`
+  → `3`, 18 commands). The v3 document is transcribed from `docs/audit/ASTRO01_AUDIT.md`
   Part I (D27–D37) and the committed firmware `main/proto/*`; the source working
   tree is on the `extract_maths` coordinated branch (HEAD `b6f76ff…`) and the
   document is uncommitted ("Doc vs HEAD = dirty"). The other four snapshots are
   unchanged.
+- Re-synchronized: **2026-12-08 (E531)** — the `common` snapshot was re-copied
+  after `mount_firmware/docs/specifications/PROTO01_COMMON.md` §2 and §11 were corrected (the
+  stale `proto=2` parenthetical and the v2 command/result registry replaced with
+  the per-device scoping). Documentation-only; no wire behaviour, command id,
+  result code or protocol semantics changed.
 - Method: `cp` from the source working tree, then SHA-256 verified identical
   (source == destination), plus a `cmp` byte comparison.
+- Re-synchronized: **2026-12-08 (directory consolidation)** — the `mount_firmware`
+  authoritative specs moved to `docs/specifications/`; the `mount` snapshot was
+  re-copied after its header's `ASTRO01_AUDIT.md` reference was updated to
+  `docs/audit/ASTRO01_AUDIT.md`. Content is otherwise unchanged; the source
+  "Original path" rows above were updated accordingly.
 
 ## Snapshot manifest
 
 | # | Identifier | Source repo | Original path | Branch | HEAD commit (full SHA) | Source tree | Doc vs HEAD | Proto | Approval status |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | common | `mount_firmware` | `docs/PROTO01_COMMON.md` | `main` | `6d832a58bb62b49cc4778c2a6bf05d9e711ced06` | dirty¹ | clean | —² | finalized normative |
-| 2 | mount | `mount_firmware` | `docs/PROTO01_SPECIFICATION.md` | `extract_maths` | `b6f76ffd82e36a34b1559a057d8d493a918e476b` | dirty³ | dirty³ | `3` | owner-approved (audit Part I; firmware implemented) |
+| 1 | common | `mount_firmware` | `docs/specifications/PROTO01_COMMON.md` | `main` | `6d832a58bb62b49cc4778c2a6bf05d9e711ced06` | dirty¹ | clean | —² | finalized normative |
+| 2 | mount | `mount_firmware` | `docs/specifications/PROTO01_SPECIFICATION.md` | `extract_maths` | `b6f76ffd82e36a34b1559a057d8d493a918e476b` | dirty³ | dirty³ | `3` | owner-approved (audit Part I; firmware implemented) |
 | 3 | eaf | `eaf_firmware` | `docs/PROTO01_SPECIFICATION.md` | `main` | `a4cee986f35c85ed178b63568e537fdb39d9a3cb` | clean | clean | `2` | implemented (spec §3; "implemented in the firmware, flashing scripts and host test suite") |
 | 4 | fan | `fan_firmware` | `docs/PROTO01_SPECIFICATION.md` | `main` | `460d582c70c179710a4607a28ff8e0829100fb22` | clean | clean | `2` | owner decisions approved (§16) |
 | 5 | amb | `amb_firmware` | `docs/PROTO01_SPECIFICATION.md` | `main` | `69b4edf79314a537abf38b9c851da5a06d2526af` | clean | clean | `2` | owner decisions A–I approved (§15) |
 
 Notes:
 
-- ¹ `mount_firmware` HEAD has since moved to `fea0d03f37e9d1c00c2bce43bb73be47b62505aa`
-  (the working tree is now clean), but the **content** of `PROTO01_COMMON.md`
-  and `PROTO01_SPECIFICATION.md` is unchanged — both SHA-256 digests still match
-  their snapshot (`b4a21cd…`, `328e1b3…`). The recorded `6d832a58…` commit is the
-  last commit that touched either document; the snapshot content remains correct.
-- ² The common contract does not define its own protocol version; the mount
+- ¹ **Historical.** The earlier sync records (`b4a21cd…` common, `328e1b3…` mount)
+  predate the 2026-12-08 E531 correction and directory consolidation. The current
+  SHA-256 digests are in the table below (`96b46fc8…` common, `cc3d9763…` mount);
+  the `mount_firmware` specs now live at `docs/specifications/` and are uncommitted
+  in the working tree. The "HEAD commit" column records the last commit that
+  touched each document and is **not** updated by this re-sync — no new commit
+  identifier is invented.
+- ² The common contract defines `proto` as device-specific (§2): the mount
   specification now defines `proto = 3`, the accessory specifications `proto = 2`.
 - ³ The mount v3 document is authored on the `extract_maths` branch and is
   uncommitted at the time of this re-sync ("Doc vs HEAD = dirty"); it supersedes
@@ -60,7 +72,7 @@ Notes:
 - "Doc vs HEAD = clean" means the specific copied file has no uncommitted changes;
   the snapshot corresponds exactly to the recorded HEAD commit.
 - Approval status is reproduced from each document's own wording; it is not a
-  judgement made here. See §25–§31 of `../../PROTO01_ACCESSORIES_AUDIT.md` for the
+  judgement made here. See §25–§31 of `../../audit/PROTO01_ACCESSORIES_AUDIT.md` for the
   full EAF readiness verification, and the AMB header's "until … approved" wording
   flagged in §14. The EAF document no longer reads "finalized for owner approval":
   its header now states the contract is implemented in the firmware, flashing
@@ -73,8 +85,8 @@ Full 64-character SHA-256 digests. Source and destination must be identical.
 
 | # | Identifier | Source SHA-256 | Destination SHA-256 |
 |---|---|---|---|
-| 1 | common | `b4a21cdd9b430cb4fcb8bf9e17be9cb494d295c6177fb352ae37bfd89efeff25` | `b4a21cdd9b430cb4fcb8bf9e17be9cb494d295c6177fb352ae37bfd89efeff25` |
-| 2 | mount | `e502c066996a5fc50b4e6f75a435e6325bdd842dede24dee5dcb7e27900b5051` | `e502c066996a5fc50b4e6f75a435e6325bdd842dede24dee5dcb7e27900b5051` |
+| 1 | common | `96b46fc866a680c2c4bcecaab06610598473fa736bfd9a79350e61451e2600ee` | `96b46fc866a680c2c4bcecaab06610598473fa736bfd9a79350e61451e2600ee` |
+| 2 | mount | `cc3d9763cf0f8078eaf952800ef4b622f3344489a5191c632a1cbbb1e695ed42` | `cc3d9763cf0f8078eaf952800ef4b622f3344489a5191c632a1cbbb1e695ed42` |
 | 3 | eaf | `609e99969173d0bb2f7f201059ddd8352d44d4338da1c4f5a243183743f37eb6` | `609e99969173d0bb2f7f201059ddd8352d44d4338da1c4f5a243183743f37eb6` |
 | 4 | fan | `55249a88e8b11e2253d03c8e60663dc5659d747b418e94f65abfd5cf0e980f2d` | `55249a88e8b11e2253d03c8e60663dc5659d747b418e94f65abfd5cf0e980f2d` |
 | 5 | amb | `bad73e7b6d8924eea20ec06ca1fc523427aa911c76f86898f4f9cffdd854fdb2` | `bad73e7b6d8924eea20ec06ca1fc523427aa911c76f86898f4f9cffdd854fdb2` |

@@ -404,7 +404,7 @@ None of these were claimed verified by the FAN patch.
   owner decisions A–I approved (§15). Snapshot
   [`amb/PROTO01_SPECIFICATION.md`](reference/proto01/amb/PROTO01_SPECIFICATION.md).
   The SHA-256 was re-verified this phase: the authoritative
-  `amb_firmware/docs/PROTO01_SPECIFICATION.md` and the local snapshot are
+  `amb_firmware/docs/specifications/PROTO01_SPECIFICATION.md` and the local snapshot are
   byte-identical. The firmware CSV implementation (`main/proto/proto_csv.h`,
   `proto_state.c`) confirms the command ids `0,2,3,4,5,17,24`, the result codes
   `0–4`, and the exact field order/arity of every STATE command (§5 below).
@@ -731,7 +731,7 @@ Read-only audit of `eaf_firmware@a4cee986f35c85ed178b63568e537fdb39d9a3cb`
 (clean tree). Phase 4 was **not started** at the time of this pass, but has since
 been authorized and implemented (§6.2); the full evidence and verdict are
 recorded in
-[`PROTO01_ACCESSORIES_AUDIT.md` §25–§31](../PROTO01_ACCESSORIES_AUDIT.md). Summary
+[`PROTO01_ACCESSORIES_AUDIT.md` §25–§31](PROTO01_ACCESSORIES_AUDIT.md). Summary
 of the change since the first pass (which found a JSON firmware + "finalized for
 owner approval" spec):
 

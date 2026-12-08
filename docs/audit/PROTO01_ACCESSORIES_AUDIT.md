@@ -10,11 +10,11 @@ restricted positional CSV protocol (PROTO01) already implemented for the MOUNT.
 **Normative references — authoritative sources (in the firmware repositories,
 read not modified):**
 
-- `~/Dev/mount_firmware/docs/PROTO01_COMMON.md` — the shared CSV wire contract.
-- `~/Dev/mount_firmware/docs/PROTO01_SPECIFICATION.md` — the MOUNT catalog.
-- `~/Dev/eaf_firmware/docs/PROTO01_SPECIFICATION.md` — the EAF catalog.
-- `~/Dev/fan_firmware/docs/PROTO01_SPECIFICATION.md` — the FAN catalog.
-- `~/Dev/amb_firmware/docs/PROTO01_SPECIFICATION.md` — the AMB catalog.
+- `~/Dev/mount_firmware/docs/specifications/PROTO01_COMMON.md` — the shared CSV wire contract.
+- `~/Dev/mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md` — the MOUNT catalog.
+- `~/Dev/eaf_firmware/docs/specifications/PROTO01_SPECIFICATION.md` — the EAF catalog.
+- `~/Dev/fan_firmware/docs/specifications/PROTO01_SPECIFICATION.md` — the FAN catalog.
+- `~/Dev/amb_firmware/docs/specifications/PROTO01_SPECIFICATION.md` — the AMB catalog.
 
 **Local reference snapshots** (byte-for-byte copies kept for review; the
 firmware repositories above remain authoritative):
@@ -689,11 +689,11 @@ reported where the header and the decisions section disagree):
 
 | Document | Status (as written) | Confidence |
 |---|---|---|
-| `mount_firmware/docs/PROTO01_COMMON.md` | "finalized common contract … single normative source" (line 3) | **Approved / normative** |
-| `mount_firmware/docs/PROTO01_SPECIFICATION.md` | §15 "Approved decisions (resolved) … approved with the following decisions, all final … No open owner decisions remain"; header line 3 still reads "consolidated baseline for owner approval" (stale header) | **Approved** (owner acceptance recorded in `PROTO01_validation_report.md` "PROTO01.4 — accepted by the owner") |
-| `eaf_firmware/docs/PROTO01_SPECIFICATION.md` | ~~"finalized for owner approval"~~ — **superseded** by HEAD `a4cee98`; the header now reads "implemented in the firmware, flashing scripts and host test suite" and the three "Remaining decisions" are resolved (F7/F8 committed, `firmware_version` macro introduced, `fault` mapping is gateway-side) | **Superseded** — re-verified in §25–§31 (see the readiness verdict) |
-| `fan_firmware/docs/PROTO01_SPECIFICATION.md` | "consolidated specification with owner-approved decisions" (line 3); §16 D1–D19 "final contracts" | **Owner decisions approved**; §17 lists 3 "Remaining genuinely unresolved technical items" |
-| `amb_firmware/docs/PROTO01_SPECIFICATION.md` | "owner decisions A–I approved (§15)" (line 3) but line 6 "no implementation … until the consolidated specification is approved"; §15 "Approved decisions (resolved, not to be reopened)" | **Owner decisions A–I approved**; full-spec approval wording is ambiguous (flagged) |
+| `mount_firmware/docs/specifications/PROTO01_COMMON.md` | "finalized common contract … single normative source" (line 3) | **Approved / normative** |
+| `mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md` | §15 "Approved decisions (resolved) … approved with the following decisions, all final … No open owner decisions remain"; header line 3 still reads "consolidated baseline for owner approval" (stale header) | **Approved** (owner acceptance recorded in `PROTO01_validation_report.md` "PROTO01.4 — accepted by the owner") |
+| `eaf_firmware/docs/specifications/PROTO01_SPECIFICATION.md` | ~~"finalized for owner approval"~~ — **superseded** by HEAD `a4cee98`; the header now reads "implemented in the firmware, flashing scripts and host test suite" and the three "Remaining decisions" are resolved (F7/F8 committed, `firmware_version` macro introduced, `fault` mapping is gateway-side) | **Superseded** — re-verified in §25–§31 (see the readiness verdict) |
+| `fan_firmware/docs/specifications/PROTO01_SPECIFICATION.md` | "consolidated specification with owner-approved decisions" (line 3); §16 D1–D19 "final contracts" | **Owner decisions approved**; §17 lists 3 "Remaining genuinely unresolved technical items" |
+| `amb_firmware/docs/specifications/PROTO01_SPECIFICATION.md` | "owner decisions A–I approved (§15)" (line 3) but line 6 "no implementation … until the consolidated specification is approved"; §15 "Approved decisions (resolved, not to be reopened)" | **Owner decisions A–I approved**; full-spec approval wording is ambiguous (flagged) |
 
 **Uncertainty call-outs:** the EAF spec is explicitly *not* approved yet and its
 command catalog must be treated as a proposal until signed off. The AMB spec's
@@ -1222,7 +1222,7 @@ owner decision is flagged where one remains.
 | FAN11 | **Resolved** — `NewForTest` no longer hardcodes `boot_id`; seams documented and scope-justified | — | `internal/fan/fan.go` | No |
 | FAN12 | **Resolved** — connected mirror asserts `ErrorNumber==0` + `Value==0` (valid zero) and `1027` (unavailable); bounds against a simulated session | `TestSwitchConnectedMirrorTemperature`, `TestSwitchConnectedBounds` | `internal/alpaca_fan/switch_test.go` | No |
 | FAN10 | **Resolved** — no auto-retransmit (client + model); discovery/coexistence evidenced; RESET/BOOTLOADER documented | `TestNoRetransmitOnTimeout` | `internal/fanproto/csv_test.go` | No |
-| PLAN01 | **Created** | `docs/PROTO01_ACCESSORIES_IMPLEMENTATION.md` | — | No (plan only; implementation not authorized) |
+| PLAN01 | **Created** | `docs/audit/PROTO01_ACCESSORIES_IMPLEMENTATION.md` | — | No (plan only; implementation not authorized) |
 
 ### 24.5 Phase 2/3 review acceptance (FAN static acceptance, AMB implementation)
 
