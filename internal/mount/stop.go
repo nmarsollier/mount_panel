@@ -1,8 +1,15 @@
 package mount
 
-import "github.com/nmarsollier/mount_panel/internal/mountproto"
-
 // Stop halts everything (slew, tracking and manual motion).
 func (m *Mount) Stop() error {
-	return m.action(mountproto.ActionRequest{Action: "stop", Scope: "all"})
+	c, err := m.getConn()
+	if err != nil {
+		return err
+	}
+	if err := c.Stop(); err != nil {
+		m.onSessionError(c, err)
+		return err
+	}
+	m.invalidateState(c)
+	return nil
 }

@@ -9,8 +9,7 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/events"
 )
 
-// Status is a coherent snapshot of the mount formatted for the UI, mirroring
-// the firmware's GET /api/status shape.
+// Status is a coherent snapshot of the mount formatted for the UI.
 type Status struct {
 	Name     string `json:"name"`
 	Status   string `json:"status"`
@@ -30,28 +29,33 @@ type Status struct {
 	Debug struct {
 		RaAxisDeg  float64 `json:"ra_axis_deg"`
 		DecAxisDeg float64 `json:"dec_axis_deg"`
-		RaSteps    int64   `json:"ra_steps"`
-		DecSteps   int64   `json:"dec_steps"`
 		RaSpeed    float64 `json:"ra_speed"`
 		DecSpeed   float64 `json:"dec_speed"`
 		Guiding    bool    `json:"guiding"`
-		Microsteps int     `json:"microsteps"`
 		Limits     struct {
 			RaMin  float64 `json:"ra_min"`
 			RaMax  float64 `json:"ra_max"`
 			DecMin float64 `json:"dec_min"`
 			DecMax float64 `json:"dec_max"`
 		} `json:"limits"`
-		UptimeS uint64 `json:"uptime_s"`
 	} `json:"debug"`
 }
 
-// Status builds the UI snapshot from a single state/config read and the host
-// clock.
+// trackingModeName maps the ASCOM DriveRate to the tracking-mode vocabulary.
+func trackingModeName(rate int) string {
+	switch rate {
+	case 1:
+		return "lunar"
+	case 2:
+		return "solar"
+	default:
+		return "sidereal"
+	}
+}
+
+// Status builds the UI snapshot from a single state/config read, the gateway-owned
+// site/time and the host clock.
 func (m *Mount) Status() Status {
-	// Capture the session, its cache instances and its metadata together, so the
-	// STATE, CONFIG_GET and the interpretation metadata all belong to one session
-	// (E280, E287).
 	cap := m.captureSession()
 
 	st := Status{
@@ -65,10 +69,18 @@ func (m *Mount) Status() Status {
 		Time:     "",
 	}
 	st.Name = cap.name
+	st.Settings.Lat = m.SiteLatitude()
+	st.Settings.Lon = m.SiteLongitude()
+	st.Settings.Elevation = m.SiteElevation()
+	st.Time = m.UTCDate()
+
+	// LST is gateway-computed from the site + host clock. An unconfigured site shows
+	// a placeholder, never a fabricated zero-longitude LST.
+	if m.siteConfigured() {
+		st.Lst = formatHours(lstHours(m.SiteLongitude(), m.unixSeconds()))
+	}
 
 	if cap.c == nil {
-		// No link: keep a host-clock LST so the header stays meaningful.
-		st.Lst = formatHours(lstHours(0, float64(time.Now().UnixNano())/1e9))
 		return st
 	}
 
@@ -77,55 +89,51 @@ func (m *Mount) Status() Status {
 	cfg, _ := m.readConfig(c, cap.configCache, configFreshness)
 
 	// A session replacement or a terminal transport closure between the two
-	// acquisitions discards the aggregate (E280, E289): a closed client can remain
-	// temporarily attached, so identity alone is insufficient.
+	// acquisitions discards the aggregate (E280, E289).
 	if !m.current(c) || sessionDead(c) {
 		return st
 	}
 
 	if s != nil {
 		st.Status = s.State
-		st.Tracking = s.Tracking
 		st.Power = s.Power
-		st.Ra = formatHours(s.Ra)
-		st.Dec = formatDec(s.Dec)
 		st.IsHome = s.AtHome
-		st.Lst = formatHours(s.Lst)
+		if trackingState(s) {
+			st.Tracking = trackingModeName(m.SelectedTrackingRate())
+		}
+		// One coherent site/time/geometry context for the reconstructed equatorial
+		// position (E280). An unconfigured site leaves the astronomical fields as
+		// their placeholder, never a fabricated zero-site reading.
+		site, siteSet := m.captureSiteTime()
+		if cap.caps != nil && siteSet {
+			eq := equatorial(cap.caps, site, s)
+			st.Ra = formatHours(eq.RaHours)
+			st.Dec = formatDec(eq.DecDeg)
+			st.Lst = formatHours(lstHours(site.lon, site.unixSec))
+		}
 		switch sideOfPier(s, cap.meridianFlip) {
 		case 1:
 			st.PierSide = "West"
 		case 0:
 			st.PierSide = "East"
 		}
-		st.Debug.RaAxisDeg = s.RaAxisDeg
-		st.Debug.DecAxisDeg = s.DecAxisDeg
-		st.Debug.RaSteps = s.RaSteps
-		st.Debug.DecSteps = s.DecSteps
-		st.Debug.RaSpeed = s.RaSpeedDps
-		st.Debug.DecSpeed = s.DecSpeedDps
-		st.Debug.Guiding = s.Guiding
-		st.Debug.Microsteps = int(s.Microsteps)
-		st.Debug.Limits.RaMin = s.Limits.RaMin
-		st.Debug.Limits.RaMax = s.Limits.RaMax
-		st.Debug.Limits.DecMin = s.Limits.DecMin
-		st.Debug.Limits.DecMax = s.Limits.DecMax
-		st.Debug.UptimeS = s.UptimeMs / 1000
+		st.Debug.RaAxisDeg = s.RaDeg
+		st.Debug.DecAxisDeg = s.DecDeg
+		st.Debug.RaSpeed = s.RaVelocityDps
+		st.Debug.DecSpeed = s.DecVelocityDps
+		st.Debug.Guiding = s.PulseGuideRaActive || s.PulseGuideDecActive
+		if cfg != nil {
+			st.Debug.Limits.RaMin = cfg.RaMin
+			st.Debug.Limits.RaMax = cfg.RaMax
+			st.Debug.Limits.DecMin = cfg.DecMin
+			st.Debug.Limits.DecMax = cfg.DecMax
+		}
 	} else if errors.Is(sErr, errNotConnected) {
-		// A terminally-closed transport reads as no-link: keep a host-clock LST.
-		st.Lst = formatHours(lstHours(0, float64(time.Now().UnixNano())/1e9))
-	}
-
-	if cfg != nil {
-		st.Settings.Lat = cfg.Config.Lat
-		st.Settings.Lon = cfg.Config.Lon
-		st.Settings.Elevation = cfg.Config.Elevation
-		st.Time = cfg.Utc
+		// A terminally-closed transport reads as no-link; the site-driven LST was
+		// already set above.
 	}
 
 	if s != nil {
-		// "slewing" is the only reliable movement signal: the firmware reports a
-		// nonzero ra/dec speed even while sidereal tracking, which would
-		// otherwise mark tracking as movement.
 		m.movementAppend(c, MovementSample{
 			TsMs:   time.Now().UnixMilli(),
 			Moving: slewingState(s),
@@ -137,7 +145,6 @@ func (m *Mount) Status() Status {
 			Subject: "status",
 			Details: events.SensorMount{
 				Status:            st.Status,
-				Tracking:          st.Tracking,
 				Power:             st.Power,
 				Ra:                st.Ra,
 				Dec:               st.Dec,
@@ -150,17 +157,13 @@ func (m *Mount) Status() Status {
 				SettingsElevation: st.Settings.Elevation,
 				RaAxisDeg:         st.Debug.RaAxisDeg,
 				DecAxisDeg:        st.Debug.DecAxisDeg,
-				RaSteps:           st.Debug.RaSteps,
-				DecSteps:          st.Debug.DecSteps,
 				RaSpeed:           st.Debug.RaSpeed,
 				DecSpeed:          st.Debug.DecSpeed,
 				Guiding:           st.Debug.Guiding,
-				Microsteps:        st.Debug.Microsteps,
 				LimitsRaMin:       st.Debug.Limits.RaMin,
 				LimitsRaMax:       st.Debug.Limits.RaMax,
 				LimitsDecMin:      st.Debug.Limits.DecMin,
 				LimitsDecMax:      st.Debug.Limits.DecMax,
-				UptimeS:           st.Debug.UptimeS,
 			},
 		})
 	}

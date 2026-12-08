@@ -1,56 +1,71 @@
 package mountproto
 
-import "testing"
+import (
+	"testing"
 
-// The mount command/response audit events carry their typed details (E202).
-// These pure builders are the external audit contract the CSV migration must
-// preserve.
+	"github.com/nmarsollier/mount_panel/internal/events"
+)
 
-func TestCommandDetailsTyped(t *testing.T) {
-	lat := 1.5
-	d := commandDetails("action", 7, ActionRequest{Action: "goto", Ra: &lat})
-	if d.Family != "action" || d.MsgID != 7 || d.Action != "goto" {
-		t.Fatalf("bad envelope: %+v", d)
+func TestCommandFamily(t *testing.T) {
+	cases := map[uint32]string{
+		CmdCaps:          "capabilities",
+		CmdState:         "state",
+		CmdConfigGet:     "config",
+		CmdConfigLimits:  "config",
+		CmdSlewTo:        "action",
+		CmdTrackingStart: "control",
+		CmdTrackingStop:  "control",
+		CmdMoveAxis:      "control",
+		CmdMoveAxisRenew: "control",
+		CmdPulseGuide:    "action",
+		CmdStop:          "action",
+		CmdSetHome:       "action",
+		CmdPark:          "action",
+		CmdReset:         "action",
 	}
-	if d.Ra == nil || *d.Ra != 1.5 {
-		t.Fatalf("bad typed request field: %+v", d)
+	for cmd, want := range cases {
+		if got := commandFamily[cmd]; got != want {
+			t.Fatalf("commandFamily[%d] = %q, want %q", cmd, got, want)
+		}
+	}
+}
+
+func TestCommandDetailsCarriesPayload(t *testing.T) {
+	ra := 90.0
+	payload := &events.MountCommand{RaDeg: &ra}
+	got := commandDetails("action", 7, payload)
+	if got.Family != "action" || got.MsgID != 7 || got.RaDeg == nil || *got.RaDeg != 90 {
+		t.Fatalf("bad command details: %+v", got)
 	}
 }
 
 func TestCommandDetailsBareFamily(t *testing.T) {
 	d := commandDetails("state", 3, nil)
-	if d.Family != "state" || d.MsgID != 3 || d.Action != "" || d.Ra != nil {
+	if d.Family != "state" || d.MsgID != 3 || d.RaDeg != nil || d.RaAuthID != nil {
 		t.Fatalf("bare family should carry only the envelope: %+v", d)
 	}
 }
 
-func TestResponseDetailsTyped(t *testing.T) {
-	out := &StateResponse{State: "tracking", Tracking: "sidereal", BootID: 42, RaSteps: 10,
-		PositionUncertain: true, Microsteps: 128, GuideTruncated: true}
-	d := responseDetails("state", 7, ResultOK, out)
-	if !d.OK || d.Error != "" {
-		t.Fatalf("bad envelope: %+v", d)
+func TestResponseDetailsState(t *testing.T) {
+	out := &StateResponse{State: "tracking", TrackingMaintained: true, OperationID: 42, RaDeg: 12.5}
+	got := responseDetails("state", 7, ResultOK, out)
+	if !got.OK || got.Error != "" || got.State == nil || *got.State != "tracking" {
+		t.Fatalf("bad envelope: %+v", got)
 	}
-	if d.State == nil || *d.State != "tracking" || d.RaSteps == nil || *d.RaSteps != 10 {
-		t.Fatalf("bad typed response field: %+v", d)
+	if got.TrackingMaintained == nil || !*got.TrackingMaintained {
+		t.Fatalf("tracking_maintained not captured: %+v", got)
 	}
-	if d.PositionUncertain == nil || !*d.PositionUncertain {
-		t.Fatalf("position_uncertain not captured: %+v", d)
-	}
-	if d.Microsteps == nil || *d.Microsteps != 128 {
-		t.Fatalf("microsteps not captured: %+v", d)
-	}
-	if d.GuideTruncated == nil || !*d.GuideTruncated {
-		t.Fatalf("guide_truncated not captured: %+v", d)
+	if got.OperationID == nil || *got.OperationID != 42 {
+		t.Fatalf("operation_id not captured: %+v", got)
 	}
 }
 
 func TestResponseDetailsError(t *testing.T) {
-	d := responseDetails("action", 7, ResultOutOfRange, nil)
-	if d.OK || d.Error != "out_of_range" {
+	d := responseDetails("action", 7, ResultInvalidState, nil)
+	if d.OK || d.Error != "invalid_state" {
 		t.Fatalf("bad error envelope: %+v", d)
 	}
-	if d.State != nil || d.RaSteps != nil {
+	if d.State != nil || d.OperationID != nil {
 		t.Fatalf("error response should carry no success fields: %+v", d)
 	}
 }

@@ -1,53 +1,58 @@
 package mount
 
-import "github.com/nmarsollier/mount_panel/internal/mountproto"
-
-// rateToMode maps an ASCOM DriveRates value to the protocol tracking mode.
-func rateToMode(rate int) string {
-	switch rate {
-	case 1:
-		return "lunar"
-	case 2:
-		return "solar"
-	default:
-		return "sidereal"
-	}
-}
-
-// SetTracking enables/disables tracking, keeping the currently selected rate.
+// SetTracking enables or disables maintained tracking at the currently selected
+// rate. The gateway computes the astronomical tracking rate (D34) and dimensions
+// the session with the captured session's continuous ceiling.
 func (m *Mount) SetTracking(enabled bool) error {
-	m.mu.RLock()
-	rate := m.selectedTrackingRate
-	m.mu.RUnlock()
-
-	mode := "none"
-	if enabled {
-		mode = rateToMode(rate)
+	cap := m.captureSession()
+	if cap.c == nil {
+		return errNotConnected
 	}
-	return m.control(mountproto.ControlRequest{Tracking: mode})
+	var err error
+	if enabled {
+		rate := m.currentTrackingRaRateDps()
+		err = cap.c.TrackingStart(rate, 0, cap.caps.Caps.MaxContinuousDps)
+	} else {
+		err = cap.c.TrackingStop()
+	}
+	m.invalidateState(cap.c)
+	m.onSessionError(cap.c, err)
+	return err
 }
 
-// SelectedTrackingRate returns the last-set DriveRates value (the setpoint,
-// not the active mode).
+// SelectedTrackingRate returns the last-set DriveRates value (the setpoint, not
+// the active mode).
 func (m *Mount) SelectedTrackingRate() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.selectedTrackingRate
 }
 
-// SetTrackingRate stores a DriveRates value and, if tracking is active, applies
-// it immediately. It does not start tracking on its own.
+// SetTrackingRate stores a DriveRates value and, if maintained tracking is active,
+// applies it immediately as a hot base-velocity update on the captured session. It
+// does not start tracking on its own.
 func (m *Mount) SetTrackingRate(rate int) error {
 	if rate < 0 || rate > 2 {
 		return invalidValue("Tracking rate out of range [0..2]")
 	}
-
 	m.mu.Lock()
 	m.selectedTrackingRate = rate
 	m.mu.Unlock()
 
-	if trk, err := m.Tracking(); err == nil && trk {
-		return m.control(mountproto.ControlRequest{Tracking: rateToMode(rate)})
+	cap := m.captureSession()
+	if cap.c == nil {
+		return nil // not connected: only the setpoint is stored
+	}
+	s, err := m.readState(cap.c, cap.stateCache, alpacaFreshness)
+	if err != nil {
+		return err
+	}
+	if trackingState(s) {
+		if err := cap.c.TrackingUpdate(trackingRaRateDps(rate), 0); err != nil {
+			m.onSessionError(cap.c, err)
+			return err
+		}
+		m.invalidateState(cap.c)
 	}
 	return nil
 }

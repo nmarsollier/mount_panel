@@ -224,34 +224,35 @@ func childInsert(s *statements, r row) (*sql.Stmt, []any) {
 		d := r.details.(MountCommand)
 		return s.mountCommand, []any{
 			d.Family, d.MsgID,
-			d.Lat, d.Lon, d.Elevation, d.GuideRateRa, d.GuideRateDec, d.Utc,
-			d.Tracking, d.ManualRaDps, d.ManualDecDps,
-			d.Action, d.Scope, d.Ra, d.Dec, d.Speed, d.Direction, d.DurationMs, d.Axis, d.Degrees, d.Param,
+			d.RaMin, d.RaMax, d.DecMin, d.DecMax,
+			d.RaDeg, d.DecDeg,
+			d.RaVelocityDps, d.DecVelocityDps, d.MaxExpectedDps,
+			d.Axis, d.VelocityDps, d.DurationMs,
+			d.RaAuthID, d.DecAuthID,
 		}
 	case TypeMountResponse:
 		d := r.details.(MountResponse)
 		return s.mountResponse, []any{
 			d.Family, d.MsgID, d.OK, d.Error,
 			d.BootID, d.Proto, d.DeviceType, d.DeviceID, d.Name, d.FirmwareVersion,
-			d.CapGuide, d.CapHome, d.CapPark, d.CapUnpark, d.CapMoveAxis, d.CapSlew,
-			d.CapTracking, d.CapSync, d.CapMeridianFlip, d.CapPierSide, rawOrNil(d.Capabilities),
-			d.State, d.Tracking, d.RaSteps, d.DecSteps, d.RaAxisDeg, d.DecAxisDeg,
-			d.Ra, d.Dec, d.Lst, d.PierSide, d.RaSpeedDps, d.DecSpeedDps,
-			d.Guiding, d.AtHome, d.AtPark, d.Power, d.TimeValid,
-			d.PositionUncertain, d.Microsteps, d.GuideTruncated,
-			d.RaMin, d.RaMax, d.DecMin, d.DecMax, d.ConfigRev, d.UptimeMs,
-			d.Lat, d.Lon, d.Elevation, d.GuideRateRa, d.GuideRateDec, d.Utc,
+			rawOrNil(d.Capabilities),
+			d.State, d.RaDeg, d.DecDeg,
+			d.TrackingMaintained, d.MoveAxisRaActive, d.MoveAxisDecActive,
+			d.PulseGuideRaActive, d.PulseGuideDecActive,
+			d.AtHome, d.PositionUncertain, d.Power,
+			d.OperationID, d.PositioningCompleted, d.TerminationReason, d.ConfigRev,
+			d.RaVelocityDps, d.DecVelocityDps,
+			d.RaMin, d.RaMax, d.DecMin, d.DecMax,
 		}
 	case TypeSensorReading:
 		switch r.source {
 		case SourceMount:
 			d := r.details.(SensorMount)
 			return s.sensorMount, []any{
-				d.Status, d.Tracking, d.Power, d.Ra, d.Dec, d.Lst, d.PierSide, d.Time, d.IsHome,
+				d.Status, d.Power, d.Ra, d.Dec, d.Lst, d.PierSide, d.Time, d.IsHome,
 				d.SettingsLat, d.SettingsLon, d.SettingsElevation,
-				d.RaAxisDeg, d.DecAxisDeg, d.RaSteps, d.DecSteps, d.RaSpeed, d.DecSpeed,
-				d.Guiding, d.Microsteps,
-				d.LimitsRaMin, d.LimitsRaMax, d.LimitsDecMin, d.LimitsDecMax, d.UptimeS,
+				d.RaAxisDeg, d.DecAxisDeg, d.RaSpeed, d.DecSpeed, d.Guiding,
+				d.LimitsRaMin, d.LimitsRaMax, d.LimitsDecMin, d.LimitsDecMax,
 			}
 		case SourceEAF:
 			d := r.details.(SensorEAF)

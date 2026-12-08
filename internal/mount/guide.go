@@ -1,29 +1,65 @@
 package mount
 
-import "github.com/nmarsollier/mount_panel/internal/mountproto"
-
-var guideDirections = [...]string{"north", "south", "east", "west"}
-
 // PulseGuide executes a guide pulse in the given direction (0 North, 1 South,
-// 2 East, 3 West) for the given duration in milliseconds.
-func (m *Mount) PulseGuide(direction int, durationMs int) error {
+// 2 East, 3 West) for the given duration in milliseconds. The gateway translates
+// the astronomical direction to a mechanical axis and signed correction velocity
+// via the ASTRO01.6 guide-direction transform (D34), using the captured session's
+// caps and position.
+func (m *Mount) PulseGuide(direction, durationMs int) error {
 	if direction < 0 || direction > 3 {
 		return invalidValue("Invalid guide direction")
 	}
-	d := uint32(durationMs)
-	return m.action(mountproto.ActionRequest{
-		Action:     "guide",
-		Direction:  guideDirections[direction],
-		DurationMs: &d,
-	})
+	if durationMs <= 0 || durationMs > 30000 {
+		return invalidValue("Duration out of range (1-30000 ms)")
+	}
+	cap := m.captureSession()
+	if cap.c == nil {
+		return errNotConnected
+	}
+	s, err := m.readState(cap.c, cap.stateCache, alpacaFreshness)
+	if err != nil {
+		return err
+	}
+	geometry := GeometryFork
+	if cap.caps.Caps.Geometry == "german" {
+		geometry = GeometryGerman
+	}
+	// The fork hemisphere depends on the site latitude; a german mount does not.
+	if geometry == GeometryFork && !m.siteConfigured() {
+		return errSiteNotConfigured
+	}
+	axis, velocityDps, ok := guideDirectionCorrection(geometry, m.SiteLatitude(), s.DecDeg, m.GuideRateRA(), m.GuideRateDec(), direction)
+	if !ok {
+		return invalidValue("Invalid guide direction")
+	}
+	if err := cap.c.PulseGuide(uint8(axis), velocityDps, uint32(durationMs)); err != nil {
+		m.onSessionError(cap.c, err)
+		return err
+	}
+	m.invalidateState(cap.c)
+	return nil
 }
 
-// SetGuideRateRA stores the RA guide rate in deg/s.
+// SetGuideRateRA stores the RA guide rate in deg/s (gateway-owned) and persists it.
 func (m *Mount) SetGuideRateRA(rate float64) error {
-	return m.configWrite(mountproto.ConfigRequest{GuideRateRa: &rate})
+	if !isFinite(rate) || rate < 0 || rate > 1 {
+		return invalidValue("GuideRateRightAscension out of range (0-1 deg/s)")
+	}
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+	next := m.currentConfig()
+	next.GuideRateRa = &rate
+	return m.updateConfig(next)
 }
 
-// SetGuideRateDec stores the DEC guide rate in deg/s.
+// SetGuideRateDec stores the DEC guide rate in deg/s (gateway-owned) and persists it.
 func (m *Mount) SetGuideRateDec(rate float64) error {
-	return m.configWrite(mountproto.ConfigRequest{GuideRateDec: &rate})
+	if !isFinite(rate) || rate < 0 || rate > 1 {
+		return invalidValue("GuideRateDeclination out of range (0-1 deg/s)")
+	}
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+	next := m.currentConfig()
+	next.GuideRateDec = &rate
+	return m.updateConfig(next)
 }

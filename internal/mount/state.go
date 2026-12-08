@@ -1,62 +1,161 @@
 package mount
 
 import (
-	"fmt"
+	"errors"
+	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
 )
 
-// slewingState reports whether the state snapshot shows a slew in progress.
+// errSiteNotConfigured is returned when the gateway has no confirmed site and the
+// equatorial reconstruction cannot be trusted.
+var errSiteNotConfigured = errors.New("site not configured")
+
+// slewingState reports whether the state snapshot shows a finite slew in progress.
 func slewingState(s *mountproto.StateResponse) bool {
 	return s.State == "slewing"
 }
 
-// trackingState reports whether any automatic tracking mode is active.
+// trackingState reports whether a maintained astronomical tracking session is
+// active. It uses the normative tracking_maintained field (D23), not the continuous
+// execution state: a manual-only MoveAxis session has state == TRACKING but
+// tracking_maintained == false and must not be reported as maintained tracking.
 func trackingState(s *mountproto.StateResponse) bool {
 	if s.State == "error" {
 		return false
 	}
-	return s.Tracking != "none"
+	return s.TrackingMaintained
 }
 
-// pierUnknown is the ASCOM PierSide value for a fork mount: it has no side of
-// pier, so SideOfPier and DestinationSideOfPier return it.
+// pierUnknown is the ASCOM PierSide value for a fork mount (no side of pier).
 const pierUnknown = -1
 
-// pierSideState returns the ASCOM PierSide (0 pierEast / 1 pierWest) parsed
-// from the protocol pier_side string, for a German equatorial.
-func pierSideState(s *mountproto.StateResponse) int {
-	if s.PierSide == "west" {
-		return 1
+// sideOfPier reports the ASCOM PierSide (0 east / 1 west) from the mechanical DEC
+// axis sign for a German equatorial; pierUnknown for a fork or an uncertain
+// reference.
+func sideOfPier(s *mountproto.StateResponse, meridianFlip bool) int {
+	if !meridianFlip || s.PositionUncertain {
+		return pierUnknown
 	}
-	return 0
+	return pierSideFromDecAxis(GeometryGerman, s.DecDeg)
 }
 
-// RightAscension returns the current right ascension in hours.
+// siteTime is a coherent snapshot of the gateway-owned site and time.
+type siteTime struct {
+	lat     float64
+	lon     float64
+	unixSec float64
+}
+
+// captureSiteTime reads the site and the advancing manual-time offset in one pass.
+func (m *Mount) captureSiteTime() (siteTime, bool) {
+	m.mu.RLock()
+	var lat, lon float64
+	if m.site.lat != nil {
+		lat = *m.site.lat
+	}
+	if m.site.lon != nil {
+		lon = *m.site.lon
+	}
+	offset := m.manualUTCOffset
+	set := m.site.lat != nil && m.site.lon != nil
+	m.mu.RUnlock()
+	now := time.Now().UTC().Add(offset)
+	return siteTime{lat: lat, lon: lon, unixSec: float64(now.UnixNano()) / 1e9}, set
+}
+
+// observation is a coherent logical observation: the session STATE, its caps, the
+// gateway-owned site/time and the meridian flip, all bound to one session (E280).
+type observation struct {
+	state        *mountproto.StateResponse
+	caps         *mountproto.CapabilitiesResponse
+	site         siteTime
+	siteSet      bool
+	meridianFlip bool
+}
+
+// observe captures one coherent observation of the mount.
+func (m *Mount) observe(maxAge time.Duration) (observation, error) {
+	cap := m.captureSession()
+	if cap.c == nil {
+		return observation{}, errNotConnected
+	}
+	s, err := m.readState(cap.c, cap.stateCache, maxAge)
+	if err != nil {
+		return observation{}, err
+	}
+	site, set := m.captureSiteTime()
+	return observation{state: s, caps: cap.caps, site: site, siteSet: set, meridianFlip: cap.meridianFlip}, nil
+}
+
+// equatorial reconstructs the astronomical coordinates from the mechanical axis
+// position via the Go geometry, using one coherent (caps, site/time) context.
+func equatorial(caps *mountproto.CapabilitiesResponse, site siteTime, s *mountproto.StateResponse) EquatorialCoordinates {
+	geometry := GeometryFork
+	if caps.Caps.Geometry == "german" {
+		geometry = GeometryGerman
+	}
+	ctx := GeometryContext{LatDeg: site.lat, LonDeg: site.lon, UnixSeconds: site.unixSec}
+	axis := AxisCoordinates{RaAxisDeg: s.RaDeg, DecAxisDeg: s.DecDeg}
+	if geometry == GeometryGerman {
+		return germanAxisToEquatorial(ctx, caps.Caps.RaReferenceOffsetDeg, axis)
+	}
+	return forkAxisToEquatorial(ctx, axis)
+}
+
+// requireSite reports an error when the site is unconfigured (D08: an unconfigured
+// zero site is not a confirmed astronomical reference).
+func (o observation) requireSite() error {
+	if !o.siteSet {
+		return errSiteNotConfigured
+	}
+	return nil
+}
+
+// RightAscension returns the current right ascension in hours (reconstructed).
 func (m *Mount) RightAscension() (float64, error) {
-	s, err := m.state(alpacaFreshness)
+	o, err := m.observe(alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}
-	return s.Ra, nil
+	if err := o.requireSite(); err != nil {
+		return 0, err
+	}
+	return equatorial(o.caps, o.site, o.state).RaHours, nil
 }
 
-// Declination returns the current declination in degrees.
+// Declination returns the current declination in degrees (reconstructed).
 func (m *Mount) Declination() (float64, error) {
-	s, err := m.state(alpacaFreshness)
+	o, err := m.observe(alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}
-	return s.Dec, nil
+	if err := o.requireSite(); err != nil {
+		return 0, err
+	}
+	return equatorial(o.caps, o.site, o.state).DecDeg, nil
 }
 
-// SideOfPier returns pierUnknown (-1) for a fork, or 0 (pierEast) / 1
-// (pierWest) for a German equatorial. It returns pierUnknown when the mechanical
-// reference is uncertain (position_uncertain) — after an aborted move the
-// reported side is not trustworthy. The state is still fetched so a disconnected
-// mount reports Not Connected. The meridian flip is captured with the snapshot so
-// the interpretation belongs to the same session (E287).
+// SideOfPier returns pierUnknown (-1) for a fork or an uncertain reference,
+// otherwise 0 (pierEast) / 1 (pierWest) from the mechanical DEC axis sign.
 func (m *Mount) SideOfPier() (int, error) {
+	o, err := m.observe(alpacaFreshness)
+	if err != nil {
+		return 0, err
+	}
+	return sideOfPier(o.state, o.meridianFlip), nil
+}
+
+// DestinationSideOfPier predicts, without moving, which pier side a slew to the
+// given coordinates would select, using the same planner as SlewTo. A fork always
+// returns pierUnknown; an unconfigured site is refused.
+func (m *Mount) DestinationSideOfPier(raHours, decDeg float64) (int, error) {
+	if !m.MeridianFlip() {
+		return pierUnknown, nil
+	}
+	if !m.siteConfigured() {
+		return 0, errSiteNotConfigured
+	}
 	cap := m.captureSession()
 	if cap.c == nil {
 		return 0, errNotConnected
@@ -65,54 +164,22 @@ func (m *Mount) SideOfPier() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return sideOfPier(s, cap.meridianFlip), nil
-}
-
-// sideOfPier reports the pier side from a fresh state snapshot: pierUnknown for
-// a fork or when the position is uncertain, otherwise east (0) / west (1).
-func sideOfPier(s *mountproto.StateResponse, meridianFlip bool) int {
-	if !meridianFlip || s.PositionUncertain {
-		return pierUnknown
+	cfg, err := m.readConfig(cap.c, cap.configCache, configFreshness)
+	if err != nil {
+		return 0, err
 	}
-	return pierSideState(s)
-}
-
-// destinationSideFromResponse maps the firmware's side string to the ASCOM
-// PierSide, rejecting anything that is not a known side so an unexpected
-// firmware response surfaces as an error instead of a fabricated EAST.
-func destinationSideFromResponse(side string) (int, error) {
-	switch side {
-	case "east":
-		return 0, nil
-	case "west":
-		return 1, nil
-	default:
-		return pierUnknown, fmt.Errorf("invalid destination pier side: %q", side)
+	site, _ := m.captureSiteTime()
+	axis, ok := planDestination(cap.caps, s, cfg, site, raHours, decDeg)
+	if !ok {
+		return 0, &mountproto.Error{Code: mountproto.ResultOutOfRange, Name: "target unreachable"}
 	}
-}
-
-// DestinationSideOfPier asks the firmware which pier side a slew to the given
-// coordinates would select at this instant — the same selection a real goto
-// would make. A fork (no meridian flip) always returns pierUnknown. No
-// astronomy is computed here: the firmware is the single source of truth, and
-// an unreachable destination is propagated as an error.
-func (m *Mount) DestinationSideOfPier(raHours, decDeg float64) (int, error) {
-	if !m.MeridianFlip() {
+	if axis.PierSide < 0 {
 		return pierUnknown, nil
 	}
-	c, err := m.getConn()
-	if err != nil {
-		return 0, err
-	}
-	resp, err := c.DestinationSideOfPier(raHours, decDeg)
-	if err != nil {
-		m.onSessionError(c, err)
-		return 0, err
-	}
-	return destinationSideFromResponse(resp.Side)
+	return axis.PierSide, nil
 }
 
-// Slewing reports whether a slew is in progress.
+// Slewing reports whether a finite slew is in progress.
 func (m *Mount) Slewing() (bool, error) {
 	s, err := m.state(alpacaFreshness)
 	if err != nil {
@@ -121,7 +188,7 @@ func (m *Mount) Slewing() (bool, error) {
 	return slewingState(s), nil
 }
 
-// Tracking reports whether any automatic tracking mode is active.
+// Tracking reports whether maintained astronomical tracking is active.
 func (m *Mount) Tracking() (bool, error) {
 	s, err := m.state(alpacaFreshness)
 	if err != nil {
@@ -136,10 +203,10 @@ func (m *Mount) AtPark() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return s.AtPark, nil
+	return s.State == "parked", nil
 }
 
-// AtHome reports whether the mount is at the home position.
+// AtHome reports whether the mount is at the exact home position.
 func (m *Mount) AtHome() (bool, error) {
 	s, err := m.state(alpacaFreshness)
 	if err != nil {
@@ -148,11 +215,11 @@ func (m *Mount) AtHome() (bool, error) {
 	return s.AtHome, nil
 }
 
-// IsPulseGuiding reports whether a guide pulse is active.
+// IsPulseGuiding reports whether a guide pulse is active on either axis.
 func (m *Mount) IsPulseGuiding() (bool, error) {
 	s, err := m.state(pulseFreshness)
 	if err != nil {
 		return false, err
 	}
-	return s.Guiding, nil
+	return s.PulseGuideRaActive || s.PulseGuideDecActive, nil
 }

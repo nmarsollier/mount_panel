@@ -57,33 +57,47 @@ func horizontal(raHours, decDeg, latDeg, lst float64) (alt, az float64) {
 	return alt, az
 }
 
-// Altitude returns the current telescope altitude in degrees.
+// Altitude returns the current telescope altitude in degrees, reconstructed from
+// the mechanical axis position via the Go geometry.
 func (m *Mount) Altitude() (float64, error) {
-	s, cfg, _, err := m.stateConfig(alpacaFreshness, configFreshness)
+	o, err := m.observe(alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}
-	alt, _ := horizontal(s.Ra, s.Dec, cfg.Config.Lat, s.Lst)
+	if err := o.requireSite(); err != nil {
+		return 0, err
+	}
+	eq := equatorial(o.caps, o.site, o.state)
+	lst := lstHours(o.site.lon, o.site.unixSec)
+	alt, _ := horizontal(eq.RaHours, eq.DecDeg, o.site.lat, lst)
 	return alt, nil
 }
 
 // Azimuth returns the current telescope azimuth in degrees (0 = North).
 func (m *Mount) Azimuth() (float64, error) {
-	s, cfg, _, err := m.stateConfig(alpacaFreshness, configFreshness)
+	o, err := m.observe(alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}
-	_, az := horizontal(s.Ra, s.Dec, cfg.Config.Lat, s.Lst)
+	if err := o.requireSite(); err != nil {
+		return 0, err
+	}
+	eq := equatorial(o.caps, o.site, o.state)
+	lst := lstHours(o.site.lon, o.site.unixSec)
+	_, az := horizontal(eq.RaHours, eq.DecDeg, o.site.lat, lst)
 	return az, nil
 }
 
-// SiderealTime returns the local mean sidereal time in hours as reported by the
-// mount. It does not fall back to the host clock: a communication failure is
-// returned as an error rather than masked as a valid reading.
+// SiderealTime returns the local mean sidereal time in hours, computed from the
+// gateway-owned site and time. An unconfigured site or a disconnected mount reads
+// as an error, never a fabricated reading.
 func (m *Mount) SiderealTime() (float64, error) {
-	s, err := m.state(alpacaFreshness)
+	o, err := m.observe(alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}
-	return s.Lst, nil
+	if err := o.requireSite(); err != nil {
+		return 0, err
+	}
+	return lstHours(o.site.lon, o.site.unixSec), nil
 }

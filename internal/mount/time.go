@@ -1,45 +1,50 @@
 package mount
 
-import "github.com/nmarsollier/mount_panel/internal/mountproto"
+import "time"
 
-// UTCDate returns the current UTC date as an ISO 8601 string, as reported by
-// the mount (the device is the time source). It is always a fresh acquisition.
-func (m *Mount) UTCDate() (string, error) {
-	cfg, err := m.config(0)
-	if err != nil {
-		return "", err
-	}
-	return cfg.Utc, nil
+// utcLayout is the ISO-8601 UTC format used for gateway-owned time.
+const utcLayout = "2006-01-02T15:04:05Z"
+
+// UTCDate returns the current UTC date as an ISO 8601 string: the manual override
+// (as an advancing offset from the host clock) when set, otherwise the host clock.
+// The gateway is the time source (D08).
+func (m *Mount) UTCDate() string {
+	return m.nowUTC().Format(utcLayout)
 }
 
-// SetUTCDate writes an explicit clock value to the mount and puts it into
-// manual mode, disabling the periodic time sync until SyncTimeToHost is called.
+// SetUTCDate stores an explicit clock offset so gateway astronomy tracks the manual
+// time while it advances with the host clock (never a frozen instant). It no longer
+// writes to the firmware.
 func (m *Mount) SetUTCDate(iso string) error {
-	c, err := m.getConn()
+	t, err := time.Parse(utcLayout, iso)
 	if err != nil {
-		return err
-	}
-	_, err = c.ConfigSet(mountproto.ConfigRequest{Utc: &iso})
-	m.invalidateStateAndConfig(c) // a UTC write changes config_rev and STATE
-	m.onSessionError(c, err)      // detach on HANDSHAKE_REQUIRED (E285)
-	if err != nil {
-		return err
+		return invalidValue("invalid UTC " + iso)
 	}
 	m.mu.Lock()
-	// Only an operation on the still-current session may update manualUTC; an
-	// obsolete UTC command must not modify a replacement session (E285).
-	if m.conn == c {
-		m.manualUTC = &iso
-	}
+	m.manualUTCOffset = t.Sub(time.Now().UTC())
 	m.mu.Unlock()
 	return nil
 }
 
-// SyncTimeToHost clears any manual override and re-syncs the mount clock to
-// the host, restoring the automatic time authority.
+// SyncTimeToHost clears the manual offset, restoring the host clock as the time
+// authority.
 func (m *Mount) SyncTimeToHost() error {
 	m.mu.Lock()
-	m.manualUTC = nil
+	m.manualUTCOffset = 0
 	m.mu.Unlock()
-	return m.provideTime()
+	return nil
+}
+
+// nowUTC returns the effective UTC instant: the host clock plus any manual offset.
+func (m *Mount) nowUTC() time.Time {
+	m.mu.RLock()
+	offset := m.manualUTCOffset
+	m.mu.RUnlock()
+	return time.Now().UTC().Add(offset)
+}
+
+// unixSeconds returns the fractional unix instant the gateway's astronomy uses:
+// the host clock plus any manual offset.
+func (m *Mount) unixSeconds() float64 {
+	return float64(m.nowUTC().UnixNano()) / 1e9
 }

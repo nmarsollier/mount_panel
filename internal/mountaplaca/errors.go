@@ -12,9 +12,7 @@ import (
 // read contract — every read error is NotConnected (1027) — except the
 // specifically approved mutation-invalidation distinction: a snapshot invalidated
 // by an ordinary command (mount.ErrSnapshotInvalidated) is an invalid value
-// (1025), never a false disconnection (PERF01 §6, E283/E288). A genuine firmware
-// INVALID_REQUEST, a protocol failure and a transport failure all preserve their
-// previous external mapping (1027).
+// (1025), never a false disconnection (PERF01 §6, E283/E288).
 func readErrorNumber(err error) int {
 	if errors.Is(err, mount.ErrSnapshotInvalidated) {
 		return alpaca.ErrInvalidValue
@@ -27,25 +25,25 @@ func readErrorNumber(err error) int {
 //
 //   - a local argument validation failure is *mountproto.Error with
 //     ResultInvalidRequest → ErrInvalidValue;
+//   - a finite out-of-domain rejection is *mountproto.Error with ResultOutOfRange
+//     → ErrInvalidValue;
 //   - a malformed protocol response is *mountproto.ProtocolError →
 //     ErrInvalidOperation (not a connection failure);
-//   - a domain rejection is *mountproto.Error with a stable result code: the
-//     state errors (error/not-ready/parked/busy) are invalid operations, the
-//     unimplemented results (sync, meridian flip on a fork) are not-implemented,
-//     HANDSHAKE_REQUIRED is not-connected, and everything else is invalid value;
-//   - a plain error (disconnect sentinel or transport failure) is not-connected.
+//   - a firmware state/admission rejection is *mountproto.Error with
+//     INTERNAL / INVALID_STATE / POSITION_UNCERTAIN / INVALID_AUTHORIZATION →
+//     ErrInvalidOperation;
+//   - HANDSHAKE_REQUIRED is not-connected; a plain error (disconnect sentinel or
+//     transport failure) is not-connected.
 func mountErrorNumber(err error) int {
 	var pe *mountproto.Error
 	if errors.As(err, &pe) {
 		switch pe.Code {
 		case mountproto.ResultHandshakeRequired:
 			return alpaca.ErrNotConnected
-		case mountproto.ResultSyncUnsupported, mountproto.ResultMeridianFlipUnsupported:
-			return alpaca.ErrNotImplemented
-		case mountproto.ResultErrorState, mountproto.ResultNotReady,
-			mountproto.ResultParked, mountproto.ResultBusy:
+		case mountproto.ResultInternal, mountproto.ResultInvalidState,
+			mountproto.ResultPositionUncertain, mountproto.ResultInvalidAuthorization:
 			return alpaca.ErrInvalidOperation
-		default:
+		default: // INVALID_REQUEST, OUT_OF_RANGE
 			return alpaca.ErrInvalidValue
 		}
 	}

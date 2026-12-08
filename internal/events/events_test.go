@@ -91,17 +91,18 @@ func TestRecordPersistsTypedDetails(t *testing.T) {
 	}
 }
 
-// TestRecordMountResponseTyped exercises the mount.response INSERT path,
-// including the state columns added for E228 (position_uncertain, microsteps,
-// guide_truncated), so a column/value mismatch surfaces as a test failure.
+// TestRecordMountResponseTyped exercises the mount.response INSERT path, including
+// the MOUNT v3 state columns (position_uncertain, operation_id,
+// termination_reason), so a column/value mismatch surfaces as a test failure.
 func TestRecordMountResponseTyped(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.db")
 	if err := Init(path); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
-	posUncertain, microsteps := true, uint32(128)
-	guideTruncated := true
+	posUncertain := true
+	opID := uint32(42)
+	termination := "limit"
 	Record(Event{
 		Type:          TypeMountResponse,
 		Source:        SourceMount,
@@ -112,8 +113,8 @@ func TestRecordMountResponseTyped(t *testing.T) {
 			MsgID:             7,
 			OK:                true,
 			PositionUncertain: &posUncertain,
-			Microsteps:        &microsteps,
-			GuideTruncated:    &guideTruncated,
+			OperationID:       &opID,
+			TerminationReason: &termination,
 		},
 	})
 
@@ -125,13 +126,63 @@ func TestRecordMountResponseTyped(t *testing.T) {
 	}
 	defer db.Close()
 
-	var pu, ms, gt int
+	var pu, op int
+	var term string
 	if err := db.QueryRow(
-		`SELECT position_uncertain, microsteps, guide_truncated FROM event_mount_response WHERE event_id = 1`,
-	).Scan(&pu, &ms, &gt); err != nil {
+		`SELECT position_uncertain, operation_id, termination_reason FROM event_mount_response WHERE event_id = 1`,
+	).Scan(&pu, &op, &term); err != nil {
 		t.Fatalf("select mount response: %v", err)
 	}
-	if pu != 1 || ms != 128 || gt != 1 {
-		t.Fatalf("bad mount response columns: position_uncertain=%d microsteps=%d guide_truncated=%d", pu, ms, gt)
+	if pu != 1 || op != 42 || term != "limit" {
+		t.Fatalf("bad mount response columns: position_uncertain=%d operation_id=%d termination_reason=%s", pu, op, term)
+	}
+}
+
+// TestRecordSensorMountTyped exercises the event_sensor_mount INSERT path with the
+// MOUNT v3 columns, so a column/value mismatch surfaces as a test failure.
+func TestRecordSensorMountTyped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.db")
+	if err := Init(path); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+
+	Record(Event{
+		Type:    TypeSensorReading,
+		Source:  SourceMount,
+		Subject: "status",
+		Details: SensorMount{
+			Status:      "tracking",
+			Power:       true,
+			RaAxisDeg:   12.5,
+			DecAxisDeg:  -33.0,
+			RaSpeed:     0.004,
+			DecSpeed:    0.0,
+			Guiding:     true,
+			LimitsRaMin: -100,
+			LimitsRaMax: 100,
+			LimitsDecMin: -150,
+			LimitsDecMax: 150,
+		},
+	})
+
+	Close()
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer db.Close()
+
+	var status string
+	var raAxis, decAxis, raSpeed float64
+	var guiding int
+	var raMin, raMax float64
+	if err := db.QueryRow(
+		`SELECT status, ra_axis_deg, dec_axis_deg, ra_speed, guiding, limits_ra_min, limits_ra_max FROM event_sensor_mount WHERE event_id = 1`,
+	).Scan(&status, &raAxis, &decAxis, &raSpeed, &guiding, &raMin, &raMax); err != nil {
+		t.Fatalf("select sensor: %v", err)
+	}
+	if status != "tracking" || raAxis != 12.5 || decAxis != -33.0 || raSpeed != 0.004 || guiding != 1 || raMin != -100 || raMax != 100 {
+		t.Fatalf("bad sensor columns: status=%s ra_axis_deg=%v dec_axis_deg=%v ra_speed=%v guiding=%d limits=[%v,%v]", status, raAxis, decAxis, raSpeed, guiding, raMin, raMax)
 	}
 }

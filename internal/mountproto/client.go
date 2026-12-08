@@ -4,18 +4,15 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"sync"
 
 	"github.com/nmarsollier/mount_panel/internal/events"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-// Client talks to the mount over the CSV CDC-ACM protocol. It wraps the shared
-// CSV transport with the mount command contract and the connection handshake.
+// Client talks to the mount over the CSV CDC-ACM protocol. It wraps the shared CSV
+// transport with the mount command contract and the connection handshake.
 type Client struct {
 	*proto.CSVClient
-
-	configMu sync.Mutex // serialises config read-modify-write sequences
 
 	identity HandshakeIdentity
 }
@@ -41,10 +38,10 @@ const maxName = 16
 // maxFirmwareVersion is the decoded bound on the firmware_version text.
 const maxFirmwareVersion = 32
 
-// handshake performs the mandatory protocol handshake and validates the reply:
-// the compatible payload (proto, device_type, device_id, firmware_version,
-// boot_id), the incompatible-version payload (reported proto only), and the
-// text bounds. Both expected and received versions are reported on mismatch.
+// handshake performs the mandatory protocol handshake and validates the reply: the
+// compatible payload (proto, device_type, device_id, firmware_version, boot_id), the
+// incompatible-version payload (reported proto only), and the text bounds. Both
+// expected and received versions are reported on mismatch.
 func (c *Client) handshake() error {
 	resp, err := c.RoundTrip(context.Background(), CmdHandshake, []string{strconv.Itoa(ProtoVersion)})
 	if err != nil {
@@ -116,9 +113,11 @@ func (c *Client) Identity() HandshakeIdentity {
 }
 
 // request performs a round trip, audits the command and response, validates the
-// exact response arity and result code, and parses the typed response. It
-// rejects unknown result codes and malformed responses as protocol errors
-// (E199), never substituting zero values for malformed telemetry (E198).
+// exact response arity and result code, and parses the typed response. It rejects
+// unknown result codes and malformed responses as protocol errors (E199), never
+// substituting zero values for malformed telemetry (E198). The returned response
+// carries the allocated id, so a command that must expose its transaction id (e.g.
+// MoveAxis) can read it.
 func (c *Client) request(ctx context.Context, cmd uint32, fields []string, payload any, parse func(*proto.CSVResponse) (any, error)) (*proto.CSVResponse, any, error) {
 	family := commandFamily[cmd]
 	// The transport allocates the id inside its serialized lifecycle (E214) and

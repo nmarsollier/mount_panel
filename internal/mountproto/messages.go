@@ -20,18 +20,26 @@ func errorForResult(result uint8) *Error {
 	return &Error{Code: result, Name: resultNames[result]}
 }
 
-// invalidRequest reports a local request argument or serialization failure,
-// classified as the protocol's INVALID_REQUEST result. It maps to the Alpaca
-// invalid-value error, never to not-connected (E212).
+// invalidRequest reports a local request argument or serialization failure that is
+// malformed (non-finite, non-numeric, wrong enum, over-long), classified as the
+// protocol's INVALID_REQUEST result. It maps to the Alpaca invalid-value error.
 func invalidRequest(format string, args ...any) error {
 	return &Error{Code: ResultInvalidRequest, Name: fmt.Sprintf(format, args...)}
 }
 
-// ProtocolError is a malformed response from the mount: the firmware answered
-// with a line the gateway cannot interpret (a bad result field, an unknown
-// result code, or the wrong arity). It is distinct from a domain rejection
-// (*Error) and from a transport failure, so the caller can surface a protocol
-// violation without misclassifying it as a connection loss (E212).
+// outOfRange reports a local request argument that is finite but outside the
+// static documented domain, classified as OUT_OF_RANGE — matching the firmware's
+// own classification of the same rejection, never INVALID_REQUEST. This is a
+// static bound, not the firmware's dynamic state admission.
+func outOfRange(format string, args ...any) error {
+	return &Error{Code: ResultOutOfRange, Name: fmt.Sprintf(format, args...)}
+}
+
+// ProtocolError is a malformed response from the mount: the firmware answered with
+// a line the gateway cannot interpret (a bad result field, an unknown result code,
+// or the wrong arity). It is distinct from a domain rejection (*Error) and from a
+// transport failure, so the caller can surface a protocol violation without
+// misclassifying it as a connection loss (E212).
 type ProtocolError struct {
 	Msg string
 }

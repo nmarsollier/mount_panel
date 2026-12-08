@@ -1,15 +1,34 @@
 package mount
 
-import "github.com/nmarsollier/mount_panel/internal/mountproto"
-
-// MoveAxisBy moves a single axis a relative number of degrees (positive or
-// negative), using the requested speed profile (1..4). This is the manual
-// "nudge" operation; the ESP validates the axis and speed.
+// MoveAxisBy moves one axis a relative number of axis degrees (positive or
+// negative). The v3 wire has no relative move (D14), so this reimplements the nudge
+// as an absolute slew from the captured session's current mechanical position; the
+// speed parameter is ignored (the firmware uses max_slew_dps).
 func (m *Mount) MoveAxisBy(axis string, degrees float64, speed int) error {
-	return m.action(mountproto.ActionRequest{
-		Action:  "move",
-		Axis:    axis,
-		Degrees: &degrees,
-		Speed:   &speed,
-	})
+	if axis != "ra" && axis != "dec" {
+		return invalidValue("Axis not supported")
+	}
+	if !isFinite(degrees) {
+		return invalidValue("Non-finite degrees")
+	}
+	cap := m.captureSession()
+	if cap.c == nil {
+		return errNotConnected
+	}
+	s, err := m.readState(cap.c, cap.stateCache, alpacaFreshness)
+	if err != nil {
+		return err
+	}
+	ra, dec := s.RaDeg, s.DecDeg
+	if axis == "ra" {
+		ra += degrees
+	} else {
+		dec += degrees
+	}
+	if err := cap.c.SlewTo(ra, dec); err != nil {
+		m.onSessionError(cap.c, err)
+		return err
+	}
+	m.invalidateState(cap.c)
+	return nil
 }
