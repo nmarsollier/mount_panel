@@ -18,34 +18,55 @@ func (m *Mount) SetLimits(param string) error {
 			m.onSessionError(c, err)
 			return err
 		}
+		m.invalidateStateAndConfig(c)
+		return nil
 	case "clear_limits":
-		caps, err := m.capsForRead()
-		if err != nil {
-			return err
-		}
-		if _, err := c.ConfigLimits(caps.Caps.RaDefMin, caps.Caps.RaDefMax, caps.Caps.DecDefMin, caps.Caps.DecDefMax); err != nil {
-			m.onSessionError(c, err)
-			return err
-		}
+		return m.clearLimitsToDefault(c)
 	case "set_ra_left", "set_ra_right", "set_dec_left", "set_dec_right":
-		if err := m.setLimitFromCurrent(c, param); err != nil {
-			return err
-		}
+		return m.setLimitFromCurrent(c, param)
 	default:
 		return invalidValue("invalid limits param " + param)
+	}
+}
+
+// clearLimitsToDefault restores the profile-default limits. It participates in the
+// same limitsMu serialization as the from-current setters so a reset cannot race a
+// concurrent set and silently lose the other update. The profile defaults come from
+// the same captured session that receives the write, so a replacement session's
+// capabilities cannot feed an obsolete client's write.
+func (m *Mount) clearLimitsToDefault(c *mountproto.Client) error {
+	m.limitsMu.Lock()
+	defer m.limitsMu.Unlock()
+	cap := m.captureSession()
+	if cap.c != c || cap.caps == nil {
+		return errNotConnected
+	}
+	if _, err := c.ConfigLimits(cap.caps.Caps.RaDefMin, cap.caps.Caps.RaDefMax, cap.caps.Caps.DecDefMin, cap.caps.Caps.DecDefMax); err != nil {
+		m.onSessionError(c, err)
+		return err
 	}
 	m.invalidateStateAndConfig(c)
 	return nil
 }
 
 // setLimitFromCurrent sets one axis limit to the current mechanical position,
-// preserving the other three limits.
+// preserving the other three limits. The whole read-modify-write is serialized by
+// limitsMu so two concurrent setters cannot each read a stale limit set and
+// silently overwrite the other's update. The fresh STATE and CONFIG observations
+// and the CONFIG_LIMITS write are all bound to the same captured client, so a
+// replacement session's observations cannot feed an obsolete client's write.
 func (m *Mount) setLimitFromCurrent(c *mountproto.Client, param string) error {
-	s, err := m.fetchState()
+	m.limitsMu.Lock()
+	defer m.limitsMu.Unlock()
+
+	if !m.current(c) {
+		return errNotConnected
+	}
+	s, err := m.loadState(c)
 	if err != nil {
 		return err
 	}
-	cfg, err := m.Limits()
+	cfg, err := m.loadConfig(c)
 	if err != nil {
 		return err
 	}
@@ -64,5 +85,6 @@ func (m *Mount) setLimitFromCurrent(c *mountproto.Client, param string) error {
 		m.onSessionError(c, err)
 		return err
 	}
+	m.invalidateStateAndConfig(c)
 	return nil
 }

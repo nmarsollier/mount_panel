@@ -112,18 +112,33 @@ func (c *Client) Identity() HandshakeIdentity {
 	return c.identity
 }
 
+// RequestHooks carries the optional admission predicate and outcome hook for a
+// single request. Both are invoked inside the transport's serialized lifecycle
+// (E214): Admit under reqMu before the write (a non-nil error vetoes the
+// request), and OnResponse under reqMu after the response is received and before
+// reqMu is released. The zero value disables both.
+type RequestHooks struct {
+	Admit      func() error
+	OnResponse func(*proto.CSVResponse)
+}
+
 // request performs a round trip, audits the command and response, validates the
 // exact response arity and result code, and parses the typed response. It rejects
 // unknown result codes and malformed responses as protocol errors (E199), never
 // substituting zero values for malformed telemetry (E198). The returned response
 // carries the allocated id, so a command that must expose its transaction id (e.g.
-// MoveAxis) can read it.
-func (c *Client) request(ctx context.Context, cmd uint32, fields []string, payload any, parse func(*proto.CSVResponse) (any, error)) (*proto.CSVResponse, any, error) {
+// MoveAxis) can read it. The optional hooks are passed through to the transport
+// unchanged.
+func (c *Client) request(ctx context.Context, cmd uint32, fields []string, payload any, parse func(*proto.CSVResponse) (any, error), hooks ...RequestHooks) (*proto.CSVResponse, any, error) {
+	var h RequestHooks
+	if len(hooks) > 0 {
+		h = hooks[0]
+	}
 	family := commandFamily[cmd]
 	// The transport allocates the id inside its serialized lifecycle (E214) and
 	// invokes the audit hook before the write, so a command that never completes
 	// still leaves a trail (E202).
-	resp, err := c.RoundTripAudited(ctx, cmd, fields, func(id uint32) {
+	resp, err := c.RoundTripRequest(ctx, cmd, fields, func(id uint32) {
 		events.Record(events.Event{
 			Type:          events.TypeMountCommand,
 			Source:        events.SourceMount,
@@ -131,7 +146,7 @@ func (c *Client) request(ctx context.Context, cmd uint32, fields []string, paylo
 			CorrelationID: strconv.FormatUint(uint64(id), 10),
 			Details:       commandDetails(family, id, payload),
 		})
-	})
+	}, h.Admit, h.OnResponse)
 	if err != nil {
 		return nil, nil, err
 	}

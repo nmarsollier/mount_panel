@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
@@ -98,6 +99,23 @@ type Mount struct {
 
 	// caps is the complete capabilities response, cached for the session lifetime.
 	caps *mountproto.CapabilitiesResponse
+
+	// Motion-intent synchronization (ASTRO01.7.5.4). intentEpoch is the monotonic
+	// generation of the current motion intent, advanced by invalidating operations;
+	// stopPendingCount gates new movement while a global STOP is unresolved (a
+	// counter so overlapping STOPs cannot leave a stray clear); authID holds the
+	// per-axis renewable MoveAxis authorization identity (D30), published only
+	// inside the transport's serialized boundary. All three are session-scoped and
+	// reset on disconnect.
+	intentEpoch      atomic.Uint64
+	stopPendingCount int       // guarded by mu
+	authID           [2]uint32 // guarded by mu; [0]=RA, [1]=DEC
+	renewal          *renewalWorker
+
+	// limitsMu serializes the SetLimits-from-current read-modify-write (fresh STATE
+	// + cached CONFIG → CONFIG_LIMITS) so two concurrent setters cannot each read a
+	// stale limit set and overwrite the other's update.
+	limitsMu sync.Mutex
 }
 
 var (
@@ -233,7 +251,8 @@ func (m *Mount) tryConnect() (*mountproto.Client, error) {
 }
 
 // disconnect closes the client and, when it is still the current session, clears
-// the connection and the session-owned transient state (E201).
+// the connection and the session-owned transient state (E201), including the
+// motion-intent synchronization state (ASTRO01.7.5.4).
 func (m *Mount) disconnect(c *mountproto.Client) {
 	c.Close()
 	m.mu.Lock()
@@ -243,6 +262,17 @@ func (m *Mount) disconnect(c *mountproto.Client) {
 		m.targetRa, m.targetDec = 0, 0
 		m.movement = nil
 		m.caps = nil
+		// Session replacement is an invalidator: advance the epoch under the same
+		// lock that swaps the session, and reset the pending gate and the per-axis
+		// authorization store. The renewal worker is stopped (asynchronously — it is
+		// bound to the closed client and can neither write nor mutate this store).
+		m.intentEpoch.Add(1)
+		m.stopPendingCount = 0
+		m.authID[0], m.authID[1] = 0, 0
+		if m.renewal != nil {
+			m.renewal.stop()
+			m.renewal = nil
+		}
 		m.resetCaches()
 	}
 	m.mu.Unlock()
@@ -377,6 +407,7 @@ func sessionDead(c *mountproto.Client) bool {
 // sessionCapture is a coherent snapshot of the current session.
 type sessionCapture struct {
 	c            *mountproto.Client
+	epoch        uint64 // motion-intent generation captured coherently with the session
 	caps         *mountproto.CapabilitiesResponse
 	stateCache   *statecache.Cache[*mountproto.StateResponse]
 	configCache  *statecache.Cache[*mountproto.ConfigResponse]
@@ -384,12 +415,16 @@ type sessionCapture struct {
 	name         string
 }
 
-// captureSession returns the current session's client, caps, caches and metadata.
+// captureSession returns the current session's client, caps, caches, metadata and
+// the current motion-intent epoch. The epoch is read under the same m.mu.RLock as
+// the session, and disconnect advances the epoch under m.mu.Lock, so the
+// {c, epoch} pair is never torn.
 func (m *Mount) captureSession() sessionCapture {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return sessionCapture{
 		c:            m.conn,
+		epoch:        m.intentEpoch.Load(),
 		caps:         m.caps,
 		stateCache:   m.stateCache,
 		configCache:  m.configCache,

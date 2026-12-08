@@ -100,9 +100,11 @@ a live mount) is the owner-performed ASTRO01.7.5.5 step and is tracked separatel
 ## Current development checkpoint
 
 - **ASTRO01.7.5.3** — closed as an owner-validated Go development checkpoint.
-- **ASTRO01.7.5.4** — in analysis; implementation not authorized. Its unresolved
-  concurrency and renewal requirements (E484/E486/E487, E530, A1/A2 alternatives,
-  STOP latency, renewal timing) remain open.
+- **ASTRO01.7.5.4** — closed: the A3 session-lifecycle / authorization-renewal /
+  reconciliation architecture is implemented and owner-confirmed Go-validated (build,
+  vet, focused and full race-enabled regression, full regression). A race-enabled pass
+  does not establish exhaustive concurrency correctness, and a Go pass does not establish
+  physical CDC timing; those remain the ASTRO01.7.5.5 and physical-validation scope.
 
 ## References
 
