@@ -126,6 +126,10 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
 
 ## General rules
 
+- **Architectural consistency:** architectural consistency takes precedence over local
+  implementation convenience. Existing inconsistencies must not be treated as valid
+  architectural precedents. Follow the canonical architecture and report deviations rather
+  than perpetuating them.
 - **Functional style.** Package-level functions, no methods on structs unless
   there is real state to encapsulate. One file per use case.
 - **No dependency injection.** Packages are imported and used directly.
