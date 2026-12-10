@@ -9,7 +9,7 @@ import (
 )
 
 func TestTrackingStopsAtTestLimit(t *testing.T) {
-	// MOUNT v4 retains CONFIG_LIMITS (id 4) for runtime operational-limit changes, but the
+	// MOUNT v5 retains CONFIG_LIMITS (id 4) for runtime operational-limit changes, but the
 	// Alpaca bridge exposes no limit-configuration endpoint. The limit-termination behaviour
 	// is firmware-owned (test_trk.py::test_tracking_terminates_at_limit, active, opt-in
 	// --allow-limit-modification); the static-limit goto rejection is covered by

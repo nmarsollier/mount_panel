@@ -2,7 +2,7 @@
 
 // LIMITS — runtime-changed operational limits are enforced and reset cleanly.
 //
-// MOUNT v4 retains CONFIG_LIMITS (id 4) on the serial protocol: the operational limits are
+// MOUNT v5 retains CONFIG_LIMITS (id 4) on the serial protocol: the operational limits are
 // runtime-overridable (persisted, `motors_set_limits`), and CONFIG_GET reports them with the
 // config revision. The gateway does not expose a limit-configuration endpoint through Alpaca,
 // so the runtime-limit-change scenario cannot be expressed here — that is a bridge-interface

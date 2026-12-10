@@ -99,9 +99,10 @@ calling `mount` through **Wails bindings** (no HTTP). See the
 - **Provide the time**: the gateway is the time source for its own astronomy (host
   clock plus an optional manual UTC offset); the firmware has no time configuration
   on the wire (D08). Details in the migration section.
-- **No state cache**: every Alpaca property read fetches a fresh `state` snapshot
-  from the ESP over the serial link (like the firmware reads the motors
-  directly).
+- **Snapshot state cache (PERF01)**: STATE and CONFIG_GET reads go through
+  session-owned snapshot caches with per-consumer freshness (the UI, the Alpaca
+  operational properties and PulseGuiding each use their own maximum age), so
+  concurrent consumers share one serial round-trip per freshness window.
 - **UDP discovery** for Alpaca (port 32227), so clients can find the server.
 
 ---
@@ -110,7 +111,7 @@ calling `mount` through **Wails bindings** (no HTTP). See the
 
 *Historical migration record (MOUNT v2 → v3).* The tables below describe the v2
 firmware's init and the commands that migrated to the gateway; the v2 command names
-(`CONFIG_UTC`, `LIMITS`, `MOVE`, `GOTO`, …) are historical. The current MOUNT v3
+(`CONFIG_UTC`, `LIMITS`, `MOVE`, `GOTO`, …) are historical. The current MOUNT v5
 catalog is authoritative in
 [`mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/specifications/PROTO01_SPECIFICATION.md).
 Inventory of what the firmware currently initialises/exposes and what falls to the

@@ -99,12 +99,17 @@ npm test            # node --test (auto-discovers test/**/*.test.js)
 
 ## Integration test compilation (no hardware execution)
 
-Compile the integration suites (and vet them) without running any hardware scenario:
+Compile the integration suites (and vet them) without running any hardware scenario.
+The `go test -c` form compiles the test binaries to temporary paths outside the
+repository and does **not** run them — `test/alpaca` defines `TestMain` (preflight),
+which performs HTTP even with `-run '^$'`, so `go test -run '^$'` is not hardware-free:
 
 ```sh
 go vet -tags integration ./test/...
-go test -tags integration -run '^$' ./test/alpaca/...
-go test -tags integration -run '^$' ./test/cdc/...
+mkdir -p /tmp/mount_panel_test_build
+go test -c -tags integration -o /tmp/mount_panel_test_build/alpaca.test ./test/alpaca/
+go test -c -tags integration -o /tmp/mount_panel_test_build/cdc.test    ./test/cdc/
+# do NOT execute alpaca.test / cdc.test — they require a live gateway + mount
 ```
 
 ## Alpaca integration tests
@@ -121,7 +126,7 @@ PulseGuide assertions pass regardless; the MoveAxis assertions are the red signa
 ## Direct CDC integration tests
 
 `test/cdc/` connects the production `mountproto` client and `mount` model (including
-the A3 renewal worker) directly to a live MOUNT v3 firmware over USB CDC-ACM. It must
+the A3 renewal worker) directly to a live MOUNT v5 firmware over USB CDC-ACM. It must
 **not** run concurrently with the Alpaca integration suite (which runs `go run .` and
 owns the serial port) — run the two suites in separate phases.
 
@@ -190,7 +195,7 @@ serial port — never run them concurrently.
 ### Prerequisites (verify before any hardware stage)
 
 - **Hardware/firmware:** one ESP32-S3 mount powered (12 V rail for the TMC drivers, 5.5 V
-  logic); MOUNT v3 firmware flashed (`make flash` in `mount_firmware`); USB CDC-ACM on the
+  logic); MOUNT v5 firmware flashed (`make flash` in `mount_firmware`); USB CDC-ACM on the
   native SoC port (`/dev/cu.usbmodem*`, VID 0x303A), not the CH343 console UART.
 - **Profile selection:** the connected device must match its build. `device_id` ↔ build:
   `H300` (German), `bft` (fork), `monturita` (German). Use

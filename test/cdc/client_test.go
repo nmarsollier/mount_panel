@@ -4,6 +4,8 @@ package cdc
 
 import (
 	"testing"
+
+	"github.com/nmarsollier/mount_panel/internal/mountproto"
 )
 
 // TestHandshakeCaps verifies the production client's handshake and CAPS decode
@@ -12,8 +14,8 @@ import (
 func TestHandshakeCaps(t *testing.T) {
 	c := detectMount(t)
 	ident := c.Identity()
-	if ident.Proto != 4 {
-		t.Fatalf("proto = %d, want 4", ident.Proto)
+	if ident.Proto != mountproto.ProtoVersion {
+		t.Fatalf("proto = %d, want %d (mountproto.ProtoVersion)", ident.Proto, mountproto.ProtoVersion)
 	}
 	if ident.DeviceType != 0 {
 		t.Fatalf("device_type = %d, want 0 (mount)", ident.DeviceType)
@@ -28,6 +30,18 @@ func TestHandshakeCaps(t *testing.T) {
 	if caps.Caps.MaxSlewDps <= 0 || caps.Caps.MaxContinuousDps <= 0 {
 		t.Fatalf("non-positive velocity ceilings: max_slew=%v max_continuous=%v",
 			caps.Caps.MaxSlewDps, caps.Caps.MaxContinuousDps)
+	}
+	// Effective manual capability (CAPS field 15, MOUNT v5). The generic protocol
+	// contract permits zero (manual capability unavailable) and bounds the field by
+	// the continuous ceiling; the three current physical profiles all report the
+	// profile-owned effective ceiling 2.0 deg/s (an independent expectation, not a
+	// duplicated production parameter).
+	if caps.Caps.MaxManualDps < 0 || caps.Caps.MaxManualDps > caps.Caps.MaxContinuousDps {
+		t.Fatalf("inconsistent manual capability: manual=%v continuous=%v",
+			caps.Caps.MaxManualDps, caps.Caps.MaxContinuousDps)
+	}
+	if caps.Caps.MaxManualDps != 2.0 {
+		t.Fatalf("max_manual_dps = %v, want 2.0 for the current physical profiles", caps.Caps.MaxManualDps)
 	}
 	if caps.Caps.RaDefMin >= caps.Caps.RaDefMax || caps.Caps.DecDefMin >= caps.Caps.DecDefMax {
 		t.Fatalf("invalid default limits: ra [%v,%v] dec [%v,%v]",

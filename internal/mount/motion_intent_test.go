@@ -94,12 +94,6 @@ func (p *commandPort) Write(b []byte) (int, error) {
 	req := strings.TrimRight(string(b), "\n")
 	parts := strings.Split(req, ",")
 	cmd, _ := strconv.ParseUint(parts[0], 10, 32)
-	if uint32(cmd) == mountproto.CmdMoveAxisRenew {
-		select {
-		case p.renewSeen <- struct{}{}:
-		default:
-		}
-	}
 	result, respFields := p.respond(uint32(cmd), parts[2:])
 	resp := []string{parts[0], parts[1], strconv.Itoa(int(result))}
 	resp = append(resp, respFields...)
@@ -107,6 +101,14 @@ func (p *commandPort) Write(b []byte) (int, error) {
 	p.written = append(p.written, b...)
 	p.responses = append(p.responses, strings.Join(resp, ",")+"\n")
 	p.mu.Unlock()
+	// Notify after the request history is committed and mu released, so a consumer
+	// that observes renewSeen is guaranteed to see the renewal request in sent().
+	if uint32(cmd) == mountproto.CmdMoveAxisRenew {
+		select {
+		case p.renewSeen <- struct{}{}:
+		default:
+		}
+	}
 	select {
 	case p.respCh <- struct{}{}:
 	default:

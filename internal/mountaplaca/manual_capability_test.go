@@ -79,14 +79,17 @@ func restoreInstance(prev *mount.Mount, c *mountproto.Client) {
 	mount.SetInstance(prev)
 }
 
-func runHandler(h gin.HandlerFunc, query string) *alpaca.Response {
+func runHandler(t *testing.T, h gin.HandlerFunc, query string) *alpaca.Response {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(w)
 	ctx.Request = httptest.NewRequest("GET", "/?"+query, nil)
 	h(ctx)
 	var r alpaca.Response
-	_ = json.Unmarshal(w.Body.Bytes(), &r)
+	if err := json.Unmarshal(w.Body.Bytes(), &r); err != nil {
+		t.Fatalf("handler returned malformed JSON: %v (body=%q)", err, w.Body.String())
+	}
 	return &r
 }
 
@@ -96,9 +99,9 @@ func runHandler(h gin.HandlerFunc, query string) *alpaca.Response {
 func TestAxisRatesUnavailableReturnsEmpty(t *testing.T) {
 	prev := mount.Get()
 	c := setCapableMount(0.0)
-	defer restoreInstance(prev, c)
+	t.Cleanup(func() { restoreInstance(prev, c) })
 
-	r := runHandler(getAxisRates, "")
+	r := runHandler(t, getAxisRates, "")
 	if r.ErrorNumber != 0 {
 		t.Fatalf("ErrorNumber=%d, want 0", r.ErrorNumber)
 	}
@@ -114,8 +117,9 @@ func TestAxisRatesAvailablePublishesCapability(t *testing.T) {
 	for _, cap := range []float64{1.0, 2.0, 3.0} {
 		prev := mount.Get()
 		c := setCapableMount(cap)
+		t.Cleanup(func() { restoreInstance(prev, c) })
 
-		r := runHandler(getAxisRates, "")
+		r := runHandler(t, getAxisRates, "")
 		if r.ErrorNumber != 0 {
 			t.Errorf("ErrorNumber=%d, want 0 (cap %v)", r.ErrorNumber, cap)
 			continue
@@ -124,7 +128,6 @@ func TestAxisRatesAvailablePublishesCapability(t *testing.T) {
 		if string(r.Value) != want {
 			t.Errorf("AxisRates Value = %s, want %s (cap %v)", string(r.Value), want, cap)
 		}
-		restoreInstance(prev, c)
 	}
 }
 
@@ -133,9 +136,9 @@ func TestAxisRatesAvailablePublishesCapability(t *testing.T) {
 func TestCanMoveAxisZeroCapability(t *testing.T) {
 	prev := mount.Get()
 	c := setCapableMount(0.0)
-	defer restoreInstance(prev, c)
+	t.Cleanup(func() { restoreInstance(prev, c) })
 
-	r := runHandler(getCanMoveAxis, "Axis=0")
+	r := runHandler(t, getCanMoveAxis, "Axis=0")
 	if r.ErrorNumber != 0 {
 		t.Fatalf("ErrorNumber=%d, want 0", r.ErrorNumber)
 	}
@@ -153,9 +156,9 @@ func TestCanMoveAxisZeroCapability(t *testing.T) {
 func TestCanMoveAxisPositiveCapability(t *testing.T) {
 	prev := mount.Get()
 	c := setCapableMount(2.0)
-	defer restoreInstance(prev, c)
+	t.Cleanup(func() { restoreInstance(prev, c) })
 
-	r := runHandler(getCanMoveAxis, "Axis=0")
+	r := runHandler(t, getCanMoveAxis, "Axis=0")
 	if r.ErrorNumber != 0 {
 		t.Fatalf("ErrorNumber=%d, want 0", r.ErrorNumber)
 	}

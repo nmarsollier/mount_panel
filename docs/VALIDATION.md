@@ -23,7 +23,7 @@ a live mount) is the owner-performed ASTRO01.7.5.5 step and is tracked separatel
 
 ## Protocol client validation
 
-- Scope: literal-wire tests for all 18 MOUNT v3 commands, CAPS/STATE/CONFIG_GET
+- Scope: literal-wire tests for all 17 MOUNT v5 commands, CAPS/STATE/CONFIG_GET
   decoding, handshake, MoveAxis authorization id, combined `MOVE_AXIS_RENEW`
   outcomes, result-code mapping, non-finite/invalid-axis rejection.
 - Command: `go test ./internal/mountproto/...`.
@@ -65,7 +65,7 @@ a live mount) is the owner-performed ASTRO01.7.5.5 step and is tracked separatel
 
 ## SQLite event validation
 
-- Scope: mount command/response/sensor payloads against the MOUNT v3 event schema
+- Scope: mount command/response/sensor payloads against the MOUNT v5 event schema
   (column/placeholder counts, bound-argument order).
 - Command: `go test ./internal/events/...`.
 - Status: **validated** (schema 2→3 drop-and-rebuild; no migration).
@@ -82,7 +82,7 @@ a live mount) is the owner-performed ASTRO01.7.5.5 step and is tracked separatel
 ## Integrated firmware communication validation
 
 - **Pending** (ASTRO01.7.5.5): build + unit test + CDC against a live mount, the
-  gateway exercising the MOUNT v3 client (incompatible versions, reset/reconnect,
+  gateway exercising the MOUNT v5 client (incompatible versions, reset/reconnect,
   malformed/fragmented/oversized lines, stale responses, same-ID collisions,
   unknown-outcome handling). This is distinct from the current development
   checkpoint.
