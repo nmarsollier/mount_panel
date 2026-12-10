@@ -226,7 +226,7 @@ func childInsert(s *statements, r row) (*sql.Stmt, []any) {
 			d.Family, d.MsgID,
 			d.RaMin, d.RaMax, d.DecMin, d.DecMax,
 			d.RaDeg, d.DecDeg,
-			d.RaVelocityDps, d.DecVelocityDps, d.MaxExpectedDps,
+			d.RaVelocityDps, d.DecVelocityDps,
 			d.Axis, d.VelocityDps, d.DurationMs,
 			d.RaAuthID, d.DecAuthID,
 		}

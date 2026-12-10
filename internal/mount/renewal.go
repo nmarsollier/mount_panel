@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
-	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
 // renewalCadence is the nominal interval between admitted renewals (D24). The
@@ -89,39 +88,32 @@ func (w *renewalWorker) run(m *Mount) {
 	}
 }
 
-// renew issues one combined renewal when any authorization is active and no global
-// STOP is pending. The per-axis compare-and-apply outcome is applied inside the
-// transport's serialized boundary (the post-response hook), bound to the sent
-// authorization identities and the originating session. It skips rather than
-// errors when there is nothing to renew or while a STOP is pending.
+// renew issues one combined renewal when any authorization is active, serialized
+// under opMu with every other firmware operation. The per-axis compare-and-apply
+// outcome is applied as a direct, session-bound write under opMu, bound to the sent
+// authorization identities and the originating session. It skips rather than errors
+// when there is nothing to renew or when the session has been replaced.
 func (w *renewalWorker) renew(m *Mount) {
-	if sessionDead(w.c) || !m.current(w.c) || m.stopPending() {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	if sessionDead(w.c) || !m.current(w.c) {
 		return
 	}
 	ra, dec := m.currentAuthIDs(w.c)
 	if ra == 0 && dec == 0 {
 		return
 	}
-	_, _, err := w.c.MoveAxisRenew(ra, dec, mountproto.RequestHooks{
-		Admit: func() error {
-			if sessionDead(w.c) || !m.current(w.c) || m.stopPending() {
-				return errIntentInvalidated
-			}
-			return nil
-		},
-		OnResponse: func(resp *proto.CSVResponse) {
-			m.applyRenewalOutcome(w.c, ra, dec, resp)
-		},
-	})
+	raOut, decOut, err := w.c.MoveAxisRenew(ra, dec)
 	if err != nil {
-		// A local admission veto (errIntentInvalidated/errNotConnected) is not a
-		// session failure; handshake_required invalidates the logical session via the
-		// established handler; a terminal/ambiguous transport failure tears the
-		// session down through c.fail()/watch; a command-level rejection or malformed
-		// response leaves the session intact and is retried next tick. No movement is
-		// ever reissued here.
+		// A not-connected veto is not a session failure; handshake_required invalidates
+		// the logical session via the established handler; a terminal/ambiguous
+		// transport failure tears the session down through c.fail()/watch; a
+		// command-level rejection or malformed response leaves the session intact and
+		// is retried next tick. No movement is ever reissued here.
 		m.onSessionError(w.c, err)
+		return
 	}
+	m.applyRenewalOutcome(w.c, ra, dec, raOut, decOut)
 }
 
 // resetTimer re-arms a timer for the full cadence, draining a fired-but-unconsumed

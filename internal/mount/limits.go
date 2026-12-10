@@ -7,6 +7,8 @@ import "github.com/nmarsollier/mount_panel/internal/mountproto"
 // position" actions reimplement the removed v2 LIMITS operations as a CONFIG_LIMITS
 // read-modify-write against the current mechanical position and limits.
 func (m *Mount) SetLimits(param string) error {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	c, err := m.getConn()
 	if err != nil {
 		return err
@@ -62,11 +64,11 @@ func (m *Mount) setLimitFromCurrent(c *mountproto.Client, param string) error {
 	if !m.current(c) {
 		return errNotConnected
 	}
-	s, err := m.loadState(c)
+	s, err := m.loadStateLocked(c)
 	if err != nil {
 		return err
 	}
-	cfg, err := m.loadConfig(c)
+	cfg, err := m.loadConfigLocked(c)
 	if err != nil {
 		return err
 	}

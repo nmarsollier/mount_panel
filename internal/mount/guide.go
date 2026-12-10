@@ -4,9 +4,8 @@ package mount
 // 2 East, 3 West) for the given duration in milliseconds. The gateway translates
 // the astronomical direction to a mechanical axis and signed correction velocity
 // via the ASTRO01.6 guide-direction transform (D34), using the captured session's
-// caps and position. The captured intent is validated at transport admission, so a
-// concurrent global STOP / tracking disable vetoes the pulse rather than emitting a
-// correction after the intent was invalidated.
+// caps and a fresh position read under opMu. The whole operation is serialized under
+// opMu, so a concurrent STOP/tracking disable cannot interleave with the pulse.
 func (m *Mount) PulseGuide(direction, durationMs int) error {
 	if direction < 0 || direction > 3 {
 		return invalidValue("Invalid guide direction")
@@ -14,11 +13,13 @@ func (m *Mount) PulseGuide(direction, durationMs int) error {
 	if durationMs <= 0 || durationMs > 30000 {
 		return invalidValue("Duration out of range (1-30000 ms)")
 	}
-	cap, err := m.captureMotionIntent()
-	if err != nil {
-		return err
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	cap := m.captureSession()
+	if cap.c == nil {
+		return errNotConnected
 	}
-	s, err := m.readState(cap.c, cap.stateCache, alpacaFreshness)
+	s, err := m.loadStateLocked(cap.c)
 	if err != nil {
 		return err
 	}
@@ -34,7 +35,7 @@ func (m *Mount) PulseGuide(direction, durationMs int) error {
 	if !ok {
 		return invalidValue("Invalid guide direction")
 	}
-	if err := cap.c.PulseGuide(uint8(axis), velocityDps, uint32(durationMs), m.motionHooks(cap.c, cap.epoch)); err != nil {
+	if err := cap.c.PulseGuide(uint8(axis), velocityDps, uint32(durationMs)); err != nil {
 		m.onSessionError(cap.c, err)
 		return err
 	}

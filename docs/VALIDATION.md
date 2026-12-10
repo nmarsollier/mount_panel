@@ -105,6 +105,21 @@ a live mount) is the owner-performed ASTRO01.7.5.5 step and is tracked separatel
   vet, focused and full race-enabled regression, full regression). A race-enabled pass
   does not establish exhaustive concurrency correctness, and a Go pass does not establish
   physical CDC timing; those remain the ASTRO01.7.5.5 and physical-validation scope.
+- **ASTRO01.7.5.5** — in progress (open). Owner-executed **non-hardware** validation
+  (recorded, not claimed as integration/physical/historical equivalence):
+  - `node --test` (Node v26.0.0): 25 passed, 0 failed, 0 skipped, 0 cancelled.
+  - `go test -count=1 ./...`: all 16 test-bearing packages passed.
+  - `go test -race -count=1 ./internal/...`: all 16 packages passed, no data races.
+  - AMB / EAF / FAN suites passed.
+  The frontend `node --test test/` invocation failed with `MODULE_NOT_FOUND` (test-runner
+  invocation issue, not a product defect); the script is now `node --test` (auto-discovery).
+  E535 was then **reproduced** by the owner (`npm test`: 27 tests, 2 E535 regressions failed),
+  a narrowly-scoped production correction applied (`parseLocation` reads the canonical
+  `elevation` field), and **owner-validated** (`npm test`: 27/27 passed). Both hardware
+  integration suites also compile (`go test -c -tags integration` for `./test/alpaca/` and
+  `./test/cdc/`). E532/E533/E534 and the
+  owner-observed movement regressions remain open; real Wails-binding + settings-persistence
+  integration and the Alpaca/CDC hardware and real-UI browser integration remain outstanding.
 
 ## References
 

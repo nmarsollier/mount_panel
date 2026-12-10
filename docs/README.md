@@ -19,6 +19,9 @@ references the central documents.
 
 ## Gateway-specific documentation
 
+- [`analysis/ASTRO01_GOCP0_GATEWAY_MIGRATION_ANALYSIS.md`](analysis/ASTRO01_GOCP0_GATEWAY_MIGRATION_ANALYSIS.md) —
+  the ongoing MOUNT v4 gateway migration analysis (GO-CP0 design, opMu architecture, protocol and
+  consumer migration inventories, and the GO-CP1…GO-CP5 implementation records).
 - [`audit/PERF01_DESIGN.md`](audit/PERF01_DESIGN.md) — shared state-cache design and
   implementation record (the canonical contract is
   `mount_firmware/docs/specifications/PERF01.md`).

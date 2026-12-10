@@ -38,3 +38,27 @@ func TestPulseGuideDuringGoto(t *testing.T) {
 		t.Error("left pulse-guiding active")
 	}
 }
+
+// TestGotoDuringGuiding verifies a GOTO issued while a timed correction is active on
+// a maintained base is admitted (SLEW_AND_TRACK) and preserves the maintained base.
+func TestGotoDuringGuiding(t *testing.T) {
+	c := newTestClient(t)
+	setupSiteTime(t, c)
+	c.putOK(t, "tracking", url.Values{"Tracking": {"true"}}, nil)
+	waitTracking(t, c, true)
+
+	// Start a long guide pulse and confirm it is active.
+	c.putOK(t, "pulseguide", url.Values{"Direction": {"0"}, "Duration": {"2000"}}, nil)
+	if !mustBool(t, c, "ispulseguiding") {
+		t.Fatal("guide pulse not active before the goto")
+	}
+
+	// GOTO while the pulse is active.
+	final := gotoArrival(t, c, 6.0, -60.0)
+	assertAngularClose(t, final.ra, final.dec, 6.0, -60.0, reportedPosDeg, "goto during guiding")
+
+	// Maintained tracking is preserved across the goto.
+	if !mustBool(t, c, "tracking") {
+		t.Error("maintained tracking lost by goto during guiding")
+	}
+}

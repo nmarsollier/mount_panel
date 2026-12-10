@@ -11,7 +11,10 @@ import (
 )
 
 func TestControlRestObserveAlpaca(t *testing.T) {
-	t.Skip("requires firmware /api/status (port 80); the Alpaca equivalent is devicestate")
+	// The v2 firmware debug REST /api/status endpoint was removed in MOUNT v3; the
+	// gateway's management/device-state surface replaces it. The Alpaca-level state
+	// consistency is covered by TestDeviceStateMatchesIndividual / TestDeviceStateValueTypes.
+	t.Skip("removed v2 /api/status endpoint; superseded by the gateway device-state surface")
 }
 
 func TestSlowClientDoesNotBlockService(t *testing.T) {

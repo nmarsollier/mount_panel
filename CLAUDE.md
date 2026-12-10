@@ -38,6 +38,12 @@ Shared requirements, decisions, contracts and the historical audit are
 authoritative in `mount_firmware`; when a requirement affects both repositories or
 inspection of firmware behaviour is mandatory, read the central documentation.
 
+**Placement is by component ownership, not the working directory.** Gateway-specific analyses and
+design records (e.g. the GO-CP migration analysis under `docs/analysis/`) live in this repository's
+`docs/`; cross-component documents — the ASTRO01 audit, the roadmap, the product architecture, the ADRs
+and the protocol specifications — live in `mount_firmware/docs/`. Place or move documentation by who
+owns it, regardless of the current working directory.
+
 ## Project definition
 
 - Desktop gateway and UI for the mount (the `mount_firmware` firmware), which
@@ -127,6 +133,17 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
   "best practices". Only when they implement the **strategy** pattern for real.
 - **No swagger, no coverage.** There are Alpaca integration tests in
   `test/alpaca` (build tag `integration`), separate from the functional code.
+- **Validation during implementation.** The agent is authorized to run complete
+  hardware-free Go build and regression validation — `go build ./...`,
+  `go vet ./...`, `go test ./...`, `go test -race ./...`, plus frontend
+  `node --test` when frontend changes are involved — and should run them when
+  appropriate after implementation and before checkpoint delivery, without
+  repeating suites whose sources have not changed. The incremental restriction
+  (compile only the affected components, run only the directly relevant tests)
+  remains in effect for **firmware C** only. The owner executes the complete
+  regression suites at checkpoint acceptance and final integration; owner
+  acceptance remains mandatory for checkpoint closure. Authoritative policy:
+  `mount_firmware/docs/VALIDATION.md`.
 - **GIN** for HTTP, following the pattern of the reference repo
   `nmarsollier/resourcesgo`: `engine` singleton in `alpaca`, an
   `Init`/`init<Endpoint>` that registers the routes + a `get<X>`/`post<X>`

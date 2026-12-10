@@ -8,39 +8,28 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-// TrackingStart establishes a maintained tracking session with the given signed
-// base velocities and the dimensioning max_expected_velocity_dps. The firmware
-// validates the complete candidate before any side effect.
-func (c *Client) TrackingStart(raVelocityDps, decVelocityDps, maxExpectedDps float64, hooks ...RequestHooks) error {
-	fields, err := f64s(raVelocityDps, decVelocityDps, maxExpectedDps)
+// Tracking establishes or updates the maintained tracking session with the given
+// signed base velocities (the unified TRACKING command, id 6). From REST it
+// establishes a new session; from TRACKING it updates the base velocities while
+// preserving the admitted manual and timed components. The firmware validates the
+// complete candidate before any side effect.
+func (c *Client) Tracking(raVelocityDps, decVelocityDps float64) error {
+	fields, err := f64s(raVelocityDps, decVelocityDps)
 	if err != nil {
 		return err
 	}
 	payload := &events.MountCommand{
 		RaVelocityDps:  &raVelocityDps,
 		DecVelocityDps: &decVelocityDps,
-		MaxExpectedDps: &maxExpectedDps,
 	}
-	_, _, err = c.request(context.Background(), CmdTrackingStart, fields, payload, nil, hooks...)
-	return err
-}
-
-// TrackingUpdate hot-updates the base velocities of the active tracking session.
-// Refused by the firmware unless TRACKING (INVALID_STATE).
-func (c *Client) TrackingUpdate(raVelocityDps, decVelocityDps float64, hooks ...RequestHooks) error {
-	fields, err := f64s(raVelocityDps, decVelocityDps)
-	if err != nil {
-		return err
-	}
-	payload := &events.MountCommand{RaVelocityDps: &raVelocityDps, DecVelocityDps: &decVelocityDps}
-	_, _, err = c.request(context.Background(), CmdTrackingUpdate, fields, payload, nil, hooks...)
+	_, _, err = c.request(context.Background(), CmdTracking, fields, payload, nil)
 	return err
 }
 
 // TrackingStop closes the active tracking session. Refused by the firmware unless
 // TRACKING (INVALID_STATE).
-func (c *Client) TrackingStop(hooks ...RequestHooks) error {
-	_, _, err := c.request(context.Background(), CmdTrackingStop, nil, nil, nil, hooks...)
+func (c *Client) TrackingStop() error {
+	_, _, err := c.request(context.Background(), CmdTrackingStop, nil, nil, nil)
 	return err
 }
 
@@ -49,7 +38,7 @@ func (c *Client) TrackingStop(hooks ...RequestHooks) error {
 // authorization; zero cancels and invalidates it. The returned id is the
 // originating transaction id, which the firmware reuses as the authorization id
 // (D30): pass it to MoveAxisRenew to renew the authorization.
-func (c *Client) MoveAxis(axis uint8, velocityDps float64, hooks ...RequestHooks) (authID uint32, err error) {
+func (c *Client) MoveAxis(axis uint8, velocityDps float64) (authID uint32, err error) {
 	if axis > 1 {
 		return 0, invalidRequest("invalid axis %d", axis)
 	}
@@ -62,7 +51,7 @@ func (c *Client) MoveAxis(axis uint8, velocityDps float64, hooks ...RequestHooks
 		return 0, err
 	}
 	payload := &events.MountCommand{Axis: uint32Ptr(uint32(axis)), VelocityDps: &velocityDps}
-	resp, _, err := c.request(context.Background(), CmdMoveAxis, []string{axS, vS}, payload, nil, hooks...)
+	resp, _, err := c.request(context.Background(), CmdMoveAxis, []string{axS, vS}, payload, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -106,7 +95,7 @@ func renewOutcomeValue(s string) (uint8, bool) {
 	return o, true
 }
 
-func (c *Client) MoveAxisRenew(raAuthID, decAuthID uint32, hooks ...RequestHooks) (raOutcome, decOutcome uint8, err error) {
+func (c *Client) MoveAxisRenew(raAuthID, decAuthID uint32) (raOutcome, decOutcome uint8, err error) {
 	raS, err := u32s(raAuthID)
 	if err != nil {
 		return 0, 0, err
@@ -122,7 +111,7 @@ func (c *Client) MoveAxisRenew(raAuthID, decAuthID uint32, hooks ...RequestHooks
 			return nil, &ProtocolError{Msg: "invalid renewal outcome fields"}
 		}
 		return [2]uint8{ra, dec}, nil
-	}, hooks...)
+	})
 	if err != nil {
 		return 0, 0, err
 	}

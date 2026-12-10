@@ -81,6 +81,9 @@ CREATE TABLE IF NOT EXISTS event_mount_command (
     dec_deg          REAL,
     ra_velocity_dps  REAL,
     dec_velocity_dps REAL,
+    -- max_expected_dps is retained in the table (never written) so the MOUNT v4
+    -- migration does not bump schemaVersion and drop the audit history; the v4
+    -- commands no longer carry it, so the INSERT omits it and the column stays NULL.
     max_expected_dps REAL,
     axis             INTEGER,
     velocity_dps     REAL,
@@ -210,7 +213,7 @@ const insertAlpacaCommandSQL = `INSERT INTO event_alpaca_command (event_id, meth
 
 const insertAlpacaResponseSQL = `INSERT INTO event_alpaca_response (event_id, status, error_number, error_message, client_transaction_id, server_transaction_id, value) VALUES (?, ?, ?, ?, ?, ?, ?)`
 
-const insertMountCommandSQL = `INSERT INTO event_mount_command (event_id, family, msg_id, ra_min, ra_max, dec_min, dec_max, ra_deg, dec_deg, ra_velocity_dps, dec_velocity_dps, max_expected_dps, axis, velocity_dps, duration_ms, ra_auth_id, dec_auth_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertMountCommandSQL = `INSERT INTO event_mount_command (event_id, family, msg_id, ra_min, ra_max, dec_min, dec_max, ra_deg, dec_deg, ra_velocity_dps, dec_velocity_dps, axis, velocity_dps, duration_ms, ra_auth_id, dec_auth_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 const insertMountResponseSQL = `INSERT INTO event_mount_response (event_id, family, msg_id, ok, error, boot_id, proto, device_type, device_id, name, firmware_version, capabilities_json, state, ra_deg, dec_deg, tracking_maintained, move_axis_ra_active, move_axis_dec_active, pulse_guide_ra_active, pulse_guide_dec_active, at_home, position_uncertain, power, operation_id, positioning_completed, termination_reason, config_rev, ra_velocity_dps, dec_velocity_dps, ra_min, ra_max, dec_min, dec_max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 

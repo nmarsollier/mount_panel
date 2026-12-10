@@ -45,7 +45,7 @@ func TestAbortSlewMaintainedManualCorrection(t *testing.T) {
 		t.Fatalf("AbortSlew: %v", err)
 	}
 	if got := p.sent(); got != "2,1\n10,2,0,0\n" {
-		t.Fatalf("wire = %q, want fresh STATE then MOVE_AXIS(0,0), no STOP/TRACKING_START", got)
+		t.Fatalf("wire = %q, want fresh STATE then MOVE_AXIS(0,0), no STOP/TRACKING", got)
 	}
 }
 
@@ -60,8 +60,8 @@ func TestAbortSlewMaintainedTimedCorrection(t *testing.T) {
 	if err := m.AbortSlew(); err != nil {
 		t.Fatalf("AbortSlew: %v", err)
 	}
-	if got := p.sent(); got != "2,1\n13,2\n2,3\n6,4,0.004178074,0,2.5\n" {
-		t.Fatalf("wire = %q, want STOP then fresh STATE then TRACKING_START", got)
+	if got := p.sent(); got != "2,1\n13,2\n2,3\n6,4,0.004178074,0\n" {
+		t.Fatalf("wire = %q, want STOP then fresh STATE then TRACKING", got)
 	}
 }
 
@@ -72,7 +72,7 @@ func TestAbortSlewManualOnly(t *testing.T) {
 		t.Fatalf("AbortSlew: %v", err)
 	}
 	if got := p.sent(); got != "2,1\n13,2\n" {
-		t.Fatalf("wire = %q, want fresh STATE then STOP, no TRACKING_START", got)
+		t.Fatalf("wire = %q, want fresh STATE then STOP, no TRACKING", got)
 	}
 }
 
@@ -83,7 +83,7 @@ func TestAbortSlewFiniteSlew(t *testing.T) {
 		t.Fatalf("AbortSlew: %v", err)
 	}
 	if got := p.sent(); got != "2,1\n13,2\n" {
-		t.Fatalf("wire = %q, want fresh STATE then STOP, no TRACKING_START", got)
+		t.Fatalf("wire = %q, want fresh STATE then STOP, no TRACKING", got)
 	}
 }
 
@@ -112,7 +112,7 @@ func TestAbortSlewPrerequisiteFresh(t *testing.T) {
 		t.Fatalf("AbortSlew: %v", err)
 	}
 	if got := p.sent(); got != "2,1\n2,2\n13,3\n" {
-		t.Fatalf("wire = %q, want cached STATE, fresh STATE, then STOP (no TRACKING_START)", got)
+		t.Fatalf("wire = %q, want cached STATE, fresh STATE, then STOP (no TRACKING)", got)
 	}
 }
 
@@ -129,7 +129,7 @@ func TestAbortSlewSafetyTermination(t *testing.T) {
 				t.Fatalf("AbortSlew: %v", err)
 			}
 			if got := p.sent(); got != "2,1\n13,2\n2,3\n" {
-				t.Fatalf("wire = %q, want STOP then fresh STATE, no TRACKING_START after termination", got)
+				t.Fatalf("wire = %q, want STOP then fresh STATE, no TRACKING after termination", got)
 			}
 		})
 	}
@@ -146,22 +146,22 @@ func TestAbortSlewPositionUncertain(t *testing.T) {
 		t.Fatalf("AbortSlew: %v", err)
 	}
 	if got := p.sent(); got != "2,1\n13,2\n2,3\n" {
-		t.Fatalf("wire = %q, want STOP then fresh STATE, no TRACKING_START when uncertain", got)
+		t.Fatalf("wire = %q, want STOP then fresh STATE, no TRACKING when uncertain", got)
 	}
 }
 
-// Case 15: TRACKING_START restoration failure is surfaced, not silent.
+// Case 15: TRACKING restoration failure is surfaced, not silent.
 func TestAbortSlewFailedRestore(t *testing.T) {
 	m, p := newAbortMount(t,
 		stateRespFlags(1, 2, 1, 0, 0, 1, 0, 0, 1, 42, 0),
 		"13,2,0\n",
 		stateRespFlags(3, 0, 0, 0, 0, 0, 0, 0, 1, 42, 2),
-		"6,4,11\n", // TRACKING_START → INVALID_STATE
+		"6,4,11\n", // TRACKING → INVALID_STATE
 	)
 	if err := m.AbortSlew(); err == nil {
-		t.Fatal("AbortSlew did not surface the TRACKING_START failure")
+		t.Fatal("AbortSlew did not surface the TRACKING failure")
 	}
-	if got := p.sent(); got != "2,1\n13,2\n2,3\n6,4,0.004178074,0,2.5\n" {
+	if got := p.sent(); got != "2,1\n13,2\n2,3\n6,4,0.004178074,0\n" {
 		t.Fatalf("wire = %q", got)
 	}
 }
@@ -173,11 +173,11 @@ func TestAbortSlewAmbiguousStop(t *testing.T) {
 		t.Fatal("AbortSlew did not surface the ambiguous STOP failure")
 	}
 	if got := p.sent(); got != "2,1\n13,2\n" {
-		t.Fatalf("wire = %q, want fresh STATE then STOP, no TRACKING_START", got)
+		t.Fatalf("wire = %q, want fresh STATE then STOP, no TRACKING", got)
 	}
 }
 
-// Power loss before potential restoration — no TRACKING_START.
+// Power loss before potential restoration — no TRACKING.
 func TestAbortSlewPowerLoss(t *testing.T) {
 	m, p := newAbortMount(t,
 		stateRespFlags(1, 2, 1, 0, 0, 1, 0, 0, 1, 42, 0),
@@ -188,7 +188,7 @@ func TestAbortSlewPowerLoss(t *testing.T) {
 		t.Fatalf("AbortSlew: %v", err)
 	}
 	if got := p.sent(); got != "2,1\n13,2\n2,3\n" {
-		t.Fatalf("wire = %q, want no TRACKING_START (power loss)", got)
+		t.Fatalf("wire = %q, want no TRACKING (power loss)", got)
 	}
 }
 
@@ -204,7 +204,7 @@ func TestAbortSlewLifecycleMismatch(t *testing.T) {
 		t.Fatalf("AbortSlew: %v", err)
 	}
 	if got := p.sent(); got != "2,1\n13,2\n2,3\n" {
-		t.Fatalf("wire = %q, want no TRACKING_START (lifecycle mismatch)", got)
+		t.Fatalf("wire = %q, want no TRACKING (lifecycle mismatch)", got)
 	}
 }
 

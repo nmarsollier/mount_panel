@@ -1,39 +1,61 @@
 package mount
 
-import "github.com/nmarsollier/mount_panel/internal/mountproto"
-
 // SetTracking enables or disables maintained tracking at the currently selected
-// rate. Enable is a motion operation (captured intent, admission-validated);
-// disable is a global invalidator: it advances the intent epoch and clears both
-// per-axis authorization identities on success (tracking termination, C.5).
+// rate, serialized under opMu. Enable issues the unified TRACKING command (the
+// firmware owns the idempotence: from REST it establishes, from TRACKING it updates
+// base velocities); disable issues TRACKING_STOP and, on success, clears both
+// per-axis authorization identities (tracking termination, C.5). The setter is
+// idempotent: a fresh STATE read short-circuits an enable that is already maintained
+// and a disable at REST/PARKED/manual-only, so no command is issued when the target
+// state is already established. A disable during a finite slew (a SLEW_AND_TRACK
+// positioning phase pending a tracking resume) is surfaced as an error, never
+// silently satisfied.
 func (m *Mount) SetTracking(enabled bool) error {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	c, err := m.getConn()
+	if err != nil {
+		return err
+	}
 	if !enabled {
-		c, err := m.getConn()
+		s, err := m.loadStateLocked(c)
 		if err != nil {
 			return err
 		}
-		if !m.beginInvalidation(c) {
-			return errNotConnected
+		// Idempotent no-op only at REST, PARKED, or a manual-only continuous session
+		// (no maintained base). Never no-op while a finite slew — a SLEW_AND_TRACK
+		// positioning phase — is pending a tracking resume, so a disable is not
+		// silently satisfied while an unwanted continuation is pending.
+		if s.State == "ready" || s.State == "parked" ||
+			(s.State == "tracking" && !s.TrackingMaintained) {
+			return nil
 		}
-		err = c.TrackingStop(mountproto.RequestHooks{OnResponse: m.clearAuth(c)})
-		if err != nil {
+		if err := c.TrackingStop(); err != nil {
 			m.onSessionError(c, err)
 			return err
 		}
+		m.clearAuth(c)
 		m.invalidateState(c)
 		return nil
 	}
 
-	cap, err := m.captureMotionIntent()
+	s, err := m.loadStateLocked(c)
 	if err != nil {
 		return err
 	}
+	if trackingState(s) {
+		// Already maintained: idempotent no-op. A manual-only mechanical TRACKING
+		// session (maintained=false) is not maintained tracking, so it falls through
+		// to the unified TRACKING command, which updates the base velocities while
+		// preserving the manual/timed components.
+		return nil
+	}
 	rate := m.currentTrackingRaRateDps()
-	if err := cap.c.TrackingStart(rate, 0, cap.caps.Caps.MaxContinuousDps, m.motionHooks(cap.c, cap.epoch)); err != nil {
-		m.onSessionError(cap.c, err)
+	if err := c.Tracking(rate, 0); err != nil {
+		m.onSessionError(c, err)
 		return err
 	}
-	m.invalidateState(cap.c)
+	m.invalidateState(c)
 	return nil
 }
 
@@ -46,11 +68,9 @@ func (m *Mount) SelectedTrackingRate() int {
 }
 
 // SetTrackingRate stores a DriveRates value and, if maintained tracking is active,
-// applies it immediately as a hot base-velocity update on the captured session. It
+// applies it immediately as a hot base-velocity update, serialized under opMu. It
 // does not start tracking on its own. The setpoint is stored even when the mount is
-// not connected; the update carries the admission predicate, so a concurrent
-// invalidator (including a pending STOP) vetoes it rather than re-applying a stale
-// rate.
+// not connected.
 func (m *Mount) SetTrackingRate(rate int) error {
 	if rate < 0 || rate > 2 {
 		return invalidValue("Tracking rate out of range [0..2]")
@@ -59,16 +79,18 @@ func (m *Mount) SetTrackingRate(rate int) error {
 	m.selectedTrackingRate = rate
 	m.mu.Unlock()
 
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	cap := m.captureSession()
 	if cap.c == nil {
 		return nil // not connected: only the setpoint is stored
 	}
-	s, err := m.readState(cap.c, cap.stateCache, alpacaFreshness)
+	s, err := m.loadStateLocked(cap.c)
 	if err != nil {
 		return err
 	}
 	if trackingState(s) {
-		if err := cap.c.TrackingUpdate(trackingRaRateDps(rate), 0, m.motionHooks(cap.c, cap.epoch)); err != nil {
+		if err := cap.c.Tracking(trackingRaRateDps(rate), 0); err != nil {
 			m.onSessionError(cap.c, err)
 			return err
 		}

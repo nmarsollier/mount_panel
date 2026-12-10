@@ -35,12 +35,13 @@ func TestGotoFromHome(t *testing.T) {
 // TestNinaCorrectAtDecLimit exercises a NINA correction immediately below the
 // +DEC mechanical limit. That limit is profile-specific (German ±150° vs BFT
 // fork −135..+50°) and the Alpaca bridge does not expose it, so the exact
-// near-boundary case cannot be expressed here. It is covered profile-aware by
-// the firmware CDC suite (test_got_seq.py::test_nina_correct_at_dec_limit); the
-// Alpaca-level "goto then correct" behaviour is covered by
-// TestNinaStyleGotoThenCorrect.
+// near-boundary case cannot be expressed here. The gateway-owned reachability near
+// the boundary is covered profile-aware by the geometry unit tests
+// (TestGermanDecLimitBoundaries, TestForkReverseLimitsAndPeriodicity); the firmware CDC
+// test_got_seq.py is collect_ignore'd (deferred). The Alpaca-level "goto then correct"
+// behaviour is covered by TestNinaStyleGotoThenCorrect.
 func TestNinaCorrectAtDecLimit(t *testing.T) {
-	t.Skip("near-DEC-limit correction is profile-specific; covered by the firmware CDC suite (test_got_seq.py)")
+	t.Skip("near-DEC-limit correction is profile-specific and not exposed via Alpaca; gateway reachability covered by geometry unit tests")
 }
 
 func TestNinaCorrectAcrossMeridian(t *testing.T) {

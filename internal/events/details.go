@@ -41,10 +41,9 @@ type MountCommand struct {
 	// destination (SLEW_TO / SLEW_AND_TRACK)
 	RaDeg *float64
 	DecDeg *float64
-	// tracking (TRACKING_START / TRACKING_UPDATE / SLEW_AND_TRACK)
+	// tracking (TRACKING / SLEW_AND_TRACK)
 	RaVelocityDps  *float64
 	DecVelocityDps *float64
-	MaxExpectedDps *float64
 	// single-axis (MOVE_AXIS / PULSE_GUIDE)
 	Axis       *uint32
 	VelocityDps *float64

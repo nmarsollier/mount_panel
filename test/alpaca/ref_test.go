@@ -52,7 +52,7 @@ func TestFindHomeInTracking(t *testing.T) {
 	for _, rate := range []int{0, 1, 2} {
 		t.Run(uitoa(uint32(rate)), func(t *testing.T) {
 			c := newTestClient(t)
-			c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+			c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTC}}, nil)
 			c.putOK(t, "tracking", url.Values{"Tracking": {"true"}}, nil)
 			c.putOK(t, "trackingrate", url.Values{"TrackingRate": {uitoa(uint32(rate))}}, nil)
 			waitTracking(t, c, true)
@@ -72,5 +72,27 @@ func TestFindHomeMidGoto(t *testing.T) {
 		url.Values{"RightAscension": {"6.0"}, "Declination": {"-60.0"}}, nil)
 	waitSlewing(t, c)
 
+	// FindHome issues SLEW_TO(0,0); finite positioning is rejected during an active
+	// finite positioning operation (SLEWING) per the v4 admission contract, and the
+	// rejection leaves the original operation undisturbed.
+	r, err := c.put("findhome", nil, nil)
+	if err != nil {
+		t.Fatalf("findhome during goto: %v", err)
+	}
+	if r.ErrorNumber != 1035 {
+		t.Errorf("findhome during goto = ErrorNumber %d, want InvalidOperation (1035)", r.ErrorNumber)
+	}
+	if !mustBool(t, c, "slewing") {
+		t.Error("the original goto was disturbed by the rejected findhome")
+	}
+
+	// AbortSlew terminates the original GOTO, then FindHome succeeds.
+	c.putOK(t, "abortslew", nil, nil)
+	waitNotSlewing(t, c)
 	findHome(t, c)
+
+	// HOME does not restore tracking.
+	if mustBool(t, c, "tracking") {
+		t.Error("home should not resume tracking")
+	}
 }

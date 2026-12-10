@@ -1,10 +1,13 @@
 package mount
 
 // MoveAxisBy moves one axis a relative number of axis degrees (positive or
-// negative). The v3 wire has no relative move (D14), so this reimplements the nudge
-// as an absolute slew from the captured session's current mechanical position; the
-// speed parameter is ignored (the firmware uses max_slew_dps). The slew carries the
-// admission predicate, so a concurrent invalidator vetoes it.
+// negative). The v4 wire has no relative move (D14), so this reimplements the nudge
+// as an absolute slew from the current mechanical position read fresh under opMu;
+// the speed parameter is ignored (the firmware uses max_slew_dps). Maintained
+// tracking is preserved via SLEW_AND_TRACK when the maintained intent is active
+// (K.3.152, superseding the GO-CP0 §6 point 8 deferral), otherwise SLEW_TO. No
+// preliminary STOP or TRACKING_STOP is issued. The whole operation is serialized
+// under opMu.
 func (m *Mount) MoveAxisBy(axis string, degrees float64, speed int) error {
 	if axis != "ra" && axis != "dec" {
 		return invalidValue("Axis not supported")
@@ -12,11 +15,13 @@ func (m *Mount) MoveAxisBy(axis string, degrees float64, speed int) error {
 	if !isFinite(degrees) {
 		return invalidValue("Non-finite degrees")
 	}
-	cap, err := m.captureMotionIntent()
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	c, err := m.getConn()
 	if err != nil {
 		return err
 	}
-	s, err := m.readState(cap.c, cap.stateCache, alpacaFreshness)
+	s, err := m.loadStateLocked(c)
 	if err != nil {
 		return err
 	}
@@ -26,10 +31,19 @@ func (m *Mount) MoveAxisBy(axis string, degrees float64, speed int) error {
 	} else {
 		dec += degrees
 	}
-	if err := cap.c.SlewTo(ra, dec, m.motionHooks(cap.c, cap.epoch)); err != nil {
-		m.onSessionError(cap.c, err)
+	if trackingState(s) {
+		err = c.SlewAndTrack(ra, dec, m.currentTrackingRaRateDps(), 0)
+	} else {
+		err = c.SlewTo(ra, dec)
+	}
+	if err != nil {
+		m.onSessionError(c, err)
 		return err
 	}
-	m.invalidateState(cap.c)
+	// The firmware invalidates the manual authorization on admission (manual-cancel,
+	// termination matrix C.5); clear the local copy. Preserved on rejection, which
+	// disturbs no motion.
+	m.clearAuth(c)
+	m.invalidateState(c)
 	return nil
 }

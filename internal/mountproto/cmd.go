@@ -1,31 +1,31 @@
 package mountproto
 
-// Command ids (MOUNT v3, PROTO01_SPECIFICATION §5).
+// Command ids (MOUNT v4, PROTO01_SPECIFICATION §5). id 6 is the unified TRACKING;
+// id 7 (TRACKING_UPDATE) is retired and unassigned.
 const (
-	CmdHandshake      uint32 = 0
-	CmdCaps           uint32 = 1
-	CmdState          uint32 = 2
-	CmdConfigGet      uint32 = 3
-	CmdConfigLimits   uint32 = 4
-	CmdSlewTo         uint32 = 5
-	CmdTrackingStart  uint32 = 6
-	CmdTrackingUpdate uint32 = 7
-	CmdTrackingStop   uint32 = 8
-	CmdSlewAndTrack   uint32 = 9
-	CmdMoveAxis       uint32 = 10
-	CmdMoveAxisRenew  uint32 = 11
-	CmdPulseGuide     uint32 = 12
-	CmdStop           uint32 = 13
-	CmdSetHome        uint32 = 14
-	CmdPark           uint32 = 15
-	CmdUnpark         uint32 = 16
-	CmdReset          uint32 = 17
+	CmdHandshake     uint32 = 0
+	CmdCaps          uint32 = 1
+	CmdState         uint32 = 2
+	CmdConfigGet     uint32 = 3
+	CmdConfigLimits  uint32 = 4
+	CmdSlewTo        uint32 = 5
+	CmdTracking      uint32 = 6
+	CmdTrackingStop  uint32 = 8
+	CmdSlewAndTrack  uint32 = 9
+	CmdMoveAxis      uint32 = 10
+	CmdMoveAxisRenew uint32 = 11
+	CmdPulseGuide    uint32 = 12
+	CmdStop          uint32 = 13
+	CmdSetHome       uint32 = 14
+	CmdPark          uint32 = 15
+	CmdUnpark        uint32 = 16
+	CmdReset         uint32 = 17
 )
 
-// ProtoVersion is the CSV wire protocol version the gateway speaks (MOUNT v3).
-const ProtoVersion = 3
+// ProtoVersion is the CSV wire protocol version the gateway speaks (MOUNT v4).
+const ProtoVersion = 4
 
-// Result codes (MOUNT v3, PROTO01_SPECIFICATION §8).
+// Result codes (MOUNT v4, PROTO01_SPECIFICATION §8).
 const (
 	ResultOK                    uint8 = 0
 	ResultInvalidRequest        uint8 = 1
@@ -66,22 +66,21 @@ var axisCodes = map[string]uint8{"ra": 0, "dec": 1}
 // responseArity is the success-field count per command (the response is
 // cmd,id,result + this many fields).
 var responseArity = map[uint32]int{
-	CmdHandshake:      5,
-	CmdCaps:           15,
-	CmdState:          18,
-	CmdConfigGet:      5,
-	CmdConfigLimits:   1,
-	CmdSlewTo:         0,
-	CmdTrackingStart:  0,
-	CmdTrackingUpdate: 0,
-	CmdTrackingStop:   0,
-	CmdSlewAndTrack:   0,
-	CmdMoveAxis:       0,
-	CmdMoveAxisRenew:  2,
-	CmdPulseGuide:     0,
-	CmdStop:           0,
-	CmdSetHome:        0,
-	CmdPark:           0,
-	CmdUnpark:         0,
-	CmdReset:          0,
+	CmdHandshake:     5,
+	CmdCaps:          15,
+	CmdState:         18,
+	CmdConfigGet:     5,
+	CmdConfigLimits:  1,
+	CmdSlewTo:        0,
+	CmdTracking:      0,
+	CmdTrackingStop:  0,
+	CmdSlewAndTrack:  0,
+	CmdMoveAxis:      0,
+	CmdMoveAxisRenew: 2,
+	CmdPulseGuide:    0,
+	CmdStop:          0,
+	CmdSetHome:       0,
+	CmdPark:          0,
+	CmdUnpark:        0,
+	CmdReset:         0,
 }

@@ -37,11 +37,11 @@ func planDestination(caps *mountproto.CapabilitiesResponse, s *mountproto.StateR
 
 // SlewTo starts an asynchronous slew to the given equatorial coordinates (RA in
 // hours, DEC in degrees). The speed parameter is ignored (D14); the firmware uses
-// max_slew_dps. Maintained tracking is preserved via SLEW_AND_TRACK, which requires
-// REST — a continuous session is closed first (TRACKING_STOP) before the composite.
-// The captured intent is validated at transport admission, so a concurrent global
-// STOP / tracking disable / PARK / RESET / session replacement vetoes both the
-// prerequisite and the final motion command.
+// max_slew_dps. The firmware owns mechanical admission: SLEW_TO and SLEW_AND_TRACK
+// are admitted directly from REST or TRACKING, so no preliminary TRACKING_STOP is
+// issued. Maintained tracking is preserved via SLEW_AND_TRACK when the maintained
+// intent is active. The single plan and the motion command are serialized under
+// opMu.
 func (m *Mount) SlewTo(ra, dec float64, speed int) error {
 	if !isFinite(ra) || ra < 0 || ra >= 24 {
 		return invalidValue("RightAscension out of range [0,24)")
@@ -49,63 +49,46 @@ func (m *Mount) SlewTo(ra, dec float64, speed int) error {
 	if !isFinite(dec) || dec < -90 || dec > 90 {
 		return invalidValue("Declination out of range [-90,90]")
 	}
-	// Pre-validate before interrupting maintained tracking: a confirmed site is
-	// required to plan the destination (D08).
+	// A confirmed site is required to plan the destination (D08).
 	if !m.siteConfigured() {
 		return errSiteNotConfigured
 	}
 
-	cap, err := m.captureMotionIntent()
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	cap := m.captureSession()
+	if cap.c == nil {
+		return errNotConnected
+	}
+	s, err := m.loadStateLocked(cap.c)
 	if err != nil {
 		return err
 	}
-	s, err := m.readState(cap.c, cap.stateCache, alpacaFreshness)
-	if err != nil {
-		return err
-	}
-	cfg, err := m.readConfig(cap.c, cap.configCache, configFreshness)
+	cfg, err := m.loadConfigLocked(cap.c)
 	if err != nil {
 		return err
 	}
 	site, _ := m.captureSiteTime()
-	maintained := trackingState(s)
-
-	// Pre-validate reachability BEFORE interrupting tracking: an unreachable target
-	// must not stop a valid maintained session.
-	if _, ok := planDestination(cap.caps, s, cfg, site, ra, dec); !ok {
-		return &mountproto.Error{Code: mountproto.ResultOutOfRange, Name: "target unreachable"}
-	}
-
-	// SLEW_TO/SLEW_AND_TRACK are admitted from REST only (D28). Close a continuous
-	// session, then re-plan with the post-transition position and time. The
-	// prerequisite carries the admission predicate and clears the authorizations
-	// (tracking termination, C.5); an obsolete composite is vetoed here.
-	if s.State == "tracking" {
-		if err := cap.c.TrackingStop(mountproto.RequestHooks{
-			Admit:      m.admissionHook(cap.c, cap.epoch),
-			OnResponse: m.clearAuth(cap.c),
-		}); err != nil {
-			m.onSessionError(cap.c, err)
-			return err
-		}
-		m.invalidateState(cap.c)
-		s, err = m.loadState(cap.c)
-		if err != nil {
-			return err
-		}
-		site, _ = m.captureSiteTime()
-	}
 
 	dest, ok := planDestination(cap.caps, s, cfg, site, ra, dec)
 	if !ok {
+		// A rejected GOTO issues no command, so a valid maintained session is
+		// left intact.
 		return &mountproto.Error{Code: mountproto.ResultOutOfRange, Name: "target unreachable"}
 	}
 
-	if maintained {
+	if trackingState(s) {
 		rate := m.currentTrackingRaRateDps()
-		err = cap.c.SlewAndTrack(dest.RaAxisDeg, dest.DecAxisDeg, rate, 0, cap.caps.Caps.MaxContinuousDps, m.motionHooks(cap.c, cap.epoch))
+		err = cap.c.SlewAndTrack(dest.RaAxisDeg, dest.DecAxisDeg, rate, 0)
 	} else {
-		err = cap.c.SlewTo(dest.RaAxisDeg, dest.DecAxisDeg, m.motionHooks(cap.c, cap.epoch))
+		err = cap.c.SlewTo(dest.RaAxisDeg, dest.DecAxisDeg)
+	}
+	if err == nil {
+		// On admission the firmware safely terminates the current motion (manual-cancel),
+		// invalidating the manual authorization (termination matrix C.5). Clear the local
+		// copy immediately rather than relying on renewal self-healing; a rejected GOTO
+		// disturbs no motion, so the authorization is preserved on error.
+		m.clearAuth(cap.c)
 	}
 	m.invalidateState(cap.c)
 	m.onSessionError(cap.c, err)
@@ -126,19 +109,20 @@ func (m *Mount) SlewToTarget() error {
 
 // AbortSlew aborts an in-progress finite slew while preserving maintained
 // astronomical tracking when it is safe to do so (owner-approved policy). It is an
-// application-level operation, distinct from the global firmware STOP (D18). Every
-// command it issues — the internal STOP, the per-axis cancellation and the tracking
-// restoration — carries the captured intent's admission predicate, so an obsolete
-// AbortSlew cannot interfere with a newer unrelated operation; none of these
-// internal commands advances the epoch, so the operation does not self-invalidate.
+// application-level operation, distinct from the global firmware STOP (D18). The
+// whole sequence — the internal STOP, the per-axis cancellation and the tracking
+// restoration — is serialized under opMu, so a concurrent STOP cannot interleave
+// between AbortSlew's verified restoration preconditions and its TRACKING command.
 func (m *Mount) AbortSlew() error {
-	cap, err := m.captureMotionIntent()
-	if err != nil {
-		return err
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	cap := m.captureSession()
+	if cap.c == nil {
+		return errNotConnected
 	}
 	// A fresh session-bound STATE observation: the abort decision must not depend
 	// on a stale cached snapshot (restart/session replacement are checked here).
-	s, err := m.loadState(cap.c)
+	s, err := m.loadStateLocked(cap.c)
 	if err != nil {
 		return err
 	}
@@ -151,26 +135,22 @@ func (m *Mount) AbortSlew() error {
 	case "slewing":
 		// Finite slew (SLEW_TO, or the positioning phase of SLEW_AND_TRACK): stop
 		// completely. Tracking was not established, so nothing is restored.
-		if err := cap.c.Stop(mountproto.RequestHooks{
-			Admit:      m.admissionHook(cap.c, cap.epoch),
-			OnResponse: m.clearAuth(cap.c),
-		}); err != nil {
+		if err := cap.c.Stop(); err != nil {
 			m.onSessionError(cap.c, err)
 			return err
 		}
+		m.clearAuth(cap.c)
 		m.invalidateState(cap.c)
 		return nil
 
 	case "tracking":
 		if !s.TrackingMaintained {
 			// Manual-only continuous motion (independent MoveAxis): stop completely.
-			if err := cap.c.Stop(mountproto.RequestHooks{
-				Admit:      m.admissionHook(cap.c, cap.epoch),
-				OnResponse: m.clearAuth(cap.c),
-			}); err != nil {
+			if err := cap.c.Stop(); err != nil {
 				m.onSessionError(cap.c, err)
 				return err
 			}
+			m.clearAuth(cap.c)
 			m.invalidateState(cap.c)
 			return nil
 		}
@@ -184,17 +164,18 @@ func (m *Mount) AbortSlew() error {
 		// Cancel active manual corrections, preserving the tracking session. STATE
 		// is invalidated even on partial success: one axis may have been cancelled
 		// before the other failed.
+		var err error
 		if s.MoveAxisRaActive {
-			_, err = cap.c.MoveAxis(0, 0, mountproto.RequestHooks{
-				Admit:      m.admissionHook(cap.c, cap.epoch),
-				OnResponse: m.storeAuth(cap.c, 0, 0),
-			})
+			_, err = cap.c.MoveAxis(0, 0)
+			if err == nil {
+				m.storeAuth(cap.c, 0, 0, 0)
+			}
 		}
 		if err == nil && s.MoveAxisDecActive {
-			_, err = cap.c.MoveAxis(1, 0, mountproto.RequestHooks{
-				Admit:      m.admissionHook(cap.c, cap.epoch),
-				OnResponse: m.storeAuth(cap.c, 1, 0),
-			})
+			_, err = cap.c.MoveAxis(1, 0)
+			if err == nil {
+				m.storeAuth(cap.c, 1, 0, 0)
+			}
 		}
 		m.invalidateState(cap.c)
 		if err != nil {
@@ -210,18 +191,16 @@ func (m *Mount) AbortSlew() error {
 // abortPreservingTracking cancels a timed correction by stopping and then restoring
 // the maintained tracking session, subject to the full safety conditions: a clean
 // REST, valid mechanical reference, acceptable power, no limit/fault termination,
-// and the same (non-replaced) session.
+// and the same (non-replaced) session. Caller holds opMu.
 func (m *Mount) abortPreservingTracking(cap sessionCapture, s *mountproto.StateResponse) error {
-	if err := cap.c.Stop(mountproto.RequestHooks{
-		Admit:      m.admissionHook(cap.c, cap.epoch),
-		OnResponse: m.clearAuth(cap.c),
-	}); err != nil {
+	if err := cap.c.Stop(); err != nil {
 		m.onSessionError(cap.c, err)
 		return err
 	}
+	m.clearAuth(cap.c)
 	m.invalidateState(cap.c)
 
-	s2, err := m.loadState(cap.c)
+	s2, err := m.loadStateLocked(cap.c)
 	if err != nil {
 		m.onSessionError(cap.c, err)
 		return err
@@ -236,7 +215,7 @@ func (m *Mount) abortPreservingTracking(cap sessionCapture, s *mountproto.StateR
 	}
 
 	rate := m.currentTrackingRaRateDps()
-	if err := cap.c.TrackingStart(rate, 0, cap.caps.Caps.MaxContinuousDps, m.motionHooks(cap.c, cap.epoch)); err != nil {
+	if err := cap.c.Tracking(rate, 0); err != nil {
 		m.onSessionError(cap.c, err)
 		return err
 	}

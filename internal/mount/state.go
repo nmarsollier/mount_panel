@@ -11,9 +11,14 @@ import (
 // equatorial reconstruction cannot be trusted.
 var errSiteNotConfigured = errors.New("site not configured")
 
-// slewingState reports whether the state snapshot shows a finite slew in progress.
+// slewingState reports whether the mount is publicly "slewing" (E534): a finite
+// positioning in progress, or an active manual MoveAxis component. Maintained base
+// tracking alone and PulseGuide alone do not imply slewing.
 func slewingState(s *mountproto.StateResponse) bool {
-	return s.State == "slewing"
+	if s.State == "slewing" {
+		return true
+	}
+	return s.MoveAxisRaActive || s.MoveAxisDecActive
 }
 
 // trackingState reports whether a maintained astronomical tracking session is

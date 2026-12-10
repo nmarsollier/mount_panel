@@ -51,20 +51,22 @@ function mountApp() {
 
         fetchStatus() {
             app().Status().then(j => {
-                this.status = {ra: j.ra || '--:--:--', dec: j.dec || '--:--:--'};
+                const hdr = AppLogic.statusHeader(j);
+                this.status = {ra: hdr.ra, dec: hdr.dec};
                 this.mountName = j.name || '';
-                this.lst = j.lst || '--:--:--';
+                this.lst = hdr.lst;
                 this.pierSide = j.pier_side || '--';
                 this.mountTime = j.time || '--';
                 this.serverTracking = j.tracking || 'none';
-                this.isParked = (j.status === 'parked');
-                this.isError = (j.status === 'error');
-                this.isDisconnected = (j.status === 'disconnected');
-                this.mountConnected = (j.status !== 'disconnected');
-                this.hasPower = (j.power !== false);
+                const flags = AppLogic.statusFlags(j);
+                this.isParked = flags.isParked;
+                this.isError = flags.isError;
+                this.isDisconnected = flags.isDisconnected;
+                this.mountConnected = flags.mountConnected;
+                this.hasPower = flags.hasPower;
                 // "slewing" only: the mount reports a nonzero speed while
                 // sidereal tracking, which is not a movement event.
-                this.mountMoving = (j.status === 'slewing');
+                this.mountMoving = flags.mountMoving;
                 this.debug = j.debug || {};
 
                 const s = j.settings;
@@ -152,8 +154,8 @@ function mountApp() {
 
         // --- Joystick (continuous move) ---
         joyStart(axis, dir) {
-            const dps = this.moveSpeeds[this.joySpeed] || 0;
-            this.joyRates[axis] = dir * dps;
+            const dps = AppLogic.joyDps(this.moveSpeeds, this.joySpeed);
+            this.joyRates[axis] = AppLogic.joyRate(dir, dps);
             app().MoveAxisSpeed(this.joyRates.ra, this.joyRates.dec)
                 .catch(() => {});
         },
@@ -172,38 +174,14 @@ function mountApp() {
         },
 
         doSlewToCoordinates() {
-            const rh = this.slewTarget.ra.h;
-            const rm = this.slewTarget.ra.m;
-            const rs = this.slewTarget.ra.s;
-            const dd = this.slewTarget.dec.d;
-            const dm = this.slewTarget.dec.m;
-            const ds = this.slewTarget.dec.s;
-
-            if (isNaN(rh) || rh < 0 || rh > 23 || isNaN(rm) || rm < 0 || rm > 59 || isNaN(rs) || rs < 0 || rs >= 60) {
-                console.warn('Invalid RA — H: 0–23, M: 0–59, S: 0–59.999');
-                return;
-            }
-            if (isNaN(dd) || dd < -180 || dd > 180 || isNaN(dm) || dm < 0 || dm > 59 || isNaN(ds) || ds < 0 || ds >= 60) {
-                console.warn('Invalid DEC — D: −180…+180, M: 0–59, S: 0–59.999');
-                return;
-            }
-
-            const raHours = rh + rm / 60 + rs / 3600;
-            const absDec = Math.abs(dd) + dm / 60 + ds / 3600;
-            const decDeg = dd < 0 ? -absDec : absDec;
-
-            this.run(app().SlewTo(raHours, decDeg, this.slewTarget.speed));
+            const target = AppLogic.parseSlewTarget(this.slewTarget);
+            if (!target) return;
+            this.run(app().SlewTo(target.raHours, target.decDeg, target.speed));
         },
 
         /* Read and validate the location draft; null when invalid. */
         locationDraft() {
-            const d = this.settingsDraft;
-            const lat = parseFloat(d.lat), lon = parseFloat(d.lon), elev = parseFloat(d.elev);
-            if (isNaN(lat) || isNaN(lon) || isNaN(elev)) {
-                console.warn('Location fields must be valid numbers');
-                return null;
-            }
-            return {lat, lon, elev};
+            return AppLogic.parseLocation(this.settingsDraft);
         },
 
         updateTime() {
@@ -287,12 +265,7 @@ function mountApp() {
         },
 
         focusMoveDisabled() {
-            if (!this.eaf.detected) return true;
-            if (this.eaf.health === 'fault') return true;
-            if (!this.eaf.power) return true;
-            if (!this.eaf.focuser.enabled) return true;
-            if (this.eaf.focuser.is_moving) return true;
-            return false;
+            return AppLogic.focusMoveDisabled(this.eaf);
         },
 
         focusMove(dir) {
@@ -309,18 +282,14 @@ function mountApp() {
         },
 
         focuserHeaderState() {
-            if (!this.eaf.detected) return '—';
-            if (this.eaf.health === 'fault') return 'Fault';
-            if (!this.eaf.focuser.enabled) return 'Disabled';
-            if (this.eaf.focuser.is_moving) return 'Moving';
-            return 'Ok';
+            return AppLogic.focuserHeaderState(this.eaf);
         },
 
         /* The firmware reports counter_valid=false after a disable, power loss
          * or reboot — N.I.N.A. must not autofocus until the focuser is
          * re-enabled. */
         focusReferenceMissing() {
-            return this.eaf.detected && this.eaf.focuser.counter_valid === false;
+            return AppLogic.focusReferenceMissing(this.eaf);
         },
 
         fanSetMode(mode) {
@@ -334,60 +303,46 @@ function mountApp() {
 
         /* Render a sensor reading with fixed decimals, or "—" when absent (null). */
         fmt(v, digits, suffix) {
-            if (v == null) return '—';
-            return v.toFixed(digits) + suffix;
+            return AppLogic.fmt(v, digits, suffix);
         },
 
         fatalMessage() {
-            if (!this.hasPower) {
-                return 'Motors unpowered — turn on the 12V switch. Movement is disabled.';
-            }
-            return 'Mount error — reboot required. Mount will not accept movement commands.';
+            return AppLogic.fatalMessage(this.hasPower);
         },
 
         disconnectedMessage() {
-            return 'Mount not connected — plug in and power the mount, then click "Mount" above to connect.';
+            return AppLogic.disconnectedMessage();
         },
 
         mountStatusText() {
-            if (this.isError) return this.fatalMessage();
-            if (this.isDisconnected) return this.disconnectedMessage();
-            return 'Ok';
+            return AppLogic.mountStatusText({
+                isError: this.isError,
+                isDisconnected: this.isDisconnected,
+                hasPower: this.hasPower,
+            });
         },
 
         mountStatusClass() {
-            return (this.isError || this.isDisconnected) ? 'status-error' : 'status-ok';
+            return AppLogic.mountStatusClass({
+                isError: this.isError,
+                isDisconnected: this.isDisconnected,
+            });
         },
 
         eafStatusText() {
-            if (!this.eaf.detected) return 'Not detected — tap "EAF" above to connect';
-            if (this.eaf.health === 'fault') return 'Fault — check the focuser driver';
-            if (!this.eaf.focuser.enabled) return 'Disabled';
-            if (this.eaf.focuser.is_moving) return 'Moving';
-            return 'Ok';
+            return AppLogic.eafStatusText(this.eaf);
         },
 
         eafStatusClass() {
-            if (!this.eaf.detected || this.eaf.health === 'fault') return 'status-error';
-            if (!this.eaf.focuser.enabled) return 'status-warn';
-            return 'status-ok';
+            return AppLogic.eafStatusClass(this.eaf);
         },
 
         sensorOk(key) {
-            if (key === 'ambiente') return this.eaf.amb_detected && this.eaf.environment.ambient_c != null;
-            if (key === 'espejo') return this.eaf.fan_detected && this.eaf.mirror.mirror_c != null;
-            if (key === 'vibracion') return this.eaf.amb_detected && this.eaf.vibration.error == null;
-            return false;
+            return AppLogic.sensorOk(this.eaf, key);
         },
 
         sensorError() {
-            if (!this.eaf.amb_detected) {
-                return 'Not detected — tap "AMB" above to connect';
-            }
-            const errs = [];
-            if (this.eaf.environment.error) errs.push(this.eaf.environment.error);
-            if (this.eaf.vibration.error) errs.push(this.eaf.vibration.error);
-            return errs.join(' · ');
+            return AppLogic.sensorError(this.eaf);
         },
 
         /* --- Vibration chart (inline SVG, no library) --- */
@@ -528,4 +483,10 @@ function mountApp() {
             setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); }, 1000);
         }
     }
+}
+
+/* CommonJS export for the node:test harness. In the browser build `module` is undefined, so
+ * this is a no-op and the inline script behaves exactly as before. */
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { mountApp: mountApp };
 }

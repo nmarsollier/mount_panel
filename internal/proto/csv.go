@@ -178,7 +178,7 @@ func (c *CSVClient) fail(err error) {
 // response with the matching (cmd, id), allocating the request id inside the
 // serialized lifecycle.
 func (c *CSVClient) RoundTrip(ctx context.Context, cmd uint32, fields []string) (*CSVResponse, error) {
-	return c.roundTrip(ctx, cmd, fields, nil, nil, nil)
+	return c.roundTrip(ctx, cmd, fields, nil)
 }
 
 // RoundTripAudited is RoundTrip with an audit hook: beforeWrite is invoked with
@@ -186,25 +186,12 @@ func (c *CSVClient) RoundTrip(ctx context.Context, cmd uint32, fields []string) 
 // event with the correct correlation id (E202) while ids stay strictly
 // increasing across concurrent callers (E214).
 func (c *CSVClient) RoundTripAudited(ctx context.Context, cmd uint32, fields []string, beforeWrite func(id uint32)) (*CSVResponse, error) {
-	return c.roundTrip(ctx, cmd, fields, beforeWrite, nil, nil)
-}
-
-// RoundTripRequest is RoundTrip with optional admission and outcome hooks, both
-// invoked inside the serialized lifecycle (E214). admit runs under reqMu before
-// the write: a non-nil error vetoes the request without writing, without
-// registering a pending entry and without failing the connection (a local
-// admission veto, not a terminal failure). onResponse runs under reqMu after a
-// correlated response is received and before reqMu is released, so a caller can
-// publish an authorization-affecting outcome in serialized transport order.
-// Both hooks are bounded synchronization/state hooks and must not issue further
-// transport requests.
-func (c *CSVClient) RoundTripRequest(ctx context.Context, cmd uint32, fields []string, beforeWrite func(id uint32), admit func() error, onResponse func(*CSVResponse)) (*CSVResponse, error) {
-	return c.roundTrip(ctx, cmd, fields, beforeWrite, admit, onResponse)
+	return c.roundTrip(ctx, cmd, fields, beforeWrite)
 }
 
 // roundTrip is the serialized core: it holds reqMu across id allocation, audit,
 // write and wait, so concurrent callers transmit strictly increasing ids (E214).
-func (c *CSVClient) roundTrip(ctx context.Context, cmd uint32, fields []string, beforeWrite func(id uint32), admit func() error, onResponse func(*CSVResponse)) (*CSVResponse, error) {
+func (c *CSVClient) roundTrip(ctx context.Context, cmd uint32, fields []string, beforeWrite func(id uint32)) (*CSVResponse, error) {
 	c.reqMu.Lock()
 	defer c.reqMu.Unlock()
 
@@ -231,14 +218,6 @@ func (c *CSVClient) roundTrip(ctx context.Context, cmd uint32, fields []string, 
 	line := strings.Join(parts, ",") + "\n"
 	if len(line)-1 > CSVMaxLine {
 		return nil, errors.New("request line exceeds the maximum")
-	}
-
-	// Admission veto happens before the audit hook and before the pending entry is
-	// registered: a rejected request is never recorded as sent and never transmitted.
-	if admit != nil {
-		if err := admit(); err != nil {
-			return nil, err
-		}
 	}
 
 	if beforeWrite != nil {
@@ -295,9 +274,6 @@ func (c *CSVClient) roundTrip(ctx context.Context, cmd uint32, fields []string, 
 
 	select {
 	case resp := <-ch:
-		if onResponse != nil {
-			onResponse(resp)
-		}
 		return resp, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()

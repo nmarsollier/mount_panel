@@ -184,44 +184,34 @@ func moveAxisRenewOK(cmd uint32, _ []string) (uint8, []string) {
 	}
 }
 
-func TestCaptureMotionIntentRejectsWhileStopPending(t *testing.T) {
-	m, _ := newMotionMount(t)
-	m.mu.Lock()
-	m.stopPendingCount = 1
-	m.mu.Unlock()
-	if _, err := m.captureMotionIntent(); err != errIntentInvalidated {
-		t.Fatalf("captureMotionIntent = %v, want errIntentInvalidated", err)
-	}
-}
-
 func TestStoreAuthPublishesAndCancels(t *testing.T) {
 	m, _ := newMotionMount(t)
 	c := m.conn
 
-	m.storeAuth(c, 0, 0.5)(&proto.CSVResponse{ID: 10, Result: mountproto.ResultOK})
+	m.storeAuth(c, 0, 0.5, 10)
 	if got := m.authID[0]; got != 10 {
 		t.Fatalf("authID[0] after publish = %d, want 10", got)
 	}
-	// A non-OK response must not publish.
-	m.storeAuth(c, 0, 0.7)(&proto.CSVResponse{ID: 11, Result: mountproto.ResultOutOfRange})
-	if got := m.authID[0]; got != 10 {
-		t.Fatalf("authID[0] after rejected publish = %d, want 10", got)
-	}
-	// A wrong-arity OK response must not publish.
-	m.storeAuth(c, 0, 0.8)(&proto.CSVResponse{ID: 12, Result: mountproto.ResultOK, Fields: []string{"x"}})
-	if got := m.authID[0]; got != 10 {
-		t.Fatalf("authID[0] after wrong-arity publish = %d, want 10", got)
-	}
-	// A malformed response must not publish.
-	m.storeAuth(c, 0, 0.9)(&proto.CSVResponse{ID: 13, Result: mountproto.ResultOK, Malformed: true})
-	if got := m.authID[0]; got != 10 {
-		t.Fatalf("authID[0] after malformed publish = %d, want 10", got)
-	}
 	// Cancellation clears only that axis.
-	m.storeAuth(c, 0, 0)(&proto.CSVResponse{ID: 14, Result: mountproto.ResultOK})
+	m.storeAuth(c, 0, 0, 11)
 	if got := m.authID[0]; got != 0 {
 		t.Fatalf("authID[0] after cancel = %d, want 0", got)
 	}
+}
+
+func TestStoreAuthSessionBound(t *testing.T) {
+	m, _ := newMotionMount(t)
+	c1 := m.conn
+	c2 := replaceSession(t, m, c1)
+	m.mu.Lock()
+	m.authID[0] = 10
+	m.mu.Unlock()
+	// An obsolete session's publish must be a no-op against the replacement.
+	m.storeAuth(c1, 0, 0.5, 99)
+	if got := m.authID[0]; got != 10 {
+		t.Fatalf("obsolete session mutated authID[0] = %d, want 10", got)
+	}
+	_ = c2
 }
 
 func TestClearAuthClearsBothAxes(t *testing.T) {
@@ -230,7 +220,7 @@ func TestClearAuthClearsBothAxes(t *testing.T) {
 	m.mu.Lock()
 	m.authID[0], m.authID[1] = 5, 6
 	m.mu.Unlock()
-	m.clearAuth(c)(&proto.CSVResponse{Result: mountproto.ResultOK})
+	m.clearAuth(c)
 	if m.authID[0] != 0 || m.authID[1] != 0 {
 		t.Fatalf("clearAuth left authID = %v %v, want 0 0", m.authID[0], m.authID[1])
 	}
@@ -243,23 +233,10 @@ func TestApplyRenewalOutcomeCompareAndApply(t *testing.T) {
 	m.authID[0], m.authID[1] = 10, 20
 	m.mu.Unlock()
 	// RA sent 9 is stale (current 10) and must not clear; DEC sent 20 is current
-	// and must clear. Both fields are 13 (INVALID_AUTHORIZATION).
-	m.applyRenewalOutcome(c, 9, 20, &proto.CSVResponse{Result: mountproto.ResultOK, Fields: []string{"13", "13"}})
+	// and must clear.
+	m.applyRenewalOutcome(c, 9, 20, mountproto.ResultInvalidAuthorization, mountproto.ResultInvalidAuthorization)
 	if m.authID[0] != 10 || m.authID[1] != 0 {
 		t.Fatalf("after compare-and-apply: authID = %v %v, want 10 0", m.authID[0], m.authID[1])
-	}
-}
-
-func TestApplyRenewalOutcomeRejectsInvalidFields(t *testing.T) {
-	m, _ := newMotionMount(t)
-	c := m.conn
-	m.mu.Lock()
-	m.authID[0] = 10
-	m.mu.Unlock()
-	// An invalid typed field (99 is not 0/13) must not clear.
-	m.applyRenewalOutcome(c, 10, 0, &proto.CSVResponse{Result: mountproto.ResultOK, Fields: []string{"99", "0"}})
-	if m.authID[0] != 10 {
-		t.Fatalf("invalid outcome field cleared authID = %d, want 10", m.authID[0])
 	}
 }
 
@@ -276,17 +253,18 @@ func TestRenewWorkerIssuesCombinedRenewal(t *testing.T) {
 	}
 }
 
-func TestRenewWorkerSkipsWhileStopPending(t *testing.T) {
+func TestRenewWorkerSkipsObsoleteSession(t *testing.T) {
 	m, p := newMotionMount(t, "11,1,0,0,0\n")
-	c := m.conn
+	c1 := m.conn
+	replaceSession(t, m, c1)
 	m.mu.Lock()
 	m.authID[0], m.authID[1] = 7, 9
-	m.stopPendingCount = 1
 	m.mu.Unlock()
-	w := &renewalWorker{c: c}
+	// The obsolete worker is bound to c1; the replacement session is current.
+	w := &renewalWorker{c: c1}
 	w.renew(m)
 	if got := p.sent(); got != "" {
-		t.Fatalf("wire = %q, want no renewal while STOP pending", got)
+		t.Fatalf("wire = %q, want no renewal from an obsolete session", got)
 	}
 }
 
@@ -444,7 +422,7 @@ func TestMoveAxisSpeedSecondAxisHandshakeRequiredProcessed(t *testing.T) {
 	}
 }
 
-func TestStopClearsAuthorizationsAndGate(t *testing.T) {
+func TestStopClearsAuthorizations(t *testing.T) {
 	m, p := newMotionMount(t, "13,1,0\n")
 	m.mu.Lock()
 	m.authID[0], m.authID[1] = 42, 43
@@ -456,45 +434,8 @@ func TestStopClearsAuthorizationsAndGate(t *testing.T) {
 	if ra != 0 || dec != 0 {
 		t.Fatalf("authID not cleared: %v %v", ra, dec)
 	}
-	m.mu.RLock()
-	count := m.stopPendingCount
-	m.mu.RUnlock()
-	if count != 0 {
-		t.Fatalf("stopPendingCount = %d, want 0", count)
-	}
 	if got := p.sent(); got != "13,1\n" {
 		t.Fatalf("wire = %q, want STOP", got)
-	}
-}
-
-func TestMoveAxisRejectedWhileStopPending(t *testing.T) {
-	m, p := newMotionMount(t, "10,1,0\n")
-	m.mu.Lock()
-	m.stopPendingCount = 1
-	m.mu.Unlock()
-	if err := m.MoveAxis(0, 0.5); err != errIntentInvalidated {
-		t.Fatalf("MoveAxis = %v, want errIntentInvalidated", err)
-	}
-	if got := p.sent(); got != "" {
-		t.Fatalf("wire = %q, want no movement while STOP pending", got)
-	}
-}
-
-func TestAbortSlewInternalStopCarriesPredicate(t *testing.T) {
-	m, p := newMotionMount(t)
-	cap, err := m.captureMotionIntent()
-	if err != nil {
-		t.Fatalf("captureMotionIntent: %v", err)
-	}
-	m.beginInvalidation(cap.c)
-	if err := cap.c.Stop(mountproto.RequestHooks{
-		Admit:      m.admissionHook(cap.c, cap.epoch),
-		OnResponse: m.clearAuth(cap.c),
-	}); err != errIntentInvalidated {
-		t.Fatalf("Stop = %v, want errIntentInvalidated (obsolete intent vetoed)", err)
-	}
-	if got := p.sent(); got != "" {
-		t.Fatalf("wire = %q, want no STOP after invalidation", got)
 	}
 }
 
@@ -505,62 +446,223 @@ func TestObsoleteSessionCannotMutateReplacementState(t *testing.T) {
 
 	m.mu.Lock()
 	m.authID[0], m.authID[1] = 20, 21
-	m.stopPendingCount = 3
-	// A controlled replacement-session worker (no background goroutine).
-	w2 := &renewalWorker{c: c2, stopCh: make(chan struct{}), kickCh: make(chan struct{}, 1)}
-	m.renewal = w2
-	epochBefore := m.intentEpoch.Load()
 	m.mu.Unlock()
 
 	// Every mutation through the obsolete client must be a no-op against c2.
-	m.storeAuth(c1, 0, 0.5)(&proto.CSVResponse{ID: 99, Result: mountproto.ResultOK})
-	m.clearAuth(c1)(&proto.CSVResponse{Result: mountproto.ResultOK})
-	// Reused transaction id: c1's sent ids equal c2's stored ids, but the session
-	// identity check must still prevent the clear.
-	m.applyRenewalOutcome(c1, 20, 21, &proto.CSVResponse{Result: mountproto.ResultOK, Fields: []string{"13", "13"}})
-	m.finishStop(c1)
-	if m.beginInvalidation(c1) {
-		t.Fatalf("obsolete beginInvalidation acted on the replacement session")
-	}
+	m.storeAuth(c1, 0, 0.5, 99)
+	m.clearAuth(c1)
+	m.applyRenewalOutcome(c1, 20, 21, mountproto.ResultInvalidAuthorization, mountproto.ResultInvalidAuthorization)
 	m.ensureRenewal(c1)
 	m.kickRenewal(c1)
 
-	// Synchronized observations.
 	ra, dec := m.currentAuthIDs(c2)
-	m.mu.RLock()
-	count := m.stopPendingCount
-	epochNow := m.intentEpoch.Load()
-	renewalIsW2 := m.renewal == w2
-	stopClosed := false
-	select {
-	case <-w2.stopCh:
-		stopClosed = true
-	default:
-	}
-	kickSignaled := false
-	select {
-	case <-w2.kickCh:
-		kickSignaled = true
-	default:
-	}
-	m.mu.RUnlock()
-
 	if ra != 20 || dec != 21 {
 		t.Fatalf("obsolete session mutated authID = %v %v, want 20 21", ra, dec)
 	}
-	if count != 3 {
-		t.Fatalf("obsolete session decremented stopPendingCount = %d, want 3", count)
+	m.mu.RLock()
+	renewalIsNil := m.renewal == nil
+	m.mu.RUnlock()
+	if !renewalIsNil {
+		t.Fatalf("obsolete ensureRenewal installed a worker on the replacement session")
 	}
-	if epochNow != epochBefore {
-		t.Fatalf("obsolete session advanced intent epoch")
+}
+
+// TestStopSerializesBehindHeldOperation verifies opMu serializes a global STOP
+// behind a single in-flight round-trip (individual serialization). The compound
+// AbortSlew E530 case is TestAbortSlewSerializesBeforeGlobalStop.
+func TestStopSerializesBehindHeldOperation(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var once sync.Once
+	p := newCommandPort(func(cmd uint32, _ []string) (uint8, []string) {
+		if cmd == mountproto.CmdMoveAxis {
+			once.Do(func() { close(started) })
+			<-release
+		}
+		return mountproto.ResultOK, nil
+	})
+	m := newMotionMountCommand(t, p)
+
+	moveDone := make(chan error, 1)
+	go func() { moveDone <- m.MoveAxis(0, 0.5) }()
+	<-started // MoveAxis holds opMu, blocked in the transport write
+
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- m.Stop() }()
+
+	// Release the held MoveAxis; the STOP serializes behind opMu and transmits only
+	// after the MoveAxis round-trip completes (deterministic wire order).
+	close(release)
+	if err := <-moveDone; err != nil {
+		t.Fatalf("MoveAxis: %v", err)
 	}
-	if !renewalIsW2 {
-		t.Fatalf("obsolete ensureRenewal replaced the replacement worker")
+	if err := <-stopDone; err != nil {
+		t.Fatalf("Stop: %v", err)
 	}
-	if stopClosed {
-		t.Fatalf("obsolete operation signaled the replacement worker's stop channel")
+	if got := p.sent(); !strings.HasPrefix(got, "10,") || !strings.Contains(got, "\n13,") {
+		t.Fatalf("wire = %q, want MOVE_AXIS then STOP", got)
 	}
-	if kickSignaled {
-		t.Fatalf("obsolete operation signaled the replacement worker's kick channel")
+}
+
+// stateFields returns the 18 STATE success fields for a commandPort responder, so a
+// gated concurrency regression can serve deterministic STATE responses.
+func stateFields(state, maintained, moveRa, moveDec, pgRa, pgDec, posUncertain, power, opID, term int) []string {
+	return []string{
+		strconv.Itoa(state), "12.500000", "-33.000000",
+		strconv.Itoa(maintained), strconv.Itoa(moveRa), strconv.Itoa(moveDec),
+		strconv.Itoa(pgRa), strconv.Itoa(pgDec), "0",
+		strconv.Itoa(posUncertain), strconv.Itoa(power), strconv.Itoa(opID),
+		"0", strconv.Itoa(term), "3", "9999", "0.000000000", "0.000000000",
+	}
+}
+
+// TestAbortSlewSerializesBeforeGlobalStop exercises the actual AbortSlew
+// tracking-restoration sequence against a concurrent global STOP (E530): the whole
+// sequence — internal STOP, post-stop STATE verification, and restoration TRACKING —
+// is serialized under opMu, so the global STOP cannot interleave between the
+// verified post-stop STATE and the restoration TRACKING, and no obsolete restoration
+// occurs after the concurrent STOP.
+func TestAbortSlewSerializesBeforeGlobalStop(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	stateCalls := 0
+	p := newCommandPort(func(cmd uint32, _ []string) (uint8, []string) {
+		switch cmd {
+		case mountproto.CmdState:
+			stateCalls++
+			if stateCalls == 1 {
+				// Maintained tracking with an active timed correction.
+				return mountproto.ResultOK, stateFields(2, 1, 0, 0, 1, 0, 0, 1, 42, 0)
+			}
+			// Clean REST after STOP: same principal, "stopped" termination.
+			return mountproto.ResultOK, stateFields(0, 0, 0, 0, 0, 0, 0, 1, 42, 2)
+		case mountproto.CmdTracking:
+			// The restoration TRACKING: AbortSlew has verified the post-stop
+			// preconditions and holds opMu. Block here to hold opMu deterministically.
+			once.Do(func() { close(started) })
+			<-release
+			return mountproto.ResultOK, nil
+		default:
+			return mountproto.ResultOK, nil
+		}
+	})
+	m := newMotionMountCommand(t, p)
+
+	abortDone := make(chan error, 1)
+	go func() { abortDone <- m.AbortSlew() }()
+	<-started // AbortSlew verified the post-stop STATE and is issuing the restoration TRACKING
+
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- m.Stop() }()
+
+	// Release the restoration TRACKING. The global STOP serializes behind AbortSlew's
+	// opMu — held across the whole compound (internal STOP → post-stop STATE
+	// verification → restoration TRACKING) — so it cannot interleave between the
+	// verified post-stop STATE and the restoration TRACKING, and no obsolete
+	// restoration occurs after the STOP.
+	close(release)
+	if err := <-abortDone; err != nil {
+		t.Fatalf("AbortSlew: %v", err)
+	}
+	if err := <-stopDone; err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+
+	want := "2,1\n13,2\n2,3\n6,4,0.004178074,0\n13,5\n"
+	if got := p.sent(); got != want {
+		t.Fatalf("wire = %q, want %q (STOP after the full AbortSlew restoration)", got, want)
+	}
+}
+
+// TestReadSucceedsDespiteCommandInvalidation verifies the corrected read path: a
+// read racing a command's invalidateState acquires opMu for the whole acquisition
+// lifecycle (re-check, fresh round-trip, publication), so it cannot observe a
+// generation change and always returns a fresh snapshot — never ErrSnapshotInvalidated
+// (E288 → Alpaca 1025). The started/release channels gate the command; the read's
+// opMu.Lock blocks deterministically behind the command's held opMu.
+func TestReadSucceedsDespiteCommandInvalidation(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	p := newCommandPort(func(cmd uint32, _ []string) (uint8, []string) {
+		switch cmd {
+		case mountproto.CmdMoveAxis:
+			once.Do(func() { close(started) })
+			<-release
+			return mountproto.ResultOK, nil
+		case mountproto.CmdState:
+			return mountproto.ResultOK, stateFields(0, 0, 0, 0, 0, 0, 0, 1, 42, 0)
+		default:
+			return mountproto.ResultOK, nil
+		}
+	})
+	m := newMotionMountCommand(t, p)
+
+	// A command holds opMu, blocked mid round-trip.
+	moveDone := make(chan error, 1)
+	go func() { moveDone <- m.MoveAxis(0, 0) }()
+	<-started // MoveAxis holds opMu
+
+	// A concurrent read; it blocks on opMu until the command completes.
+	readDone := make(chan error, 1)
+	go func() { _, err := m.Slewing(); readDone <- err }()
+
+	// Release the command: it invalidates the snapshot, then releases opMu.
+	close(release)
+	if err := <-moveDone; err != nil {
+		t.Fatalf("MoveAxis: %v", err)
+	}
+
+	// The read acquires opMu, performs a fresh acquisition, and succeeds.
+	if err := <-readDone; err != nil {
+		t.Fatalf("Slewing = %v, want a fresh snapshot (no ErrSnapshotInvalidated)", err)
+	}
+}
+
+// TestCacheHitIndependentOfOpMu verifies the corrected fast path: a valid cache hit
+// returns without acquiring opMu, so it completes even while a command holds opMu.
+func TestCacheHitIndependentOfOpMu(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	p := newCommandPort(func(cmd uint32, _ []string) (uint8, []string) {
+		switch cmd {
+		case mountproto.CmdMoveAxis:
+			once.Do(func() { close(started) })
+			<-release
+			return mountproto.ResultOK, nil
+		default:
+			return mountproto.ResultOK, stateFields(0, 0, 0, 0, 0, 0, 0, 1, 42, 0)
+		}
+	})
+	m := newMotionMountCommand(t, p)
+
+	// Fill the cache with a fresh snapshot.
+	if _, err := m.Slewing(); err != nil {
+		t.Fatalf("Slewing: %v", err)
+	}
+
+	// Hold opMu with a gated command.
+	moveDone := make(chan error, 1)
+	go func() { moveDone <- m.MoveAxis(0, 0) }()
+	<-started // MoveAxis holds opMu
+
+	// A valid cache hit must return without blocking on opMu. The bounded select
+	// detects an incorrect opMu acquisition (which would hang otherwise).
+	readDone := make(chan error, 1)
+	go func() { _, err := m.Slewing(); readDone <- err }()
+	select {
+	case err := <-readDone:
+		if err != nil {
+			t.Fatalf("cache hit: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cache hit acquired opMu (blocked behind the held command)")
+	}
+
+	close(release)
+	if err := <-moveDone; err != nil {
+		t.Fatalf("MoveAxis: %v", err)
 	}
 }

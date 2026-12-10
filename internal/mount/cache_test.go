@@ -322,7 +322,11 @@ func TestStopInvalidatesStateOnly(t *testing.T) {
 }
 
 // TestMutationInvalidationNotDisconnected verifies a STATE acquisition invalidated
-// by a normal command while the session stays valid surfaces as ErrSnapshotInvalidated.
+// by a normal command while the session stays valid surfaces as ErrSnapshotInvalidated
+// (E288) — never as a false disconnection. The condition is transient and retriable:
+// the session stays connected and the next read performs a fresh acquisition, so a
+// single-read client that observes ErrSnapshotInvalidated (Alpaca 1025) must retry
+// rather than treat it as a connection loss.
 func TestMutationInvalidationNotDisconnected(t *testing.T) {
 	p := newDelayedPort(stateResp(1, 0, 0, 3))
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
@@ -348,7 +352,9 @@ func TestMutationInvalidationNotDisconnected(t *testing.T) {
 
 // TestSessionLossInvalidatesBothCaches verifies a disconnect invalidates and
 // replaces both session-owned caches, discards capabilities, and rejects a pending
-// acquisition.
+// acquisition. Under opMu the disconnect serializes behind the in-flight acquisition,
+// which then fails on the torn-down transport (bounded by the read timeout) rather
+// than with a clean not-connected result.
 func TestSessionLossInvalidatesBothCaches(t *testing.T) {
 	p := newDelayedPort(stateResp(1, 0, 0, 3))
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
@@ -362,8 +368,8 @@ func TestSessionLossInvalidatesBothCaches(t *testing.T) {
 	oldState, oldConfig := m.stateCache, m.configCache
 	m.disconnect(c)
 
-	if err := <-done; !errors.Is(err, errNotConnected) {
-		t.Fatalf("pending acquisition = %v, want errNotConnected", err)
+	if err := <-done; err == nil || errors.Is(err, errNotConnected) {
+		t.Fatalf("pending acquisition = %v, want a transport failure", err)
 	}
 	if m.stateCache == oldState || m.configCache == oldConfig {
 		t.Fatal("caches not replaced on detachment")

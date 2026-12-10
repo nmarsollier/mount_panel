@@ -11,6 +11,16 @@ import (
 // former firmware default.
 const defaultGuideRate = 0.25
 
+// defaultSiteLat, defaultSiteLon and defaultSiteElevation are the historical factory
+// observer-site defaults (C firmware main/mount/mount_settings_load.c), restored per-field
+// when the config file is absent or a coordinate is null/omitted. They are the single
+// authoritative Go default — not duplicated in the UI.
+const (
+	defaultSiteLat       = -32.8908
+	defaultSiteLon       = -68.8272
+	defaultSiteElevation = 750
+)
+
 // configPath returns the gateway-owned astronomical configuration file, alongside
 // the event database in the user config directory. It is independent of the
 // disposable event database.
@@ -40,14 +50,18 @@ func (c config) configured() bool {
 	return c.SiteLat != nil && c.SiteLon != nil
 }
 
-// loadConfigFrom reads and validates the configuration at path. A missing file
-// yields the established defaults (unconfigured site, default guide rates); a
-// malformed or out-of-range file is reported as an error, never silently replaced
-// by apparently valid zero-valued settings.
+// loadConfigFrom reads and validates the configuration at path. A missing file yields the
+// historical observer-site defaults plus the guide-rate defaults; a present file overlays the
+// persisted fields independently, so a null/omitted coordinate falls back to its default while
+// an explicit value (including zero) is preserved. A malformed or out-of-range file is reported
+// as an error, never silently replaced by apparently valid zero-valued settings.
 func loadConfigFrom(path string) (config, error) {
 	cfg := config{
-		GuideRateRa:  float64Ptr(defaultGuideRate),
-		GuideRateDec: float64Ptr(defaultGuideRate),
+		SiteLat:       float64Ptr(defaultSiteLat),
+		SiteLon:       float64Ptr(defaultSiteLon),
+		SiteElevation: intPtr(defaultSiteElevation),
+		GuideRateRa:   float64Ptr(defaultGuideRate),
+		GuideRateDec:  float64Ptr(defaultGuideRate),
 	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -59,10 +73,21 @@ func loadConfigFrom(path string) (config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return config{}, fmt.Errorf("parse config: %w", err)
 	}
-	if cfg.SiteLat != nil && (*cfg.SiteLat < -90 || *cfg.SiteLat > 90) {
+	// A null (or omitted) coordinate means "use the default", mirroring the firmware's
+	// per-field NVS overlay; an explicit persisted value, including zero, is left intact.
+	if cfg.SiteLat == nil {
+		cfg.SiteLat = float64Ptr(defaultSiteLat)
+	}
+	if cfg.SiteLon == nil {
+		cfg.SiteLon = float64Ptr(defaultSiteLon)
+	}
+	if cfg.SiteElevation == nil {
+		cfg.SiteElevation = intPtr(defaultSiteElevation)
+	}
+	if *cfg.SiteLat < -90 || *cfg.SiteLat > 90 {
 		return config{}, fmt.Errorf("site_lat out of range")
 	}
-	if cfg.SiteLon != nil && (*cfg.SiteLon < -180 || *cfg.SiteLon > 180) {
+	if *cfg.SiteLon < -180 || *cfg.SiteLon > 180 {
 		return config{}, fmt.Errorf("site_lon out of range")
 	}
 	if cfg.GuideRateRa != nil && (*cfg.GuideRateRa < 0 || *cfg.GuideRateRa > 1) {

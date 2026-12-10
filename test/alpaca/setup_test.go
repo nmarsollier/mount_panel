@@ -17,6 +17,7 @@ package alpaca
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -131,21 +132,63 @@ func newClient() *Client {
 
 // newTestClient returns a connected client and registers cleanup so motion and
 // tracking do not leak between tests (mirrors the ensure_connected + _quiet
-// fixtures). It also ensures a clean starting state, because the previous
-// test's teardown is fire-and-forget (tracking/park commands may still settle).
+// fixtures). The cleanup is registered before the first movement-capable setter,
+// checks every command outcome, unpark only when actually parked, and verifies the
+// final safe state — it never redefines HOME, changes limits, or bypasses the public
+// setter.
 func newTestClient(t *testing.T) *Client {
 	t.Helper()
 	c := newClient()
-	c.putOK(t, "connected", url.Values{"Connected": {"true"}}, nil)
 
+	t.Cleanup(func() {
+		// Abort any in-flight slew (idempotent from any state).
+		if r, err := c.put("abortslew", nil, nil); err != nil {
+			t.Errorf("cleanup abortslew failed: %v", err)
+			return
+		} else if r.ErrorNumber != 0 {
+			t.Errorf("cleanup abortslew rejected: ErrorNumber=%d", r.ErrorNumber)
+			return
+		}
+		// Disable tracking (idempotent via the public setter).
+		if r, err := c.put("tracking", url.Values{"Tracking": {"false"}}, nil); err != nil {
+			t.Errorf("cleanup tracking=false failed: %v", err)
+			return
+		} else if r.ErrorNumber != 0 {
+			t.Errorf("cleanup tracking=false rejected: ErrorNumber=%d", r.ErrorNumber)
+			return
+		}
+		// Unpark only when parked (UNPARK is admitted from PARKED only, D28).
+		if parked, err := c.boolValue("atpark", nil); err != nil {
+			t.Errorf("cleanup atpark read failed: %v", err)
+			return
+		} else if parked {
+			if r, err := c.put("unpark", nil, nil); err != nil {
+				t.Errorf("cleanup unpark failed: %v", err)
+				return
+			} else if r.ErrorNumber != 0 {
+				t.Errorf("cleanup unpark rejected: ErrorNumber=%d", r.ErrorNumber)
+				return
+			}
+		}
+		// Verify the final safe state: no residual slew and no maintained tracking. The
+		// `tracking` property is checked independently of `slewing` (E534: `slewing` does not
+		// reflect manual MoveAxis, so a residual manual correction would not show as slewing).
+		if slewing, err := c.boolValue("slewing", nil); err != nil {
+			t.Errorf("cleanup slewing read failed: %v", err)
+		} else if slewing {
+			t.Errorf("cleanup left the mount slewing")
+		}
+		if tracking, err := c.boolValue("tracking", nil); err != nil {
+			t.Errorf("cleanup tracking read failed: %v", err)
+		} else if tracking {
+			t.Errorf("cleanup left maintained tracking active")
+		}
+	})
+
+	c.putOK(t, "connected", url.Values{"Connected": {"true"}}, nil)
 	c.putOK(t, "tracking", url.Values{"Tracking": {"false"}}, nil)
 	waitTracking(t, c, false)
 
-	t.Cleanup(func() {
-		c.put("abortslew", nil, nil)
-		c.put("tracking", url.Values{"Tracking": {"false"}}, nil)
-		c.put("unpark", nil, nil)
-	})
 	return c
 }
 
@@ -490,9 +533,19 @@ func waitTracking(t *testing.T, c *Client, value bool, timeout ...time.Duration)
 
 // ── site/time setup (GOTO requirement) ───────────────────────────
 
+// setupUTC is the deterministic astronomical epoch used for site/time setup. It is
+// a fixed past instant (never the host clock), so GOTO/meridian/pier-side assertions
+// are reproducible. The trailing Z (UTC designator) is required by the ASCOM Alpaca
+// UTCDate contract — a bare ISO 8601 timestamp without it is rejected (1025).
+const setupUTC = "2026-09-28T02:00:00Z"
+
+// setupUTCPlus4h advances the epoch four hours so a near-meridian target crosses the
+// meridian in the meridian-crossing scenarios.
+const setupUTCPlus4h = "2026-09-28T06:00:00Z"
+
 func setupSiteTime(t *testing.T, c *Client) {
 	t.Helper()
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+	c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTC}}, nil)
 	c.putOK(t, "sitelatitude", url.Values{"SiteLatitude": {"-32.89"}}, nil)
 	c.putOK(t, "sitelongitude", url.Values{"SiteLongitude": {"-68.83"}}, nil)
 }
@@ -563,6 +616,160 @@ func mathMod(x, m float64) float64 {
 		r += m
 	}
 	return r
+}
+
+// raSignedDiff returns the signed circular RA difference (a-b) in hours, normalized
+// to [-12, 12): a positive value means a is ahead of b across the 0/24 wrap. It
+// preserves the sign, unlike mathMod, so a small negative displacement does not
+// wrap to nearly 24 hours.
+func raSignedDiff(a, b float64) float64 {
+	d := math.Mod(a-b, 24)
+	if d >= 12 {
+		d -= 24
+	}
+	if d < -12 {
+		d += 24
+	}
+	return d
+}
+
+// stabilityWindow is the bounded observation interval over which a stability check
+// samples two coordinates. It exceeds the PERF01 STATE cache default TTL (800 ms), so
+// the two samples are distinct fresh acquisitions and cannot reuse the same cached
+// mechanical snapshot; a single-sample jitter therefore cannot satisfy a "stable"
+// assertion while the axis keeps moving. It also spans several MoveAxis authorization
+// lifetimes (250 ms each).
+const stabilityWindow = 1 * time.Second
+
+// waitStable verifies a celestial coordinate is stable over the stabilityWindow: it
+// samples at two instants and asserts the signed difference is within tol. For RA it
+// uses the circular signed difference; for DEC a plain absolute difference.
+func waitStable(t *testing.T, c *Client, name string, tol float64, isRA bool) {
+	t.Helper()
+	v0, err := c.floatValue(name, nil)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if !finite(v0) {
+		t.Fatalf("non-finite %s", name)
+	}
+	time.Sleep(stabilityWindow)
+	v1, err := c.floatValue(name, nil)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if !finite(v1) {
+		t.Fatalf("non-finite %s", name)
+	}
+	var d float64
+	if isRA {
+		d = math.Abs(raSignedDiff(v1, v0))
+	} else {
+		d = math.Abs(v1 - v0)
+	}
+	if d > tol {
+		t.Fatalf("%s not stable: changed %.4g over %v (tol %.4g)", name, d, stabilityWindow, tol)
+	}
+}
+
+// waitDrift verifies a celestial coordinate has moved beyond tol from v0 within the
+// deadline, and that the movement is **sustained** — after the first threshold it
+// samples again across the stabilityWindow and asserts the coordinate continues to
+// move by more than tol, rather than returning after a single displacement. It
+// returns the final drifted value.
+func waitDrift(t *testing.T, c *Client, name string, v0, tol float64, isRA bool, deadline time.Duration) float64 {
+	t.Helper()
+	waitUntil(t, name+" drift", deadline, func() (bool, error) {
+		v, err := c.floatValue(name, nil)
+		if err != nil {
+			return false, err
+		}
+		if !finite(v) {
+			return false, errors.New("non-finite " + name)
+		}
+		if isRA {
+			return math.Abs(raSignedDiff(v, v0)) > tol, nil
+		}
+		return math.Abs(v-v0) > tol, nil
+	})
+
+	// Sustained movement: sample again across the stabilityWindow and assert the
+	// coordinate kept moving (more than tol of additional displacement).
+	v1, err := c.floatValue(name, nil)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if !finite(v1) {
+		t.Fatalf("non-finite %s", name)
+	}
+	time.Sleep(stabilityWindow)
+	v2, err := c.floatValue(name, nil)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if !finite(v2) {
+		t.Fatalf("non-finite %s", name)
+	}
+	var extra float64
+	if isRA {
+		extra = math.Abs(raSignedDiff(v2, v1))
+	} else {
+		extra = math.Abs(v2 - v1)
+	}
+	if extra <= tol {
+		t.Fatalf("%s did not sustain movement: only %.4g further drift over %v (tol %.4g)", name, extra, stabilityWindow, tol)
+	}
+	return v2
+}
+
+// finite reports whether v is a finite number.
+func finite(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
+// requireValidRADec asserts the reported celestial coordinates are finite and within
+// range (RA [0,24), DEC [-90,90]) before a movement observation begins, so a missing or
+// degenerate position (the unconfigured-site state of §19, or a pole singularity) fails
+// explicitly rather than producing a bogus drift/stability assertion.
+func requireValidRADec(t *testing.T, c *Client) {
+	t.Helper()
+	ra := mustFloat(t, c, "rightascension")
+	dec := mustFloat(t, c, "declination")
+	if !finite(ra) || !finite(dec) {
+		t.Fatalf("non-finite reported position: RA=%v DEC=%v", ra, dec)
+	}
+	if ra < 0 || ra >= 24 {
+		t.Fatalf("rightascension out of range: %v", ra)
+	}
+	if dec < -90 || dec > 90 {
+		t.Fatalf("declination out of range: %v", dec)
+	}
+}
+
+// manualStopRateDegPerS is the upper bound below which a manual RA correction is considered
+// cancelled from REST: 5% of move_max (the ~1 °/s correction) and an order of magnitude above
+// the natural sidereal residual (~0.004 °/s, i.e. one sidereal day per 360°), so a still-running
+// manual correction fails while the sidereal drift is admitted. It asserts "manual removed", not
+// "sidereal correct" — a frozen coordinate would also pass, which is acceptable because the
+// sidereal-rate correctness is TestTrackingKeepsRAStable's concern.
+const manualStopRateDegPerS = 0.05
+
+// raDriftRateDegPerS measures the celestial-RA drift rate over window (seconds), in degrees
+// per second. RA is reported in hours, so the signed circular difference (raSignedDiff) is
+// scaled by 15. It is the REST-appropriate observation: a manual correction runs at the
+// requested rate (~1 °/s) while a stopped mount evolves at the sidereal rate.
+func raDriftRateDegPerS(t *testing.T, c *Client, window time.Duration) float64 {
+	t.Helper()
+	v0 := mustFloat(t, c, "rightascension")
+	if !finite(v0) {
+		t.Fatalf("non-finite rightascension before the rate window")
+	}
+	time.Sleep(window)
+	v1 := mustFloat(t, c, "rightascension")
+	if !finite(v1) {
+		t.Fatalf("non-finite rightascension after the rate window")
+	}
+	return math.Abs(raSignedDiff(v1, v0)) * 15.0 / window.Seconds()
 }
 
 // discover performs ASCOM Alpaca Discovery (UDP 32227) against a host and
