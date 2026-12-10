@@ -14,9 +14,9 @@ const appLogic = fs.readFileSync(path.join(src, 'app-logic.js'), 'utf8');
 const js = fs.readFileSync(path.join(src, 'app.js'), 'utf8');
 
 const out = template
-    .replace('<!--INLINE_ALPINE-->', `<script>${alpine}</script>`)
-    .replace('<!--INLINE_CSS-->', `<style>${css}</style>`)
-    .replace('<!--INLINE_JS-->', `<script>${appLogic}\n${js}</script>`);
+    .replace('<!--INLINE_ALPINE-->', () => `<script>${alpine}</script>`)
+    .replace('<!--INLINE_CSS-->', () => `<style>${css}</style>`)
+    .replace('<!--INLINE_JS-->', () => `<script>${appLogic}\n${js}</script>`);
 
 fs.writeFileSync(path.join(dist, 'index.html'), out, 'utf8');
 console.log('Built dist/index.html (' + out.length + ' bytes)');

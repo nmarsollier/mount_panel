@@ -357,13 +357,6 @@ func (m *Mount) MeridianFlip() bool {
 	return m.meridianFlip
 }
 
-// Name reports the mount's identity name from the capabilities handshake.
-func (m *Mount) Name() string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.name
-}
-
 // fetchState returns a fresh state snapshot (bypassing the cache), for critical
 // prerequisites. It is an opMu-serialized fresh acquisition.
 func (m *Mount) fetchState() (*mountproto.StateResponse, error) {
@@ -560,15 +553,6 @@ func (m *Mount) readConfig(c *mountproto.Client, cache *statecache.Cache[*mountp
 		return nil, errNotConnected
 	}
 	return snap.Value, nil
-}
-
-// config returns a CONFIG_GET snapshot through the shared cache.
-func (m *Mount) config(maxAge time.Duration) (*mountproto.ConfigResponse, error) {
-	cap := m.captureSession()
-	if cap.c == nil {
-		return nil, errNotConnected
-	}
-	return m.readConfig(cap.c, cap.configCache, maxAge)
 }
 
 // capsForRead returns the session-lifetime capabilities, or an error when

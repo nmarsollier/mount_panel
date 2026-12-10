@@ -6,7 +6,7 @@ import (
 
 // SlewToCoordinates starts an asynchronous slew to equatorial coordinates.
 func (m *Mount) SlewToCoordinates(ra, dec float64) error {
-	return m.SlewTo(ra, dec, 4)
+	return m.SlewTo(ra, dec)
 }
 
 // planDestination is the single astronomical GOTO planner (ASTRO01.6): it computes
@@ -36,13 +36,13 @@ func planDestination(caps *mountproto.CapabilitiesResponse, s *mountproto.StateR
 }
 
 // SlewTo starts an asynchronous slew to the given equatorial coordinates (RA in
-// hours, DEC in degrees). The speed parameter is ignored (D14); the firmware uses
-// max_slew_dps. The firmware owns mechanical admission: SLEW_TO and SLEW_AND_TRACK
-// are admitted directly from REST or TRACKING, so no preliminary TRACKING_STOP is
-// issued. Maintained tracking is preserved via SLEW_AND_TRACK when the maintained
-// intent is active. The single plan and the motion command are serialized under
-// opMu.
-func (m *Mount) SlewTo(ra, dec float64, speed int) error {
+// hours, DEC in degrees). The firmware owns mechanical positioning speed and uses
+// max_slew_dps (D14). The firmware owns mechanical admission: SLEW_TO and
+// SLEW_AND_TRACK are admitted directly from REST or TRACKING, so no preliminary
+// TRACKING_STOP is issued. Maintained tracking is preserved via SLEW_AND_TRACK when
+// the maintained intent is active. The single plan and the motion command are
+// serialized under opMu.
+func (m *Mount) SlewTo(ra, dec float64) error {
 	if !isFinite(ra) || ra < 0 || ra >= 24 {
 		return invalidValue("RightAscension out of range [0,24)")
 	}
@@ -104,7 +104,7 @@ func (m *Mount) SlewToTarget() error {
 	if ra == 0 && dec == 0 {
 		return invalidValue("Target not set")
 	}
-	return m.SlewTo(ra, dec, 2)
+	return m.SlewTo(ra, dec)
 }
 
 // AbortSlew aborts an in-progress finite slew while preserving maintained

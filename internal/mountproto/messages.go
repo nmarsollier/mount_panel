@@ -27,14 +27,6 @@ func invalidRequest(format string, args ...any) error {
 	return &Error{Code: ResultInvalidRequest, Name: fmt.Sprintf(format, args...)}
 }
 
-// outOfRange reports a local request argument that is finite but outside the
-// static documented domain, classified as OUT_OF_RANGE — matching the firmware's
-// own classification of the same rejection, never INVALID_REQUEST. This is a
-// static bound, not the firmware's dynamic state admission.
-func outOfRange(format string, args ...any) error {
-	return &Error{Code: ResultOutOfRange, Name: fmt.Sprintf(format, args...)}
-}
-
 // ProtocolError is a malformed response from the mount: the firmware answered with
 // a line the gateway cannot interpret (a bad result field, an unknown result code,
 // or the wrong arity). It is distinct from a domain rejection (*Error) and from a

@@ -57,19 +57,19 @@ test('parseLocation rejects a missing elevation field', () => {
 
 function target(over) {
     return Object.assign(
-        { ra: { h: 6, m: 0, s: 0 }, dec: { d: -60, m: 0, s: 0 }, speed: 4 }, over);
+        { ra: { h: 6, m: 0, s: 0 }, dec: { d: -60, m: 0, s: 0 } }, over);
 }
 
 test('parseSlewTarget converts RA/DEC to hours/degrees', () => {
     assert.deepStrictEqual(
         AppLogic.parseSlewTarget(target({ ra: { h: 6, m: 30, s: 0 }, dec: { d: -60, m: 30, s: 0 } })),
-        { raHours: 6.5, decDeg: -60.5, speed: 4 });
+        { raHours: 6.5, decDeg: -60.5 });
 });
 
 test('parseSlewTarget handles a positive DEC with minutes/seconds', () => {
     assert.deepStrictEqual(
         AppLogic.parseSlewTarget(target({ dec: { d: 10, m: 15, s: 0 } })),
-        { raHours: 6, decDeg: 10.25, speed: 4 });
+        { raHours: 6, decDeg: 10.25 });
 });
 
 test('parseSlewTarget rejects out-of-range RA', () => {

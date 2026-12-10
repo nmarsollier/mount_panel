@@ -26,7 +26,7 @@ func TestConfigRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.configured() || *got.SiteLat != lat || *got.SiteLon != lon ||
+	if got.SiteLat == nil || got.SiteLon == nil || *got.SiteLat != lat || *got.SiteLon != lon ||
 		*got.SiteElevation != elev || *got.GuideRateRa != ra || *got.GuideRateDec != dec {
 		t.Fatalf("round-trip mismatch: %+v", got)
 	}
@@ -38,7 +38,7 @@ func TestConfigMissingFileDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Historical behavior: an absent config seeds the factory observer site defaults.
-	if !cfg.configured() {
+	if cfg.SiteLat == nil || cfg.SiteLon == nil {
 		t.Fatal("missing file did not yield the default configured site")
 	}
 	if cfg.SiteLat == nil || *cfg.SiteLat != defaultSiteLat ||
@@ -73,7 +73,7 @@ func TestConfigEmptyJSONDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.configured() || *cfg.SiteLat != defaultSiteLat || *cfg.SiteLon != defaultSiteLon {
+	if cfg.SiteLat == nil || cfg.SiteLon == nil || *cfg.SiteLat != defaultSiteLat || *cfg.SiteLon != defaultSiteLon {
 		t.Fatalf("empty JSON did not fall back to defaults: %+v", cfg)
 	}
 }
@@ -88,7 +88,7 @@ func TestConfigNullFieldsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.configured() || *cfg.SiteLat != defaultSiteLat || *cfg.SiteLon != defaultSiteLon || *cfg.SiteElevation != defaultSiteElevation {
+	if cfg.SiteLat == nil || cfg.SiteLon == nil || *cfg.SiteLat != defaultSiteLat || *cfg.SiteLon != defaultSiteLon || *cfg.SiteElevation != defaultSiteElevation {
 		t.Fatalf("null fields did not fall back to defaults: %+v", cfg)
 	}
 }
@@ -103,7 +103,7 @@ func TestConfigOmittedFieldDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.configured() || *cfg.SiteLat != 30.0 || *cfg.SiteLon != defaultSiteLon {
+	if cfg.SiteLat == nil || cfg.SiteLon == nil || *cfg.SiteLat != 30.0 || *cfg.SiteLon != defaultSiteLon {
 		t.Fatalf("omitted longitude did not fall back to default: %+v", cfg)
 	}
 }
@@ -133,7 +133,7 @@ func TestConfigExplicitZerosPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.configured() || *cfg.SiteLat != 0 || *cfg.SiteLon != 0 || *cfg.SiteElevation != 0 {
+	if cfg.SiteLat == nil || cfg.SiteLon == nil || *cfg.SiteLat != 0 || *cfg.SiteLon != 0 || *cfg.SiteElevation != 0 {
 		t.Fatalf("explicit zeros not preserved: %+v", cfg)
 	}
 }
@@ -169,7 +169,7 @@ func TestPersistenceSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg1.configured() || *cfg1.SiteLat != defaultSiteLat || *cfg1.SiteLon != defaultSiteLon {
+	if cfg1.SiteLat == nil || cfg1.SiteLon == nil || *cfg1.SiteLat != defaultSiteLat || *cfg1.SiteLon != defaultSiteLon {
 		t.Fatalf("first start did not show factory defaults: %+v", cfg1)
 	}
 
@@ -182,31 +182,44 @@ func TestPersistenceSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg2.configured() || *cfg2.SiteLat != 10.5 || *cfg2.SiteLon != -20.25 || *cfg2.SiteElevation != 123 {
+	if cfg2.SiteLat == nil || cfg2.SiteLon == nil || *cfg2.SiteLat != 10.5 || *cfg2.SiteLon != -20.25 || *cfg2.SiteElevation != 123 {
 		t.Fatalf("restart did not recover the custom site: %+v", cfg2)
 	}
 }
 
 func TestConfigValidZeroCoordinates(t *testing.T) {
-	// lat=0, lon=0 are valid geographical coordinates, distinct from missing.
-	lat, lon := 0.0, 0.0
-	cfg := config{SiteLat: &lat, SiteLon: &lon}
-	if !cfg.configured() {
+	// lat=0, lon=0 are valid geographical coordinates, distinct from missing: the
+	// production site predicate treats a present coordinate — even zero — as configured.
+	m := &Mount{configFile: filepath.Join(t.TempDir(), "config.json")}
+	if err := m.SetSite(0, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !m.siteConfigured() {
 		t.Fatal("zero coordinates not treated as configured")
 	}
 }
 
 func TestConfigIncompleteSite(t *testing.T) {
-	lat := 30.0
-	if (config{SiteLat: &lat}).configured() {
+	// A single coordinate (or elevation alone) does not establish a configured site.
+	latOnly := &Mount{configFile: filepath.Join(t.TempDir(), "config.json")}
+	if err := latOnly.SetSiteLatitude(30.0); err != nil {
+		t.Fatal(err)
+	}
+	if latOnly.siteConfigured() {
 		t.Fatal("latitude alone established a configured site")
 	}
-	lon := -60.0
-	if (config{SiteLon: &lon}).configured() {
+	lonOnly := &Mount{configFile: filepath.Join(t.TempDir(), "config.json")}
+	if err := lonOnly.SetSiteLongitude(-60.0); err != nil {
+		t.Fatal(err)
+	}
+	if lonOnly.siteConfigured() {
 		t.Fatal("longitude alone established a configured site")
 	}
-	elev := 750
-	if (config{SiteElevation: &elev}).configured() {
+	elevOnly := &Mount{configFile: filepath.Join(t.TempDir(), "config.json")}
+	if err := elevOnly.SetSiteElevation(750); err != nil {
+		t.Fatal(err)
+	}
+	if elevOnly.siteConfigured() {
 		t.Fatal("elevation alone established a configured site")
 	}
 }
@@ -247,7 +260,7 @@ func TestSettersPreserveUnrelatedValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.configured() || *cfg.SiteLat != -32.5 || *cfg.SiteElevation != 750 || *cfg.GuideRateRa != 0.5 {
+	if cfg.SiteLat == nil || cfg.SiteLon == nil || *cfg.SiteLat != -32.5 || *cfg.SiteElevation != 750 || *cfg.GuideRateRa != 0.5 {
 		t.Fatalf("persisted config mismatch: %+v", cfg)
 	}
 }
@@ -284,7 +297,7 @@ func TestPartialSiteSurvivesReload(t *testing.T) {
 	}
 	// Historical behavior: the missing longitude falls back to its default on reload,
 	// while the explicit latitude is preserved.
-	if !cfg.configured() || cfg.SiteLat == nil || *cfg.SiteLat != 30 ||
+	if cfg.SiteLat == nil || *cfg.SiteLat != 30 ||
 		cfg.SiteLon == nil || *cfg.SiteLon != defaultSiteLon {
 		t.Fatalf("partial site not reconciled with the default on reload: %+v", cfg)
 	}

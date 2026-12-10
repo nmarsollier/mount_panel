@@ -17,10 +17,10 @@ function mountApp() {
         settingsDraft: {lat: 0, lon: 0, elevation: 0},
         settingsDirty: false,
         mountTime: '--',
-        slew: {degrees: 5, speed: 4},
+        slew: {degrees: 5},
         joySpeed: -1,        // index into moveSpeeds; set to fastest once fetched
         moveSpeeds: [],      // deg/s ladder, from capabilities
-        slewTarget: {ra: {h: 0, m: 0, s: 0}, dec: {d: 0, m: 0, s: 0}, speed: 4},
+        slewTarget: {ra: {h: 0, m: 0, s: 0}, dec: {d: 0, m: 0, s: 0}},
         serverTracking: 'none',
         isParked: false,
         selectedTracking: null,
@@ -169,29 +169,18 @@ function mountApp() {
         doSlew(axis, dir) {
             const axisName = axis === 'ra' ? 'ra' : 'dec';
             const deg = Math.min(180, Math.max(1, Math.round(Math.abs(this.slew.degrees || 5))));
-            const spd = this.slew.speed || 4;
-            this.run(app().MoveAxisBy(axisName, dir * deg, spd));
+            this.run(app().MoveAxisBy(axisName, dir * deg));
         },
 
         doSlewToCoordinates() {
             const target = AppLogic.parseSlewTarget(this.slewTarget);
             if (!target) return;
-            this.run(app().SlewTo(target.raHours, target.decDeg, target.speed));
+            this.run(app().SlewTo(target.raHours, target.decDeg));
         },
 
         /* Read and validate the location draft; null when invalid. */
         locationDraft() {
             return AppLogic.parseLocation(this.settingsDraft);
-        },
-
-        updateTime() {
-            const loc = this.locationDraft();
-            if (!loc) return;
-            this.run(
-                app().SetTime(new Date().toISOString())
-                    .then(() => app().SetLocation(loc.lat, loc.lon, loc.elev))
-                    .then(() => { this.settingsDirty = false; })
-            );
         },
 
         updateSettings() {

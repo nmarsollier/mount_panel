@@ -40,7 +40,7 @@ function parseSlewTarget(t) {
     const raHours = rh + rm / 60 + rs / 3600;
     const absDec = Math.abs(dd) + dm / 60 + ds / 3600;
     const decDeg = dd < 0 ? -absDec : absDec;
-    return { raHours: raHours, decDeg: decDeg, speed: t.speed };
+    return { raHours: raHours, decDeg: decDeg };
 }
 
 /* Render a sensor reading with fixed decimals, or "—" when absent (null). */
@@ -73,7 +73,7 @@ function mountStatusClass(state) {
 
 /* Movement-control eligibility flags derived from the Status payload. The joystick, slew,
  * HOME/PARK/UNPARK and limit buttons are `:disabled="isError"`, so they remain enabled during
- * TRACKING (a valid MoveAxis admission state in v3, D28) and are disabled only on error. */
+ * TRACKING (a valid MoveAxis admission state, D28) and are disabled only on error. */
 function statusFlags(j) {
     return {
         isParked: j.status === 'parked',

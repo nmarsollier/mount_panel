@@ -4,13 +4,11 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
 )
 
-// MoveAxis authorization publication (D30). Under GO-CP2 the optimistic-veto
-// machinery (intentEpoch, stopPendingCount, admission hooks) is removed: opMu
-// serialization already prevents interleaving, so the authorization publication is
-// a direct, session-bound write under opMu, not a transport response hook. The
-// m.conn == c guard remains the obsolete-outcome check: a stale operation bound to
-// a superseded session can neither overwrite a later replacement nor touch a
-// replacement session.
+// MoveAxis authorization publication (D30). opMu serialization prevents
+// interleaving, so the authorization publication is a direct, session-bound write
+// under opMu, not a transport response hook. The m.conn == c guard remains the
+// obsolete-outcome check: a stale operation bound to a superseded session can
+// neither overwrite a later replacement nor touch a replacement session.
 
 // storeAuth publishes a MOVE_AXIS outcome as the per-axis authorization identity
 // (D30): a nonzero velocity stores the wire id as the renewable authorization; a

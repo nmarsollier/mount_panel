@@ -195,16 +195,22 @@ func TestIsPulseGuidingFreshness(t *testing.T) {
 	}
 }
 
-// TestLimitsSharedAcrossConsumers verifies the operational-limit getters share one
-// 1000 ms CONFIG_GET acquisition.
-func TestLimitsSharedAcrossConsumers(t *testing.T) {
-	m, p := newCacheMount(t, configResp(1, 3))
-	if _, err := m.Limits(); err != nil {
-		t.Fatal(err)
+// assertConfigLimits asserts the Status snapshot carries the CONFIG_GET fixture's
+// operational limits, proving the CONFIG acquisition produced a valid snapshot.
+func assertConfigLimits(t *testing.T, st Status) {
+	t.Helper()
+	if st.Debug.Limits.RaMin != -100 || st.Debug.Limits.RaMax != 100 ||
+		st.Debug.Limits.DecMin != -150 || st.Debug.Limits.DecMax != 150 {
+		t.Fatalf("Status limits = %+v, want the CONFIG_GET fixture (-100/100/-150/150)", st.Debug.Limits)
 	}
-	if _, err := m.Limits(); err != nil {
-		t.Fatal(err)
-	}
+}
+
+// TestConfigSharedAcrossStatusSnapshots verifies successive Status snapshots share
+// one 1000 ms CONFIG_GET acquisition and each exposes the operational limits.
+func TestConfigSharedAcrossStatusSnapshots(t *testing.T) {
+	m, p := newCacheMount(t, stateResp(1, 0, 0, 3), configResp(2, 3))
+	assertConfigLimits(t, m.Status())
+	assertConfigLimits(t, m.Status())
 	if got := configReads(p); got != 1 {
 		t.Fatalf("CONFIG_GET reads = %d, want 1 (shared snapshot)", got)
 	}
@@ -301,18 +307,14 @@ func TestStopInvalidatesStateOnly(t *testing.T) {
 	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Limits(); err != nil {
-		t.Fatal(err)
-	}
+	assertConfigLimits(t, m.Status())
 	if err := m.Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Limits(); err != nil {
-		t.Fatal(err)
-	}
+	assertConfigLimits(t, m.Status())
 	if got := stateReads(p); got != 2 {
 		t.Fatalf("STATE reads = %d, want 2 (STOP invalidated STATE)", got)
 	}
@@ -413,7 +415,7 @@ func TestTerminalClosureNotOperational(t *testing.T) {
 	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Limits(); err != nil {
+	if _, err := m.readConfig(c, m.configCache, configFreshness); err != nil {
 		t.Fatal(err)
 	}
 	c.Close() // terminally close without detaching the model
@@ -421,8 +423,8 @@ func TestTerminalClosureNotOperational(t *testing.T) {
 	if _, err := m.Slewing(); !errors.Is(err, errNotConnected) {
 		t.Fatalf("Slewing on dead transport = %v, want errNotConnected", err)
 	}
-	if _, err := m.Limits(); !errors.Is(err, errNotConnected) {
-		t.Fatalf("Limits on dead transport = %v, want errNotConnected", err)
+	if _, err := m.readConfig(c, m.configCache, configFreshness); !errors.Is(err, errNotConnected) {
+		t.Fatalf("readConfig on dead transport = %v, want errNotConnected", err)
 	}
 	if _, err := m.MoveAxisMax(); !errors.Is(err, errNotConnected) {
 		t.Fatalf("MoveAxisMax on dead transport = %v, want errNotConnected", err)

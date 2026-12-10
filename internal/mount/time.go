@@ -26,15 +26,6 @@ func (m *Mount) SetUTCDate(iso string) error {
 	return nil
 }
 
-// SyncTimeToHost clears the manual offset, restoring the host clock as the time
-// authority.
-func (m *Mount) SyncTimeToHost() error {
-	m.mu.Lock()
-	m.manualUTCOffset = 0
-	m.mu.Unlock()
-	return nil
-}
-
 // nowUTC returns the effective UTC instant: the host clock plus any manual offset.
 func (m *Mount) nowUTC() time.Time {
 	m.mu.RLock()

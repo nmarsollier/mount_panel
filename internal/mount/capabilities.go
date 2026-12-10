@@ -4,7 +4,7 @@ import "math"
 
 // moveAxisMaxDps mirrors the firmware's global MoveAxis functional ceiling
 // (MOTORS_MOVE_AXIS_MAX_DPS). It is a global experimental value, not a per-profile
-// capability, and is not carried by v3 CAPS. The advertised ceiling is
+// capability, and is not carried by CAPS. The advertised ceiling is
 // min(moveAxisMaxDps, max_continuous_dps).
 const moveAxisMaxDps = 2.0
 
@@ -26,22 +26,6 @@ func (m *Mount) MoveAxisSpeeds() ([]float64, error) {
 		return nil, err
 	}
 	return moveAxisPresets, nil
-}
-
-// MinMoveAxisSpeed returns the slowest MoveAxis speed in deg/s.
-func (m *Mount) MinMoveAxisSpeed() (float64, error) {
-	if _, err := m.capsForRead(); err != nil {
-		return 0, err
-	}
-	return moveAxisPresets[0], nil
-}
-
-// MaxMoveAxisSpeed returns the fastest MoveAxis speed in deg/s.
-func (m *Mount) MaxMoveAxisSpeed() (float64, error) {
-	if _, err := m.capsForRead(); err != nil {
-		return 0, err
-	}
-	return moveAxisPresets[len(moveAxisPresets)-1], nil
 }
 
 // MoveAxisMax returns the continuous MoveAxis functional limit (deg/s), the

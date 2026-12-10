@@ -119,7 +119,7 @@ func germanAxisToEquatorial(ctx GeometryContext, refOffsetDeg float64, axis Axis
 // germanEquatorialToAxis converts a sky target to the mechanical solution chosen by
 // the pier-side policy, rejecting it when that side is unreachable. The German model
 // ignores slew speed (arrival compensation happens by re-solving at the arrival
-// instant in the goto plan, which is deferred). Ported from geometry_german.c.
+// instant in the goto plan). Ported from geometry_german.c.
 func germanEquatorialToAxis(ctx GeometryContext, refOffsetDeg float64, eq EquatorialCoordinates, current AxisCoordinates, required int) (AxisCoordinates, bool) {
 	if !validGeometryContext(ctx) {
 		return AxisCoordinates{}, false
@@ -192,8 +192,7 @@ func germanEquatorialToAxis(ctx GeometryContext, refOffsetDeg float64, eq Equato
 // forkAxisToEquatorial converts a fork mount's mechanical axis pointing back to the
 // sky for a polar-aligned fork in either hemisphere. At the celestial pole RA is
 // indeterminate, so the current RA axis angle is kept (ra = lst − R/15). Ported from
-// geometry_fork.c (forward conversion only; the reverse minimum-travel selection is
-// deferred with the slew-ramp model).
+// geometry_fork.c.
 func forkAxisToEquatorial(ctx GeometryContext, axis AxisCoordinates) EquatorialCoordinates {
 	p := 1.0
 	if ctx.LatDeg <= 0 {

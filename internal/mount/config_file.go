@@ -43,13 +43,6 @@ type config struct {
 	GuideRateDec  *float64 `json:"guide_rate_dec"`
 }
 
-// configured reports whether both geographical coordinates are present — the
-// condition that establishes a confirmed astronomical site. Elevation alone or a
-// single coordinate does not establish it.
-func (c config) configured() bool {
-	return c.SiteLat != nil && c.SiteLon != nil
-}
-
 // loadConfigFrom reads and validates the configuration at path. A missing file yields the
 // historical observer-site defaults plus the guide-rate defaults; a present file overlays the
 // persisted fields independently, so a null/omitted coordinate falls back to its default while

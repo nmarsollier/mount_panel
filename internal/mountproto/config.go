@@ -7,7 +7,7 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-// ConfigResponse is the operational limits with the config revision (MOUNT v3).
+// ConfigResponse is the operational limits with the config revision (MOUNT v4).
 // Site, UTC and guide-rate configuration are gateway-owned and absent from the wire.
 type ConfigResponse struct {
 	ConfigRev uint32

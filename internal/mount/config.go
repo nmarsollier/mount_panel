@@ -1,13 +1,5 @@
 package mount
 
-import "github.com/nmarsollier/mount_panel/internal/mountproto"
-
-// Limits returns the operational limits (deg) with the config revision, from the
-// cached CONFIG_GET snapshot.
-func (m *Mount) Limits() (*mountproto.ConfigResponse, error) {
-	return m.config(configFreshness)
-}
-
 // SiteLatitude returns the configured site latitude in degrees (gateway-owned), or
 // zero when not configured.
 func (m *Mount) SiteLatitude() float64 {

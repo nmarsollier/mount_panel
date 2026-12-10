@@ -10,7 +10,7 @@ import (
 )
 
 // The device-independent numeric/text grammar tests live in internal/proto.
-// These exercise the MOUNT v3 response parsing: arity, enums, ranges, booleans and
+// These exercise the MOUNT v4 response parsing: arity, enums, ranges, booleans and
 // result-code handling.
 
 // TestStateRejectsMalformedTelemetry proves a malformed STATE field surfaces as an
@@ -93,8 +93,5 @@ func TestRequestFormattingErrorsAreInvalidRequest(t *testing.T) {
 	}
 	if _, err := numField(strings.Repeat("9", proto.MaxNumField+1)); !invalid(err) {
 		t.Fatal("numField(over-long) not classified invalid_request")
-	}
-	if _, err := textField("", 16); !invalid(err) {
-		t.Fatal("textField(empty) not classified invalid_request")
 	}
 }

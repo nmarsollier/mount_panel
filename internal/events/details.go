@@ -28,7 +28,7 @@ type AlpacaResponse struct {
 }
 
 // MountCommand is the detail of a mount.command event: the request envelope
-// (family + message id) plus the union of the MOUNT v3 command arguments. A
+// (family + message id) plus the union of the MOUNT v4 command arguments. A
 // pointer field is nil when the command did not carry it.
 type MountCommand struct {
 	Family string
@@ -54,7 +54,7 @@ type MountCommand struct {
 }
 
 // MountResponse is the detail of a mount.response event: the response envelope
-// (family, message id, ok, error) plus the union of the MOUNT v3 response fields.
+// (family, message id, ok, error) plus the union of the MOUNT v4 response fields.
 // A pointer field is nil for responses that do not carry it.
 type MountResponse struct {
 	Family string
@@ -96,7 +96,7 @@ type MountResponse struct {
 
 // SensorMount is the detail of a sensor.reading event from the mount, mirroring
 // the mount status snapshot shown in the UI. Mechanical axis position/speed and
-// the limits come from the v3 STATE / CONFIG_GET; steps, microsteps and uptime are
+// the limits come from STATE / CONFIG_GET; steps, microsteps and uptime are
 // no longer reported by the firmware and are absent.
 type SensorMount struct {
 	Status            string

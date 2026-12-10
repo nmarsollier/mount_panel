@@ -4,8 +4,8 @@ import "github.com/nmarsollier/mount_panel/internal/mountproto"
 
 // SetLimits handles the limit actions the UI exposes. `set_home` maps to SET_HOME;
 // `clear_limits` restores the profile defaults; the per-axis "set from current
-// position" actions reimplement the removed v2 LIMITS operations as a CONFIG_LIMITS
-// read-modify-write against the current mechanical position and limits.
+// position" actions issue a CONFIG_LIMITS read-modify-write against the current
+// mechanical position and limits.
 func (m *Mount) SetLimits(param string) error {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()

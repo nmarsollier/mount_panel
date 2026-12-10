@@ -15,13 +15,17 @@ import (
 // accessory `event_sensor_eaf/fan/amb` and the alpaca tables, not only the mount
 // tables). The log is an audit trail, not durable state worth migrating.
 //
-// Version 3 reshapes the mount detail tables (event_mount_command,
+// Version 3 reshaped the mount detail tables (event_mount_command,
 // event_mount_response, event_sensor_mount) to the MOUNT v3 contract. Opening a
 // v2 database at this version drops and rebuilds every table, so **all** audit
 // history is lost — mount, accessory and alpaca alike. The accessory *schema* is
 // unchanged (same columns), but the accessory *history* is not preserved. No
 // destructive operation is performed here; the drop happens only when the owner
 // opens the database with this binary.
+//
+// MOUNT v4 deliberately keeps this version instead of bumping it: the v4 wire
+// drops max_expected_dps, so that column is retained (never written) to preserve
+// the audit history — see the column note in event_mount_command below.
 const schemaVersion = 3
 
 // eventTables lists every table owned by this package, in an order that drops

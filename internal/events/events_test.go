@@ -92,7 +92,7 @@ func TestRecordPersistsTypedDetails(t *testing.T) {
 }
 
 // TestRecordMountResponseTyped exercises the mount.response INSERT path, including
-// the MOUNT v3 state columns (position_uncertain, operation_id,
+// the MOUNT v4 state columns (position_uncertain, operation_id,
 // termination_reason), so a column/value mismatch surfaces as a test failure.
 func TestRecordMountResponseTyped(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.db")
@@ -139,7 +139,7 @@ func TestRecordMountResponseTyped(t *testing.T) {
 }
 
 // TestRecordSensorMountTyped exercises the event_sensor_mount INSERT path with the
-// MOUNT v3 columns, so a column/value mismatch surfaces as a test failure.
+// MOUNT v4 columns, so a column/value mismatch surfaces as a test failure.
 func TestRecordSensorMountTyped(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.db")
 	if err := Init(path); err != nil {

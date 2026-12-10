@@ -8,10 +8,10 @@ import (
 )
 
 // The device-independent strict numeric and text grammar (StrictUint, StrictInt,
-// StrictFloat, DecodeText, EncodeText, MaxNumField) and the shared ParseState live
-// in internal/proto. This file keeps the MOUNT-specific helpers and the outbound
+// StrictFloat, DecodeText, MaxNumField) and the shared ParseState live in
+// internal/proto. This file keeps the MOUNT-specific helpers and the outbound
 // request formatting, which classifies local validation failures as the protocol's
-// INVALID_REQUEST (malformed) or OUT_OF_RANGE (finite out-of-domain) result (E212).
+// INVALID_REQUEST (malformed) result (E212).
 
 // parseState embeds the shared accumulator.
 type parseState struct {
@@ -77,15 +77,4 @@ func u32s(v uint32) (string, error) {
 
 func u8s(v uint8) (string, error) {
 	return numField(strconv.FormatUint(uint64(v), 10))
-}
-
-// textField percent-encodes the reserved bytes (`,` and `%`). The encoding and its
-// validation live in internal/proto (EncodeText); the failure is classified here as
-// INVALID_REQUEST (E212).
-func textField(s string, maxDecoded int) (string, error) {
-	v, err := proto.EncodeText(s, maxDecoded)
-	if err != nil {
-		return "", invalidRequest("%v", err)
-	}
-	return v, nil
 }

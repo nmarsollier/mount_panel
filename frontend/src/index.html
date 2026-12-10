@@ -153,15 +153,6 @@
               <label>Degrees</label>
               <input type="text" inputmode="decimal" x-model.number="slew.degrees">
             </div>
-            <div class="slew-field">
-              <label>Speed</label>
-              <select x-model.number="slew.speed">
-                <option value="1">1×</option>
-                <option value="2">2×</option>
-                <option value="3">3×</option>
-                <option value="4">4×</option>
-              </select>
-            </div>
           </div>
           <div class="axis-grid">
             <div class="axis-row">
@@ -201,15 +192,6 @@
               <input type="text" inputmode="decimal" placeholder="SS" x-model.number="slewTarget.dec.s">
             </div>
           </div>
-          <div class="slew-field">
-            <label>Speed</label>
-            <select x-model.number="slewTarget.speed">
-              <option value="1">1×</option>
-              <option value="2">2×</option>
-              <option value="3">3×</option>
-              <option value="4">4×</option>
-            </select>
-          </div>
           <button class="primary wide" @click="doSlewToCoordinates()" :disabled="isError">SLEW</button>
         </div>
       </div>
@@ -247,7 +229,6 @@
         <div class="settings-row">
           <span class="settings-label">Date &amp; time</span>
           <span class="settings-value" x-text="mountTime">--</span>
-          <button @click="updateTime()">Update</button>
         </div>
         <div class="settings-row">
           <span class="settings-label">Location</span>

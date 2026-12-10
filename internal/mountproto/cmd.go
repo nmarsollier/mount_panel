@@ -60,9 +60,6 @@ var (
 	terminationNames = map[uint8]string{0: "none", 1: "completed", 2: "stopped", 3: "limit", 4: "fault"}
 )
 
-// axisCodes maps the axis vocabulary to the wire value (0 RA / 1 DEC).
-var axisCodes = map[string]uint8{"ra": 0, "dec": 1}
-
 // responseArity is the success-field count per command (the response is
 // cmd,id,result + this many fields).
 var responseArity = map[uint32]int{

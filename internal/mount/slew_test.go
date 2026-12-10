@@ -51,7 +51,7 @@ func TestSlewToFromRestUsesSlewTo(t *testing.T) {
 		configResp(2, 3),
 		"5,3,0\n", // SLEW_TO
 	)
-	if err := m.SlewTo(12.5, -35, 4); err != nil {
+	if err := m.SlewTo(12.5, -35); err != nil {
 		t.Fatalf("SlewTo: %v", err)
 	}
 	if got, want := commandIDs(p.sent()), []uint32{2, 3, 5}; !idsEqual(got, want) {
@@ -67,7 +67,7 @@ func TestSlewToFromMaintainedUsesSlewAndTrack(t *testing.T) {
 		configResp(2, 3),
 		"9,3,0\n", // SLEW_AND_TRACK
 	)
-	if err := m.SlewTo(12.5, -35, 4); err != nil {
+	if err := m.SlewTo(12.5, -35); err != nil {
 		t.Fatalf("SlewTo: %v", err)
 	}
 	if got, want := commandIDs(p.sent()), []uint32{2, 3, 9}; !idsEqual(got, want) {
@@ -88,7 +88,7 @@ func TestSlewToDuringManualMovementUsesSlewTo(t *testing.T) {
 	m.mu.Lock()
 	m.authID[0] = 42 // active manual authorization
 	m.mu.Unlock()
-	if err := m.SlewTo(12.5, -35, 4); err != nil {
+	if err := m.SlewTo(12.5, -35); err != nil {
 		t.Fatalf("SlewTo: %v", err)
 	}
 	if got, want := commandIDs(p.sent()), []uint32{2, 3, 5}; !idsEqual(got, want) {
@@ -113,7 +113,7 @@ func TestSlewToDuringManualCorrectionUsesSlewAndTrack(t *testing.T) {
 	m.mu.Lock()
 	m.authID[0] = 42
 	m.mu.Unlock()
-	if err := m.SlewTo(12.5, -35, 4); err != nil {
+	if err := m.SlewTo(12.5, -35); err != nil {
 		t.Fatalf("SlewTo: %v", err)
 	}
 	if got, want := commandIDs(p.sent()), []uint32{2, 3, 9}; !idsEqual(got, want) {
@@ -134,7 +134,7 @@ func TestSlewToDuringPulseGuideUsesSlewAndTrack(t *testing.T) {
 		configResp(2, 3),
 		"9,3,0\n", // SLEW_AND_TRACK
 	)
-	if err := m.SlewTo(12.5, -35, 4); err != nil {
+	if err := m.SlewTo(12.5, -35); err != nil {
 		t.Fatalf("SlewTo: %v", err)
 	}
 	if got, want := commandIDs(p.sent()), []uint32{2, 3, 9}; !idsEqual(got, want) {
@@ -152,7 +152,7 @@ func TestSlewToUnreachableNoMotion(t *testing.T) {
 		stateRespFlags(1, 2, 1, 0, 0, 0, 0, 0, 1, 42, 0), // maintained tracking
 		narrowConfig,
 	)
-	err := m.SlewTo(12.5, -35, 4)
+	err := m.SlewTo(12.5, -35)
 	if err == nil {
 		t.Fatal("unreachable GOTO accepted")
 	}
@@ -208,7 +208,7 @@ func TestMoveAxisByPreservesMaintainedTracking(t *testing.T) {
 	m.mu.Lock()
 	m.authID[0] = 42
 	m.mu.Unlock()
-	if err := m.MoveAxisBy("ra", 1.0, 2); err != nil {
+	if err := m.MoveAxisBy("ra", 1.0); err != nil {
 		t.Fatalf("MoveAxisBy: %v", err)
 	}
 	if got, want := commandIDs(p.sent()), []uint32{2, 9}; !idsEqual(got, want) {
@@ -227,7 +227,7 @@ func TestMoveAxisByPreservesMaintainedTrackingDec(t *testing.T) {
 		stateRespFlags(1, 2, 1, 0, 0, 0, 0, 0, 1, 42, 0), // maintained tracking
 		"9,2,0\n",
 	)
-	if err := m.MoveAxisBy("dec", 1.0, 2); err != nil {
+	if err := m.MoveAxisBy("dec", 1.0); err != nil {
 		t.Fatalf("MoveAxisBy: %v", err)
 	}
 	if got, want := commandIDs(p.sent()), []uint32{2, 9}; !idsEqual(got, want) {
@@ -242,7 +242,7 @@ func TestMoveAxisByWithoutTrackingStaysOff(t *testing.T) {
 		stateRespFlags(1, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0), // REST
 		"5,2,0\n", // SLEW_TO
 	)
-	if err := m.MoveAxisBy("ra", 1.0, 2); err != nil {
+	if err := m.MoveAxisBy("ra", 1.0); err != nil {
 		t.Fatalf("MoveAxisBy: %v", err)
 	}
 	if got, want := commandIDs(p.sent()), []uint32{2, 5}; !idsEqual(got, want) {
@@ -258,7 +258,7 @@ func TestMoveAxisByManualOnlyUsesSlewTo(t *testing.T) {
 		stateRespFlags(1, 2, 0, 1, 0, 0, 0, 0, 1, 42, 0), // manual-only (maintained=false, RA active)
 		"5,2,0\n", // SLEW_TO
 	)
-	if err := m.MoveAxisBy("ra", 1.0, 2); err != nil {
+	if err := m.MoveAxisBy("ra", 1.0); err != nil {
 		t.Fatalf("MoveAxisBy: %v", err)
 	}
 	if got, want := commandIDs(p.sent()), []uint32{2, 5}; !idsEqual(got, want) {
@@ -287,7 +287,7 @@ func TestMoveAxisByPreservesTrackingRate(t *testing.T) {
 			m.mu.Lock()
 			m.selectedTrackingRate = rate
 			m.mu.Unlock()
-			if err := m.MoveAxisBy("ra", 1.0, 2); err != nil {
+			if err := m.MoveAxisBy("ra", 1.0); err != nil {
 				t.Fatalf("MoveAxisBy: %v", err)
 			}
 			if want := trackingRaRateDps(rate); gotRate != want {
@@ -307,7 +307,7 @@ func TestMoveAxisByRejectionPreservesAuth(t *testing.T) {
 	m.mu.Lock()
 	m.authID[0] = 42
 	m.mu.Unlock()
-	if err := m.MoveAxisBy("ra", 1.0, 2); err == nil {
+	if err := m.MoveAxisBy("ra", 1.0); err == nil {
 		t.Fatal("MoveAxisBy accepted a rejected SLEW_AND_TRACK")
 	}
 	ra, dec := m.currentAuthIDs(m.conn)

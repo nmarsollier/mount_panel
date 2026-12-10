@@ -1,7 +1,6 @@
 package mount
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -85,7 +84,7 @@ func (m *Mount) Status() Status {
 	}
 
 	c := cap.c
-	s, sErr := m.readState(c, cap.stateCache, uiFreshness)
+	s, _ := m.readState(c, cap.stateCache, uiFreshness)
 	cfg, _ := m.readConfig(c, cap.configCache, configFreshness)
 
 	// A session replacement or a terminal transport closure between the two
@@ -128,9 +127,6 @@ func (m *Mount) Status() Status {
 			st.Debug.Limits.DecMin = cfg.DecMin
 			st.Debug.Limits.DecMax = cfg.DecMax
 		}
-	} else if errors.Is(sErr, errNotConnected) {
-		// A terminally-closed transport reads as no-link; the site-driven LST was
-		// already set above.
 	}
 
 	if s != nil {
