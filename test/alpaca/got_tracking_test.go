@@ -46,3 +46,26 @@ func TestGotoPreservesTrackingRate(t *testing.T) {
 		})
 	}
 }
+
+// TestGotoStopCancelsTrackingResume verifies the historical GOTO-during-tracking resume
+// contract: the tracking resume is intrinsic to the SLEW_AND_TRACK command, so aborting the
+// slew drops the pending resume with it — the mount must not silently restart tracking.
+func TestGotoStopCancelsTrackingResume(t *testing.T) {
+	c := newTestClient(t)
+	setupSiteTime(t, c)
+	findHome(t, c)
+
+	c.putOK(t, "tracking", url.Values{"Tracking": {"true"}}, nil)
+	waitTracking(t, c, true)
+
+	c.putOK(t, "slewtocoordinatesasync",
+		url.Values{"RightAscension": {"6.0"}, "Declination": {"-60.0"}}, nil)
+	waitSlewing(t, c)
+
+	c.putOK(t, "abortslew", nil, nil)
+	waitNotSlewing(t, c)
+
+	if mustBool(t, c, "tracking") {
+		t.Error("an aborted goto must not resume the tracking it paused")
+	}
+}

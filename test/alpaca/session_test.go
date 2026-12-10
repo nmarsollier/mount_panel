@@ -9,7 +9,12 @@ import (
 )
 
 func TestTrackingStopsAtTestLimit(t *testing.T) {
-	t.Skip("requires changing limits at runtime (firmware /api/limits), not exposed by the bridge")
+	// MOUNT v5 retains CONFIG_LIMITS (id 4) for runtime operational-limit changes, but the
+	// Alpaca bridge exposes no limit-configuration endpoint. The limit-termination behaviour
+	// is firmware-owned (test_trk.py::test_tracking_terminates_at_limit, active, opt-in
+	// --allow-limit-modification); the static-limit goto rejection is covered by
+	// got_limits_test.go.
+	t.Skip("CONFIG_LIMITS not exposed via the Alpaca bridge; limit termination firmware-owned (test_trk.py, --allow-limit-modification); static limit covered by got_limits_test.go")
 }
 
 func TestProlongedMixedSession(t *testing.T) {

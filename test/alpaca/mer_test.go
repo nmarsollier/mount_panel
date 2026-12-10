@@ -24,7 +24,7 @@ func TestSideOfPierReport(t *testing.T) {
 
 func TestDestinationSideOfPier(t *testing.T) {
 	c := newTestClient(t)
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+	c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTC}}, nil)
 	r, err := c.get("destinationsideofpier",
 		url.Values{"RightAscension": {"6.0"}, "Declination": {"-60.0"}})
 	if err != nil {
@@ -47,7 +47,7 @@ func TestDestinationSideOfPier(t *testing.T) {
 // the meridian. A GEM flips (pierWest → pierEast); a fork reports pierUnknown.
 func TestMeridianCrossing(t *testing.T) {
 	c := newTestClient(t)
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+	c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTC}}, nil)
 	c.putOK(t, "sitelatitude", url.Values{"SiteLatitude": {"-32.89"}}, nil)
 	c.putOK(t, "sitelongitude", url.Values{"SiteLongitude": {"-68.83"}}, nil)
 
@@ -62,7 +62,7 @@ func TestMeridianCrossing(t *testing.T) {
 	side1 := mustInt(t, c, "sideofpier")
 
 	// advance the clock 4h so this RA crosses the meridian (HA → +2h)
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T06:00:00"}}, nil)
+	c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTCPlus4h}}, nil)
 
 	c.putOK(t, "slewtocoordinatesasync",
 		url.Values{"RightAscension": {fs(ra)}, "Declination": {"-60.0"}}, nil)
@@ -88,7 +88,7 @@ func TestMeridianCrossing(t *testing.T) {
 
 func TestMeridianCrossingPreservesTracking(t *testing.T) {
 	c := newTestClient(t)
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+	c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTC}}, nil)
 	c.putOK(t, "sitelatitude", url.Values{"SiteLatitude": {"-32.89"}}, nil)
 	c.putOK(t, "sitelongitude", url.Values{"SiteLongitude": {"-68.83"}}, nil)
 
@@ -102,7 +102,7 @@ func TestMeridianCrossingPreservesTracking(t *testing.T) {
 	c.putOK(t, "tracking", url.Values{"Tracking": {"true"}}, nil)
 	waitTracking(t, c, true)
 
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T06:00:00"}}, nil)
+	c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTCPlus4h}}, nil)
 	c.putOK(t, "slewtocoordinatesasync",
 		url.Values{"RightAscension": {fs(ra)}, "Declination": {"-60.0"}}, nil)
 	waitNotSlewing(t, c)

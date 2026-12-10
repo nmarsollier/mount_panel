@@ -11,7 +11,7 @@ import (
 
 func setTime(t *testing.T, c *Client) {
 	t.Helper()
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+	c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTC}}, nil)
 	c.putOK(t, "sitelatitude", url.Values{"SiteLatitude": {"-32.89"}}, nil)
 	c.putOK(t, "sitelongitude", url.Values{"SiteLongitude": {"-68.83"}}, nil)
 }
@@ -93,11 +93,15 @@ func TestMoveAgainAfterStop(t *testing.T) {
 }
 
 func TestGlobalStopRest(t *testing.T) {
-	t.Skip("requires firmware /api/stop (port 80); the Alpaca equivalent is AbortSlew")
+	// The full firmware STOP (clears every component and returns to REST) has no Alpaca
+	// endpoint — Alpaca's AbortSlew is the narrower slew-only abort. The full-STOP
+	// semantics are firmware-owned (test_stp.py, active); the gateway's Stop() is covered
+	// by the CDC suite (test/cdc/renewal_test.go::TestStopClearsManual).
+	t.Skip("firmware-owned full STOP (test_stp.py); no Alpaca equivalent to the global STOP")
 }
 
 func TestGlobalStopClearsTracking(t *testing.T) {
-	t.Skip("requires firmware /api/stop (port 80)")
+	t.Skip("firmware-owned full STOP (test_stp.py::test_stop_clears_tracking); no Alpaca equivalent")
 }
 
 func TestAbortSlewPreservesTracking(t *testing.T) {

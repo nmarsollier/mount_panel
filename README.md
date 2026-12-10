@@ -28,8 +28,20 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
   handles everything that is client-only.
 
 The full protocol spec lives in the firmware:
-[`docs/PROTO01_COMMON.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/PROTO01_COMMON.md) and
-[`docs/PROTO01_SPECIFICATION.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/PROTO01_SPECIFICATION.md).
+[`docs/specifications/PROTO01_COMMON.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/specifications/PROTO01_COMMON.md) and
+[`docs/specifications/PROTO01_SPECIFICATION.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/specifications/PROTO01_SPECIFICATION.md).
+
+The central product documentation lives in `mount_firmware`: the product
+architecture (`docs/PRODUCT_AND_ARCHITECTURE.md`), the architecture decision
+records (`docs/adr/`) and the global ASTRO01 audit (`docs/audit/ASTRO01_AUDIT.md`).
+The **global roadmap** is authoritative in this repository
+([`docs/ROADMAP.md`](docs/ROADMAP.md)). When a requirement, decision or contract affects both
+repositories, that authoritative documentation is mandatory reading; this README
+documents only gateway-specific implementation.
+
+Gateway-specific documentation: [`docs/README.md`](docs/README.md) (navigation),
+[`docs/WORKFLOW.md`](docs/WORKFLOW.md) (workflow), [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)
+(build/test), [`docs/VALIDATION.md`](docs/VALIDATION.md) (validation summary).
 
 ---
 
@@ -50,7 +62,7 @@ states and errors and a mandatory handshake on every connect.
 
 Each request carries a `u32` `id` echoed in the response; `boot_id` identifies
 firmware reboots; `result` is the single status field. The normative wire contract
-is the firmware's `docs/PROTO01_COMMON.md` / `docs/PROTO01_SPECIFICATION.md`
+is the firmware's `docs/specifications/PROTO01_COMMON.md` / `docs/specifications/PROTO01_SPECIFICATION.md`
 (mirrored byte-for-byte in [`docs/reference/proto01/`](docs/reference/proto01/README.md)).
 
 ---
@@ -85,19 +97,24 @@ calling `mount` through **Wails bindings** (no HTTP). See the
   `capabilities` handshake to verify it is a mount. If the link drops, reconnection
   is **manual** (the operator re-connects from the UI); there is no automatic
   reconnection (see E226). Works on macOS and Windows.
-- **Provide the time (SNTP)**: the ESP no longer syncs time (it has no network).
-  This app sends the time to the ESP via `CONFIG_UTC` on connect, on a new
-  `boot_id`, when `state.time_valid` is false, and periodically (~1 h). Details in
-  the migration section.
-- **No state cache**: every Alpaca property read fetches a fresh `state` snapshot
-  from the ESP over the serial link (like the firmware reads the motors
-  directly).
+- **Provide the time**: the gateway is the time source for its own astronomy (host
+  clock plus an optional manual UTC offset); the firmware has no time configuration
+  on the wire (D08). Details in the migration section.
+- **Snapshot state cache (PERF01)**: STATE and CONFIG_GET reads go through
+  session-owned snapshot caches with per-consumer freshness (the UI, the Alpaca
+  operational properties and PulseGuiding each use their own maximum age), so
+  concurrent consumers share one serial round-trip per freshness window.
 - **UDP discovery** for Alpaca (port 32227), so clients can find the server.
 
 ---
 
 ## Migration: what leaves the ESP and who does it here
 
+*Historical migration record (MOUNT v2 → v3).* The tables below describe the v2
+firmware's init and the commands that migrated to the gateway; the v2 command names
+(`CONFIG_UTC`, `LIMITS`, `MOVE`, `GOTO`, …) are historical. The current MOUNT v5
+catalog is authoritative in
+[`mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/specifications/PROTO01_SPECIFICATION.md).
 Inventory of what the firmware currently initialises/exposes and what falls to the
 Go gateway once `usb_net` (network) and `www` (SPA) are removed. The rule:
 **everything network/client/UI migrates to Go; everything hardware/motors stays on
@@ -141,17 +158,17 @@ that case Go could run its own SNTP, but normally `time.Now().UTC()` is enough.
 
 | What | Status |
 | --- | --- |
-| Time (`CONFIG_UTC`) | ✅ implemented (`mount` provides time + re-sync) |
+| Time (gateway-owned) | ✅ implemented (host clock + manual UTC offset, `internal/mount/time.go`) |
 | Alpaca (ITelescopeV4) | ✅ implemented in `internal/mountaplaca` |
 | Desktop UI | ✅ implemented in `internal/ui` (Wails) |
 | UDP discovery (32227) | ✅ implemented in `internal/mountaplaca` |
 | Serial detection (manual reconnect) | ✅ implemented in `internal/proto` + `internal/mount` |
 | **Reset/reboot** the ESP | ✅ `RESET` |
-| **Set current position as** (home/limits) | ✅ `LIMITS` |
-| **Move N degrees relative** (Manual Slew) | ✅ `MOVE` |
+| **Set current position as** (home/limits) | ✅ `SET_HOME` / `CONFIG_LIMITS` |
+| **Move N degrees relative** (Manual Slew) | ✅ `SLEW_TO` (absolute) |
 
 Every desktop-UI command has a protocol equivalent. See the protocol at
-[`mount_firmware/docs/PROTO01_SPECIFICATION.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/PROTO01_SPECIFICATION.md).
+[`mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/specifications/PROTO01_SPECIFICATION.md).
 
 ## Internal architecture (packages)
 
@@ -291,6 +308,19 @@ Fixed runtime configuration (no environment overrides):
 
 For development with hot-reload you can use `wails dev` (requires installing the
 CLI: `go install github.com/wailsapp/wails/v2/cmd/wails@latest`).
+
+## Telescope identity
+
+The gateway exposes a single **logical telescope** to Alpaca clients, independent of the
+connected physical mount profile (H300, BFT or Monturita):
+
+- `Name`: `NRM - MOUNT`
+- `UniqueID`: `nrm-telescope-001`
+
+The physical mount identity (profile name and mechanical capabilities) is reported
+separately via the mount's `CAPS`/`STATE`. The logical `UniqueID` changed from the former
+`bft-telescope-001` to `nrm-telescope-001`, so existing Alpaca clients (N.I.N.A., PHD2) may
+need to rediscover and reselect the telescope device once.
 
 ## Configurar ASCOM para que la tome
 

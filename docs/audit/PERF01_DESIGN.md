@@ -1,10 +1,14 @@
 # PERF01 — Shared State Cache — Technical Design
 
-**Status:** technical design, corrected per owner review (D01–D04, E239–E248).
-No implementation yet.
+**Status:** **implemented** in `mount_panel/internal/statecache`. (Historical
+pre-implementation status, preserved: "technical design, corrected per owner review
+(D01–D04, E239–E248). No implementation yet.")
 **Scope:** `mount_panel`, all four device clients (MOUNT, EAF, FAN, AMB).
-**Reference:** `mount_firmware/docs/PRODUCT_AND_ARCHITECTURE.md` §14/§17 and the
-roadmap PERF01 stage. Read `CLAUDE.md` in both repositories before reviewing.
+**Reference:** the canonical PERF01 contract is
+[`specifications/PERF01.md`](../specifications/PERF01.md) (in this repository; relocated from
+`mount_firmware` as part of ASTRO01.9);
+this document is the canonical gateway design, and the implementation is
+`mount_panel/internal/statecache`. Read `CLAUDE.md` in both repositories before reviewing.
 
 The proposed architecture — a single reusable `Cache[T]`, the eight dynamic cache
 instances, the approved freshness matrix, the invalidation matrix, and owner

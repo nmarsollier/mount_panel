@@ -7,9 +7,18 @@ Keep this file in a simple format so it can be read and edited quickly.
 This gateway talks to four ESP32-S3 devices over USB CDC-ACM. Each firmware lives
 in its own local repo:
 
-- **`~/Dev/mount_firmware`** — mount firmware (three profiles: NRM-HA, BFT, Monturita). Serial protocol
-  spec in `docs/PROTO01_SPECIFICATION.md` (common rules in `docs/PROTO01_COMMON.md`),
-  rules in `CLAUDE.md`.
+- **`~/Dev/mount_firmware`** — mount firmware (three profiles: H300, BFT, Monturita). Serial protocol
+  spec in `docs/specifications/PROTO01_SPECIFICATION.md` (common rules in `docs/specifications/PROTO01_COMMON.md`),
+  rules in `CLAUDE.md`. It is also the **central product documentation** home for the
+  firmware-owned documentation: the global ASTRO01 audit (`docs/audit/ASTRO01_AUDIT.md`),
+  the PROTO01 protocol specifications (`docs/specifications/PROTO01_*`), the MA09 specification
+  (`docs/specifications/MA09_SPECIFICATION.md`) and the mechanical/electronic references live
+  there. The **shared product documentation** — the global roadmap (`docs/ROADMAP.md`), the
+  product architecture (`docs/PRODUCT_AND_ARCHITECTURE.md`), the ADRs (`docs/adr/`) and the
+  PERF01 contract (`docs/specifications/PERF01.md`) — is authoritative in this repository
+  (relocated from `mount_firmware` as part of ASTRO01.9). When a
+  requirement, decision, contract or investigation affects both repositories, its authoritative
+  documentation is in the repository that owns it (shared docs here; firmware docs in `mount_firmware`).
 - **`~/Dev/eaf_firmware`** — focuser firmware (`device_id="eaf"`). Serial protocol
   spec in `docs/PROTO01_SPECIFICATION.md`.
 - **`~/Dev/fan_firmware`** — primary-mirror fan + mirror temperature firmware
@@ -23,16 +32,35 @@ value; the mount reports `device_type=0`) and are told apart by their
 firmware's own `docs/PROTO01_SPECIFICATION.md`. When firmware references are
 needed — the exact message formats or what each device exposes — look there.
 
+## Documentation
+
+Documentation lives under `docs/` (see `docs/README.md` for navigation). The **shared product
+documentation** — the canonical workflow (`docs/WORKFLOW.md`), the global roadmap
+(`docs/ROADMAP.md`), the product architecture (`docs/PRODUCT_AND_ARCHITECTURE.md`), the ADRs
+(`docs/adr/`) and the PERF01 contract (`docs/specifications/PERF01.md`) — is authoritative here.
+Gateway-specific docs are `docs/DEVELOPMENT.md` and `docs/VALIDATION.md`. The firmware-owned
+documentation (the ASTRO01 audit, the PROTO01 protocol, MA09, mechanical references) is
+authoritative in `mount_firmware`; when a requirement affects both repositories or inspection of
+firmware behaviour is mandatory, read the relevant central documentation.
+
+**Placement is by component ownership, not the working directory.** Gateway-specific analyses and
+design records (e.g. the GO-CP migration analysis under `docs/analysis/`) live in this repository's
+`docs/`; the **shared product documentation** — the global roadmap, the product architecture, the
+ADRs and the PERF01 contract — lives in this repository's `docs/`; the **firmware-owned**
+documentation — the ASTRO01 audit and the protocol specifications — lives in
+`mount_firmware/docs/`. Place or move documentation by who
+owns it, regardless of the current working directory.
+
 ## Project definition
 
 - Desktop gateway and UI for the mount (the `mount_firmware` firmware), which
-  builds three profiles: NRM-HA, BFT and Monturita.
+  builds three profiles: H300, BFT and Monturita.
 - Replaces the HTTP/Alpaca server that currently runs inside the ESP32-S3.
 - Talks to the mount and the three accessory controllers (focuser, fan,
   temperature/vibration) over a **USB CDC-ACM CSV serial protocol** and exposes
   **ASCOM Alpaca** (N.I.N.A., PHD2) + a **desktop UI (Wails)**.
-- The protocol specs live in the firmware: `mount_firmware/docs/PROTO01_SPECIFICATION.md`
-  (shared rules in `docs/PROTO01_COMMON.md`), and each accessory firmware's own
+- The protocol specs live in the firmware: `mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md`
+  (shared rules in `docs/specifications/PROTO01_COMMON.md`), and each accessory firmware's own
   `docs/PROTO01_SPECIFICATION.md`; all are mirrored in `docs/reference/proto01/` here.
 
 ## Architecture
@@ -105,6 +133,10 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
 
 ## General rules
 
+- **Architectural consistency:** architectural consistency takes precedence over local
+  implementation convenience. Existing inconsistencies must not be treated as valid
+  architectural precedents. Follow the canonical architecture and report deviations rather
+  than perpetuating them.
 - **Functional style.** Package-level functions, no methods on structs unless
   there is real state to encapsulate. One file per use case.
 - **No dependency injection.** Packages are imported and used directly.
@@ -112,6 +144,17 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
   "best practices". Only when they implement the **strategy** pattern for real.
 - **No swagger, no coverage.** There are Alpaca integration tests in
   `test/alpaca` (build tag `integration`), separate from the functional code.
+- **Validation during implementation.** The agent is authorized to run complete
+  hardware-free Go build and regression validation — `go build ./...`,
+  `go vet ./...`, `go test ./...`, `go test -race ./...`, plus frontend
+  `node --test` when frontend changes are involved — and should run them when
+  appropriate after implementation and before checkpoint delivery, without
+  repeating suites whose sources have not changed. The incremental restriction
+  (compile only the affected components, run only the directly relevant tests)
+  remains in effect for **firmware C** only. The owner executes the complete
+  regression suites at checkpoint acceptance and final integration; owner
+  acceptance remains mandatory for checkpoint closure. Authoritative policy:
+  `mount_firmware/docs/VALIDATION.md`.
 - **GIN** for HTTP, following the pattern of the reference repo
   `nmarsollier/resourcesgo`: `engine` singleton in `alpaca`, an
   `Init`/`init<Endpoint>` that registers the routes + a `get<X>`/`post<X>`

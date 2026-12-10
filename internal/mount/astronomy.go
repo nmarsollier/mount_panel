@@ -2,12 +2,13 @@ package mount
 
 import (
 	"math"
-	"time"
 )
 
-// unixToJD converts a UTC time to a Julian Date.
-func unixToJD(t time.Time) float64 {
-	return float64(t.Unix())/86400.0 + 2440587.5
+// julianDate converts a fractional unix instant (seconds, may be fractional) to a
+// Julian Date. Sub-second precision is preserved so LST/GMST do not degrade at low
+// tracking rates.
+func julianDate(unixSeconds float64) float64 {
+	return unixSeconds/86400.0 + 2440587.5
 }
 
 // gmstHours computes Greenwich Mean Sidereal Time in hours (USNO approximation).
@@ -22,10 +23,11 @@ func gmstHours(jd float64) float64 {
 	return gmst / 15.0
 }
 
-// lstHours computes Local Mean Sidereal Time in hours from the host clock and a
-// site longitude. Used only as a fallback when the mount is disconnected.
-func lstHours(lonDeg float64, t time.Time) float64 {
-	lst := gmstHours(unixToJD(t)) + lonDeg/15.0
+// lstHours computes Local Mean Sidereal Time in hours at a longitude and a
+// fractional unix instant. It is the single shared LST used by both the geometry
+// and the disconnected-UI fallback.
+func lstHours(lonDeg, unixSeconds float64) float64 {
+	lst := gmstHours(julianDate(unixSeconds)) + lonDeg/15.0
 	lst = math.Mod(lst, 24.0)
 	if lst < 0 {
 		lst += 24.0
@@ -55,33 +57,47 @@ func horizontal(raHours, decDeg, latDeg, lst float64) (alt, az float64) {
 	return alt, az
 }
 
-// Altitude returns the current telescope altitude in degrees.
+// Altitude returns the current telescope altitude in degrees, reconstructed from
+// the mechanical axis position via the Go geometry.
 func (m *Mount) Altitude() (float64, error) {
-	s, cfg, _, err := m.stateConfig(alpacaFreshness, configFreshness)
+	o, err := m.observe(alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}
-	alt, _ := horizontal(s.Ra, s.Dec, cfg.Config.Lat, s.Lst)
+	if err := o.requireSite(); err != nil {
+		return 0, err
+	}
+	eq := equatorial(o.caps, o.site, o.state)
+	lst := lstHours(o.site.lon, o.site.unixSec)
+	alt, _ := horizontal(eq.RaHours, eq.DecDeg, o.site.lat, lst)
 	return alt, nil
 }
 
 // Azimuth returns the current telescope azimuth in degrees (0 = North).
 func (m *Mount) Azimuth() (float64, error) {
-	s, cfg, _, err := m.stateConfig(alpacaFreshness, configFreshness)
+	o, err := m.observe(alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}
-	_, az := horizontal(s.Ra, s.Dec, cfg.Config.Lat, s.Lst)
+	if err := o.requireSite(); err != nil {
+		return 0, err
+	}
+	eq := equatorial(o.caps, o.site, o.state)
+	lst := lstHours(o.site.lon, o.site.unixSec)
+	_, az := horizontal(eq.RaHours, eq.DecDeg, o.site.lat, lst)
 	return az, nil
 }
 
-// SiderealTime returns the local mean sidereal time in hours as reported by the
-// mount. It does not fall back to the host clock: a communication failure is
-// returned as an error rather than masked as a valid reading.
+// SiderealTime returns the local mean sidereal time in hours, computed from the
+// gateway-owned site and time. An unconfigured site or a disconnected mount reads
+// as an error, never a fabricated reading.
 func (m *Mount) SiderealTime() (float64, error) {
-	s, err := m.state(alpacaFreshness)
+	o, err := m.observe(alpacaFreshness)
 	if err != nil {
 		return 0, err
 	}
-	return s.Lst, nil
+	if err := o.requireSite(); err != nil {
+		return 0, err
+	}
+	return lstHours(o.site.lon, o.site.unixSec), nil
 }

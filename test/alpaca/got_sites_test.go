@@ -25,7 +25,7 @@ func TestGotoAcrossSites(t *testing.T) {
 	for _, site := range sites {
 		t.Run(site[0]+"/"+site[1], func(t *testing.T) {
 			c := newTestClient(t)
-			c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+			c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTC}}, nil)
 			c.putOK(t, "sitelatitude", url.Values{"SiteLatitude": {site[0]}}, nil)
 			c.putOK(t, "sitelongitude", url.Values{"SiteLongitude": {site[1]}}, nil)
 			final := gotoArrival(t, c, 6.0, dec)

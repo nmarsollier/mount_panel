@@ -87,3 +87,34 @@ func TestGotoDuringGoto(t *testing.T) {
 	}
 	assertAngularClose(t, final.ra, final.dec, 6.0, -60.0, reportedPosDeg, "original goto arrival")
 }
+
+// TestGotoDuringManualMovement verifies a GOTO issued while a manual correction is
+// active is admitted (the firmware safely terminates the manual component) and the
+// maintained base is preserved.
+//
+// Known limitation: this test does not establish that the manual component is still
+// active at the exact instant the GOTO is admitted — the manual authorization has a
+// 250 ms firmware lifetime (kept alive by the gateway's ~100 ms renewal), so it may
+// legitimately have expired between the drift observation and GOTO admission. The
+// meaningful coverage is the maintained-tracking-preserved assertion, which holds
+// regardless of the correction's exact liveness at admission.
+func TestGotoDuringManualMovement(t *testing.T) {
+	c := newTestClient(t)
+	moveObserveStart(t, c)
+	c.putOK(t, "tracking", url.Values{"Tracking": {"true"}}, nil)
+	waitTracking(t, c, true)
+
+	// Start a manual RA correction and confirm it is moving (celestial drift).
+	ra0 := mustFloat(t, c, "rightascension")
+	move(t, c, 0, 1.0)
+	waitDrift(t, c, "rightascension", ra0, 0.01, true, moveAxisObserve)
+
+	// GOTO while the manual correction is (or was just) active.
+	final := gotoArrival(t, c, 7.0, -55.0)
+	assertAngularClose(t, final.ra, final.dec, 7.0, -55.0, reportedPosDeg, "goto during manual movement")
+
+	// Maintained tracking is preserved across the SLEW_AND_TRACK.
+	if !mustBool(t, c, "tracking") {
+		t.Error("maintained tracking lost by goto during manual movement")
+	}
+}

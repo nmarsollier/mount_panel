@@ -40,6 +40,9 @@ func putTrackingRate(c *gin.Context) {
 // putUTCDate sets the mount clock from an ISO 8601 string.
 func putUTCDate(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
+	if rejectIfDisconnected(c, cid, stx) {
+		return
+	}
 
 	val := alpaca.Param(c, "UTCDate")
 	if val == "" {
@@ -56,6 +59,9 @@ func putUTCDate(c *gin.Context) {
 // putSiteLatitude updates and persists the site latitude.
 func putSiteLatitude(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
+	if rejectIfDisconnected(c, cid, stx) {
+		return
+	}
 
 	v, ok := alpaca.ParamFloat(c, "SiteLatitude")
 	if !ok {
@@ -72,6 +78,9 @@ func putSiteLatitude(c *gin.Context) {
 // putSiteLongitude updates and persists the site longitude.
 func putSiteLongitude(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
+	if rejectIfDisconnected(c, cid, stx) {
+		return
+	}
 
 	v, ok := alpaca.ParamFloat(c, "SiteLongitude")
 	if !ok {
@@ -88,6 +97,9 @@ func putSiteLongitude(c *gin.Context) {
 // putSiteElevation updates and persists the site elevation.
 func putSiteElevation(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
+	if rejectIfDisconnected(c, cid, stx) {
+		return
+	}
 
 	v, ok := alpaca.ParamInt(c, "SiteElevation")
 	if !ok {
@@ -160,6 +172,9 @@ func putRightAscensionRate(c *gin.Context) {
 // putGuideRateDeclination sets the DEC guide rate in deg/s (0-1).
 func putGuideRateDeclination(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
+	if rejectIfDisconnected(c, cid, stx) {
+		return
+	}
 
 	val, present := alpaca.ParamRaw(c, "GuideRateDeclination")
 	if !present {
@@ -185,6 +200,9 @@ func putGuideRateDeclination(c *gin.Context) {
 // putGuideRateRightAscension sets the RA guide rate in deg/s (0-1).
 func putGuideRateRightAscension(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
+	if rejectIfDisconnected(c, cid, stx) {
+		return
+	}
 
 	val, present := alpaca.ParamRaw(c, "GuideRateRightAscension")
 	if !present {

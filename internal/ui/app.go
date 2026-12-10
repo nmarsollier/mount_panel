@@ -134,20 +134,13 @@ func (a *App) MoveAxisSpeeds() ([]float64, error) {
 }
 
 // MoveAxisBy moves one axis a relative number of degrees (manual slew).
-func (a *App) MoveAxisBy(axis string, degrees float64, speed int) error {
-	return mount.Get().MoveAxisBy(axis, degrees, speed)
+func (a *App) MoveAxisBy(axis string, degrees float64) error {
+	return mount.Get().MoveAxisBy(axis, degrees)
 }
 
-// SlewTo slews to equatorial coordinates (RA hours, DEC degrees) at a speed.
-func (a *App) SlewTo(ra, dec float64, speed int) error {
-	return mount.Get().SlewTo(ra, dec, speed)
-}
-
-// SetTime re-syncs the mount clock to the host and clears any manual override,
-// restoring the automatic time authority. The UI's "Update" button is the way
-// back from a manual clock; an explicit Alpaca UTCDate set stays manual.
-func (a *App) SetTime(_ string) error {
-	return mount.Get().SyncTimeToHost()
+// SlewTo slews to equatorial coordinates (RA hours, DEC degrees).
+func (a *App) SlewTo(ra, dec float64) error {
+	return mount.Get().SlewTo(ra, dec)
 }
 
 // SetLocation updates the site latitude, longitude and elevation in one write.

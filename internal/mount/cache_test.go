@@ -99,17 +99,17 @@ func configReads(p *scriptedPort) int {
 	return n
 }
 
-// stateResp builds a STATE response (27 fields) with the given request id, state,
-// tracking and config_rev, boot 9999.
-func stateResp(id, state, tracking, configRev int) string {
-	return fmt.Sprintf("2,%d,0,%d,%d,9999,10,-20,12.5,45.0,1.5,-33.0,3.0,0,0.0,0.0,128,0,0,0,0,0,1,1,-100.0,100.0,-150.0,150.0,%d,1000\n",
-		id, state, tracking, configRev)
+// stateResp builds an 18-field STATE response with the given request id, state,
+// tracking_maintained and config_rev (boot 9999). ra_deg/dec_deg are fixed
+// mechanical positions (12.5 / -33.0).
+func stateResp(id, state, maintained, configRev int) string {
+	return fmt.Sprintf("2,%d,0,%d,12.500000,-33.000000,%d,0,0,0,0,0,0,1,0,0,0,%d,9999,0.000000000,0.000000000\n",
+		id, state, maintained, configRev)
 }
 
-// configResp builds a CONFIG_GET response (7 fields) with the given id and
-// config_rev.
+// configResp builds a 5-field CONFIG_GET response with the given id and config_rev.
 func configResp(id, configRev int) string {
-	return fmt.Sprintf("3,%d,0,%d,-32.890000,-68.830000,750,0.500000,0.500000,2026-09-28T02:00:00Z\n", id, configRev)
+	return fmt.Sprintf("3,%d,0,%d,-100.000000,100.000000,-150.000000,150.000000\n", id, configRev)
 }
 
 func newCacheMount(t *testing.T, lines ...string) (*Mount, *scriptedPort) {
@@ -117,24 +117,26 @@ func newCacheMount(t *testing.T, lines ...string) (*Mount, *scriptedPort) {
 	p := newScriptedPort(lines...)
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	return NewForTest(c, 9999, true, nil), p
+	m := NewForTest(c, 9999, true, nil)
+	m.site = siteLocation{lat: float64Ptr(-32.5), lon: float64Ptr(-68.5), elevation: 750}
+	return m, p
 }
 
-// TestStateSharedAcrossConsumers verifies several Alpaca STATE consumers share
-// one 100 ms acquisition.
+// TestStateSharedAcrossConsumers verifies several Alpaca STATE consumers share one
+// 100 ms acquisition.
 func TestStateSharedAcrossConsumers(t *testing.T) {
-	m, p := newCacheMount(t, stateResp(1, 0, 1, 3))
-	if ra, err := m.RightAscension(); err != nil || ra != 1.5 {
-		t.Fatalf("RightAscension = %v, %v; want 1.5", ra, err)
-	}
-	if dec, err := m.Declination(); err != nil || dec != -33.0 {
-		t.Fatalf("Declination = %v, %v; want -33.0", dec, err)
-	}
+	m, p := newCacheMount(t, stateResp(1, 2, 1, 3))
 	if slewing, err := m.Slewing(); err != nil || slewing {
 		t.Fatalf("Slewing = %v, %v; want false", slewing, err)
 	}
 	if tracking, err := m.Tracking(); err != nil || !tracking {
 		t.Fatalf("Tracking = %v, %v; want true", tracking, err)
+	}
+	if atHome, err := m.AtHome(); err != nil || atHome {
+		t.Fatalf("AtHome = %v, %v; want false", atHome, err)
+	}
+	if atPark, err := m.AtPark(); err != nil || atPark {
+		t.Fatalf("AtPark = %v, %v; want false", atPark, err)
 	}
 	if got := stateReads(p); got != 1 {
 		t.Fatalf("STATE reads = %d, want 1 (shared snapshot)", got)
@@ -144,24 +146,23 @@ func TestStateSharedAcrossConsumers(t *testing.T) {
 // TestMixedStateFreshness verifies the 100 ms Alpaca window renews while the
 // 800 ms UI window still reuses the snapshot.
 func TestMixedStateFreshness(t *testing.T) {
-	m, p := newCacheMount(t, stateResp(1, 0, 1, 3), stateResp(2, 0, 1, 3), configResp(3, 3))
-	if _, err := m.RightAscension(); err != nil {
+	m, p := newCacheMount(t, stateResp(1, 0, 0, 3), stateResp(2, 0, 0, 3), configResp(3, 3))
+	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.RightAscension(); err != nil {
+	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
 	if got := stateReads(p); got != 1 {
 		t.Fatalf("STATE reads = %d, want 1 (within 100 ms)", got)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if _, err := m.RightAscension(); err != nil {
+	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
 	if got := stateReads(p); got != 2 {
 		t.Fatalf("STATE reads = %d, want 2 (expired 100 ms snapshot renewed)", got)
 	}
-	// The UI (800 ms) still reuses the just-renewed STATE snapshot, then reads CONFIG.
 	if st := m.Status(); st.Status != "ready" {
 		t.Fatalf("Status = %q, want ready", st.Status)
 	}
@@ -173,14 +174,13 @@ func TestMixedStateFreshness(t *testing.T) {
 	}
 }
 
-// TestIsPulseGuidingFreshness verifies IsPulseGuiding uses the 50 ms freshness:
-// it renews after 50 ms while a 100 ms consumer still reuses.
+// TestIsPulseGuidingFreshness verifies IsPulseGuiding uses the 50 ms freshness.
 func TestIsPulseGuidingFreshness(t *testing.T) {
-	m, p := newCacheMount(t, stateResp(1, 0, 1, 3), stateResp(2, 0, 1, 3))
+	m, p := newCacheMount(t, stateResp(1, 0, 0, 3), stateResp(2, 0, 0, 3))
 	if guiding, err := m.IsPulseGuiding(); err != nil || guiding {
 		t.Fatalf("IsPulseGuiding = %v, %v; want false", guiding, err)
 	}
-	if _, err := m.RightAscension(); err != nil {
+	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
 	if got := stateReads(p); got != 1 {
@@ -195,46 +195,62 @@ func TestIsPulseGuidingFreshness(t *testing.T) {
 	}
 }
 
-// TestConfigSharedAcrossConsumers verifies the informational config getters share
-// one 1000 ms CONFIG_GET acquisition.
-func TestConfigSharedAcrossConsumers(t *testing.T) {
-	m, p := newCacheMount(t, configResp(1, 3))
-	if lat, err := m.SiteLatitude(); err != nil || lat != -32.89 {
-		t.Fatalf("SiteLatitude = %v, %v; want -32.89", lat, err)
+// assertConfigLimits asserts the Status snapshot carries the CONFIG_GET fixture's
+// operational limits, proving the CONFIG acquisition produced a valid snapshot.
+func assertConfigLimits(t *testing.T, st Status) {
+	t.Helper()
+	if st.Debug.Limits.RaMin != -100 || st.Debug.Limits.RaMax != 100 ||
+		st.Debug.Limits.DecMin != -150 || st.Debug.Limits.DecMax != 150 {
+		t.Fatalf("Status limits = %+v, want the CONFIG_GET fixture (-100/100/-150/150)", st.Debug.Limits)
 	}
-	if lon, err := m.SiteLongitude(); err != nil || lon != -68.83 {
-		t.Fatalf("SiteLongitude = %v, %v; want -68.83", lon, err)
-	}
-	if elev, err := m.SiteElevation(); err != nil || elev != 750 {
-		t.Fatalf("SiteElevation = %v, %v; want 750", elev, err)
-	}
+}
+
+// TestConfigSharedAcrossStatusSnapshots verifies successive Status snapshots share
+// one 1000 ms CONFIG_GET acquisition and each exposes the operational limits.
+func TestConfigSharedAcrossStatusSnapshots(t *testing.T) {
+	m, p := newCacheMount(t, stateResp(1, 0, 0, 3), configResp(2, 3))
+	assertConfigLimits(t, m.Status())
+	assertConfigLimits(t, m.Status())
 	if got := configReads(p); got != 1 {
 		t.Fatalf("CONFIG_GET reads = %d, want 1 (shared snapshot)", got)
 	}
 }
 
-// TestUTCDateFresh verifies UTCDate always performs a fresh CONFIG_GET, never a
-// cache hit.
-func TestUTCDateFresh(t *testing.T) {
-	m, p := newCacheMount(t, configResp(1, 3), configResp(2, 4))
-	if utc, err := m.UTCDate(); err != nil || utc != "2026-09-28T02:00:00Z" {
-		t.Fatalf("UTCDate = %q, %v", utc, err)
+// TestDeviceStateSingleSnapshot verifies DeviceState derives its properties from
+// one coherent STATE acquisition and the session-bound caps, with no CONFIG_GET
+// round trip (limits are no longer part of the astronomical reconstruction).
+func TestDeviceStateSingleSnapshot(t *testing.T) {
+	p := newScriptedPort(stateResp(1, 0, 0, 3))
+	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	t.Cleanup(func() { c.Close() })
+	m := NewForTest(c, 9999, true, germanCaps())
+	m.site = siteLocation{lat: float64Ptr(-32.5), lon: float64Ptr(-68.5), elevation: 750}
+
+	ds, err := m.DeviceState()
+	if err != nil {
+		t.Fatalf("DeviceState: %v", err)
 	}
-	if utc, err := m.UTCDate(); err != nil || utc != "2026-09-28T02:00:00Z" {
-		t.Fatalf("UTCDate = %q, %v", utc, err)
+	if ds.Slewing || ds.Tracking || ds.AtPark || ds.AtHome || ds.IsPulseGuiding {
+		t.Fatalf("bad DeviceState flags: %+v", ds)
 	}
-	if got := configReads(p); got != 2 {
-		t.Fatalf("CONFIG_GET reads = %d, want 2 (UTCDate is always fresh)", got)
+	if ds.SideOfPier != 1 { // dec_deg -33 → west
+		t.Fatalf("SideOfPier = %d, want 1 (west)", ds.SideOfPier)
+	}
+	if !isFinite(ds.RightAscension) || !isFinite(ds.Declination) {
+		t.Fatalf("non-finite astronomical values: %+v", ds)
+	}
+	if got := p.sent(); got != "2,1\n" {
+		t.Fatalf("wire = %q, want a single STATE read (no CONFIG_GET)", got)
 	}
 }
 
 // TestConcurrentStateCoalescing verifies concurrent STATE consumers coalesce onto
-// one acquisition with the correct returned values.
+// one acquisition.
 func TestConcurrentStateCoalescing(t *testing.T) {
-	m, p := newCacheMount(t, stateResp(1, 0, 1, 3))
+	m, p := newCacheMount(t, stateResp(1, 0, 0, 3))
 	const n = 8
 	start := make(chan struct{})
-	ras := make([]float64, n)
+	slews := make([]bool, n)
 	errs := make([]error, n)
 	var wg sync.WaitGroup
 	wg.Add(n)
@@ -242,7 +258,7 @@ func TestConcurrentStateCoalescing(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			ras[i], errs[i] = m.RightAscension()
+			slews[i], errs[i] = m.Slewing()
 		}(i)
 	}
 	close(start)
@@ -251,8 +267,8 @@ func TestConcurrentStateCoalescing(t *testing.T) {
 		if errs[i] != nil {
 			t.Fatalf("consumer %d err = %v", i, errs[i])
 		}
-		if ras[i] != 1.5 {
-			t.Fatalf("consumer %d ra = %v, want 1.5", i, ras[i])
+		if slews[i] {
+			t.Fatalf("consumer %d slewing = true, want false", i)
 		}
 	}
 	if got := stateReads(p); got != 1 {
@@ -261,15 +277,15 @@ func TestConcurrentStateCoalescing(t *testing.T) {
 }
 
 // TestCapsSessionReuse verifies capabilities are read once and reused for the
-// session, with no repeated CAPABILITIES round trips.
+// session, with no repeated CAPS round trips.
 func TestCapsSessionReuse(t *testing.T) {
-	capsBase := "1,1,0,NRM-HA,0,300.0000,0.9000,256,1.000000,3.000000,4.500000,6.000000,0.008356,0.033425,0.133698,0.534793,1.069587,2.000000,2.0000,2.0000,8.0000,-180.0000,180.0000,-180.0000,180.0000,-100.0000,100.0000,-150.0000,150.0000,383\n"
+	capsBase := "1,1,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000,2.500000000,2.000000,2.000000,2.000000000\n"
 	p := newScriptedPort(capsBase)
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
-	parsed, err := c.Capabilities()
+	parsed, err := c.Caps()
 	if err != nil {
-		t.Fatalf("Capabilities: %v", err)
+		t.Fatalf("Caps: %v", err)
 	}
 	m := NewForTest(c, 9999, true, parsed)
 
@@ -280,29 +296,25 @@ func TestCapsSessionReuse(t *testing.T) {
 		t.Fatalf("MoveAxisMax = %v, %v; want 2.0", got, err)
 	}
 	if got := p.sent(); got != "1,1\n" {
-		t.Fatalf("wire = %q, want a single CAPABILITIES read", got)
+		t.Fatalf("wire = %q, want a single CAPS read", got)
 	}
 }
 
 // TestStopInvalidatesStateOnly verifies a motion command (STOP) invalidates STATE
 // but not CONFIG_GET.
 func TestStopInvalidatesStateOnly(t *testing.T) {
-	m, p := newCacheMount(t, stateResp(1, 0, 1, 3), configResp(2, 3), "10,3,0\n", stateResp(4, 0, 1, 3))
-	if _, err := m.RightAscension(); err != nil {
+	m, p := newCacheMount(t, stateResp(1, 0, 0, 3), configResp(2, 3), "13,3,0\n", stateResp(4, 0, 0, 3))
+	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.SiteLatitude(); err != nil {
-		t.Fatal(err)
-	}
+	assertConfigLimits(t, m.Status())
 	if err := m.Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	if _, err := m.RightAscension(); err != nil {
+	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.SiteLatitude(); err != nil {
-		t.Fatal(err)
-	}
+	assertConfigLimits(t, m.Status())
 	if got := stateReads(p); got != 2 {
 		t.Fatalf("STATE reads = %d, want 2 (STOP invalidated STATE)", got)
 	}
@@ -311,139 +323,20 @@ func TestStopInvalidatesStateOnly(t *testing.T) {
 	}
 }
 
-// TestSetUTCDateInvalidatesBoth verifies a real configuration mutation
-// (SetUTCDate) invalidates both STATE and CONFIG_GET, and the read-modify-write
-// reads config fresh despite the valid cached snapshot.
-func TestSetUTCDateInvalidatesBoth(t *testing.T) {
-	m, p := newCacheMount(t,
-		stateResp(1, 0, 1, 3),
-		configResp(2, 3),
-		"6,3,0,2026-09-28T03:00:00Z\n",
-		configResp(4, 4),
-		configResp(5, 4),
-		stateResp(6, 0, 1, 4),
-	)
-	if _, err := m.RightAscension(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.SiteLatitude(); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.SetUTCDate("2026-09-28T03:00:00Z"); err != nil {
-		t.Fatalf("SetUTCDate: %v", err)
-	}
-	if _, err := m.SiteLatitude(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.RightAscension(); err != nil {
-		t.Fatal(err)
-	}
-	if got := stateReads(p); got != 2 {
-		t.Fatalf("STATE reads = %d, want 2 (UTC write invalidated STATE)", got)
-	}
-	// CONFIG_GET: the initial read, the post-write read, and the fresh post-write read.
-	if got := configReads(p); got != 3 {
-		t.Fatalf("CONFIG_GET reads = %d, want 3", got)
-	}
-	if got := p.sent(); got != "2,1\n3,2\n6,3,2026-09-28T03:00:00Z\n3,4\n3,5\n2,6\n" {
-		t.Fatalf("wire = %q", got)
-	}
-}
-
-// TestSetSiteReadModifyWriteFresh verifies a site write's read-modify-write reads
-// CONFIG_GET fresh despite a valid cached snapshot (the proto ConfigSet uses
-// c.ConfigGet directly, never the mount's config cache).
-func TestSetSiteReadModifyWriteFresh(t *testing.T) {
-	m, p := newCacheMount(t,
-		stateResp(1, 0, 1, 3),
-		configResp(2, 3),
-		configResp(3, 3), // read-modify-write read (fresh)
-		"4,4,0,4\n",       // CONFIG_SITE
-		configResp(5, 4),  // post-write CONFIG_GET
-	)
-	if _, err := m.RightAscension(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.SiteLatitude(); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.SetSiteLatitude(-31.0); err != nil {
-		t.Fatalf("SetSiteLatitude: %v", err)
-	}
-	// The read-modify-write read (id 3) is fresh, not a reuse of the cached id 2.
-	if got := configReads(p); got != 3 {
-		t.Fatalf("CONFIG_GET reads = %d, want 3 (read-modify-write is fresh)", got)
-	}
-}
-
-// TestDeviceStateSingleSnapshot verifies DeviceState derives its STATE properties
-// from one STATE acquisition (plus one CONFIG_GET for altitude/azimuth).
-func TestDeviceStateSingleSnapshot(t *testing.T) {
-	p := newScriptedPort(stateResp(1, 0, 1, 3), configResp(2, 3))
-	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
-	t.Cleanup(func() { c.Close() })
-	m := NewForTest(c, 9999, true, nil)
-
-	ds, err := m.DeviceState()
-	if err != nil {
-		t.Fatalf("DeviceState: %v", err)
-	}
-	if ds.RightAscension != 1.5 || ds.Declination != -33.0 || !ds.Tracking || ds.Slewing {
-		t.Fatalf("bad DeviceState: %+v", ds)
-	}
-	if got := p.sent(); got != "2,1\n3,2\n" {
-		t.Fatalf("wire = %q, want STATE then CONFIG_GET", got)
-	}
-}
-
-// TestAbortSlewPrerequisiteFresh verifies AbortSlew reads tracking state fresh
-// (bypassing the cache) before the STOP, and that the restoration decision depends
-// on that fresh state: the cached snapshot says "sidereal" but the fresh read says
-// "none", so tracking is not restored.
-func TestAbortSlewPrerequisiteFresh(t *testing.T) {
-	m, p := newCacheMount(t, stateResp(1, 0, 1, 3), stateResp(2, 0, 0, 3), "10,3,0\n")
-	if _, err := m.RightAscension(); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.AbortSlew(); err != nil {
-		t.Fatalf("AbortSlew: %v", err)
-	}
-	if got := p.sent(); got != "2,1\n2,2\n10,3,0\n" {
-		t.Fatalf("wire = %q, want fresh STATE then STOP, no tracking restore", got)
-	}
-}
-
-// TestQuerySideUncached verifies DestinationSideOfPier uses the uncached
-// QUERY_SIDE command (never STATE or CONFIG_GET).
-func TestQuerySideUncached(t *testing.T) {
-	p := newScriptedPort("20,1,0,0\n")
-	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
-	t.Cleanup(func() { c.Close() })
-	m := NewForTest(c, 9999, true, nil)
-
-	side, err := m.DestinationSideOfPier(1.5, -33.0)
-	if err != nil {
-		t.Fatalf("DestinationSideOfPier: %v", err)
-	}
-	if side != 0 {
-		t.Fatalf("side = %d, want 0 (east)", side)
-	}
-	if got := p.sent(); got != "20,1,1.5,-33\n" {
-		t.Fatalf("wire = %q, want a single QUERY_SIDE", got)
-	}
-}
-
 // TestMutationInvalidationNotDisconnected verifies a STATE acquisition invalidated
-// by a normal command while the session stays valid surfaces as a local
-// invalid-value error, never errNotConnected.
+// by a normal command while the session stays valid surfaces as ErrSnapshotInvalidated
+// (E288) — never as a false disconnection. The condition is transient and retriable:
+// the session stays connected and the next read performs a fresh acquisition, so a
+// single-read client that observes ErrSnapshotInvalidated (Alpaca 1025) must retry
+// rather than treat it as a connection loss.
 func TestMutationInvalidationNotDisconnected(t *testing.T) {
-	p := newDelayedPort(stateResp(1, 0, 1, 3))
+	p := newDelayedPort(stateResp(1, 0, 0, 3))
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	m := NewForTest(c, 9999, true, nil)
 
 	done := make(chan error, 1)
-	go func() { _, err := m.RightAscension(); done <- err }()
+	go func() { _, err := m.Slewing(); done <- err }()
 	<-p.written // STATE request written; the acquisition is in flight
 
 	m.invalidateState(c) // a command invalidates the snapshot, session stays valid
@@ -461,22 +354,24 @@ func TestMutationInvalidationNotDisconnected(t *testing.T) {
 
 // TestSessionLossInvalidatesBothCaches verifies a disconnect invalidates and
 // replaces both session-owned caches, discards capabilities, and rejects a pending
-// acquisition.
+// acquisition. Under opMu the disconnect serializes behind the in-flight acquisition,
+// which then fails on the torn-down transport (bounded by the read timeout) rather
+// than with a clean not-connected result.
 func TestSessionLossInvalidatesBothCaches(t *testing.T) {
-	p := newDelayedPort(stateResp(1, 0, 1, 3))
+	p := newDelayedPort(stateResp(1, 0, 0, 3))
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	m := NewForTest(c, 9999, true, nil)
 
 	done := make(chan error, 1)
-	go func() { _, err := m.RightAscension(); done <- err }()
-	<-p.written // STATE request written; the acquisition is in flight
+	go func() { _, err := m.Slewing(); done <- err }()
+	<-p.written
 
 	oldState, oldConfig := m.stateCache, m.configCache
-	m.disconnect(c) // session loss invalidates and replaces both caches
+	m.disconnect(c)
 
-	if err := <-done; !errors.Is(err, errNotConnected) {
-		t.Fatalf("pending acquisition = %v, want errNotConnected", err)
+	if err := <-done; err == nil || errors.Is(err, errNotConnected) {
+		t.Fatalf("pending acquisition = %v, want a transport failure", err)
 	}
 	if m.stateCache == oldState || m.configCache == oldConfig {
 		t.Fatal("caches not replaced on detachment")
@@ -491,17 +386,17 @@ func TestSessionLossInvalidatesBothCaches(t *testing.T) {
 func TestObsoleteInvalidateStateSkipsReplacement(t *testing.T) {
 	cA := &mountproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 	t.Cleanup(func() { cA.Close() })
-	pB := newScriptedPort(stateResp(1, 0, 1, 3))
+	pB := newScriptedPort(stateResp(1, 0, 0, 3))
 	cB := &mountproto.Client{CSVClient: proto.NewCSVClient(pB, "fake", time.Second)}
 	t.Cleanup(func() { cB.Close() })
 	m := NewForTest(cB, 9999, true, nil)
 
-	if _, err := m.RightAscension(); err != nil {
+	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
 	m.invalidateState(cA) // obsolete client
 
-	if _, err := m.RightAscension(); err != nil {
+	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
 	if got := stateReads(pB); got != 1 {
@@ -512,24 +407,24 @@ func TestObsoleteInvalidateStateSkipsReplacement(t *testing.T) {
 // TestTerminalClosureNotOperational verifies a terminally-closed transport does not
 // serve cached STATE, CONFIG_GET or CAPS as operational.
 func TestTerminalClosureNotOperational(t *testing.T) {
-	p := newScriptedPort(stateResp(1, 0, 1, 3), configResp(2, 3))
+	p := newScriptedPort(stateResp(1, 0, 0, 3), configResp(2, 3))
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	m := NewForTest(c, 9999, true, &mountproto.CapabilitiesResponse{})
 
-	if _, err := m.RightAscension(); err != nil {
+	if _, err := m.Slewing(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.SiteLatitude(); err != nil {
+	if _, err := m.readConfig(c, m.configCache, configFreshness); err != nil {
 		t.Fatal(err)
 	}
 	c.Close() // terminally close without detaching the model
 
-	if _, err := m.RightAscension(); !errors.Is(err, errNotConnected) {
-		t.Fatalf("RightAscension on dead transport = %v, want errNotConnected", err)
+	if _, err := m.Slewing(); !errors.Is(err, errNotConnected) {
+		t.Fatalf("Slewing on dead transport = %v, want errNotConnected", err)
 	}
-	if _, err := m.SiteLatitude(); !errors.Is(err, errNotConnected) {
-		t.Fatalf("SiteLatitude on dead transport = %v, want errNotConnected", err)
+	if _, err := m.readConfig(c, m.configCache, configFreshness); !errors.Is(err, errNotConnected) {
+		t.Fatalf("readConfig on dead transport = %v, want errNotConnected", err)
 	}
 	if _, err := m.MoveAxisMax(); !errors.Is(err, errNotConnected) {
 		t.Fatalf("MoveAxisMax on dead transport = %v, want errNotConnected", err)
@@ -545,29 +440,28 @@ func TestResetInvalidatesSession(t *testing.T) {
 	if m.IsConnected() {
 		t.Fatal("session still connected after RESET")
 	}
-	if _, err := m.RightAscension(); !errors.Is(err, errNotConnected) {
-		t.Fatalf("RightAscension after RESET = %v, want errNotConnected", err)
+	if _, err := m.Slewing(); !errors.Is(err, errNotConnected) {
+		t.Fatalf("Slewing after RESET = %v, want errNotConnected", err)
 	}
 	if got := p.sent(); got != "17,1\n" {
 		t.Fatalf("wire = %q, want a single RESET", got)
 	}
 }
 
-// TestTerminalClosureDuringInvalidation (E286) verifies a snapshot invalidated by
-// a command while the transport is also terminally closed is a session loss, not a
-// mutation invalidation.
+// TestTerminalClosureDuringInvalidation (E286) verifies a snapshot invalidated by a
+// command while the transport is also terminally closed is a session loss.
 func TestTerminalClosureDuringInvalidation(t *testing.T) {
-	p := newDelayedPort(stateResp(1, 0, 1, 3))
+	p := newDelayedPort(stateResp(1, 0, 0, 3))
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	m := NewForTest(c, 9999, true, nil)
 
 	done := make(chan error, 1)
-	go func() { _, err := m.RightAscension(); done <- err }()
-	<-p.written // STATE request written; the acquisition is in flight
+	go func() { _, err := m.Slewing(); done <- err }()
+	<-p.written
 
-	m.invalidateState(c) // a command invalidates the snapshot
-	c.Close()            // the transport then terminally closes (still attached)
+	m.invalidateState(c)
+	c.Close()
 
 	if err := <-done; !errors.Is(err, errNotConnected) {
 		t.Fatalf("terminal closure during invalidation = %v, want errNotConnected", err)
@@ -577,14 +471,15 @@ func TestTerminalClosureDuringInvalidation(t *testing.T) {
 // TestObsoleteAggregateRejected (E287) verifies a composite aggregate whose session
 // is replaced mid-acquisition is discarded as not-connected.
 func TestObsoleteAggregateRejected(t *testing.T) {
-	p := newDelayedPort(stateResp(1, 0, 1, 3))
+	p := newDelayedPort(stateResp(1, 0, 0, 3))
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	m := NewForTest(c, 9999, true, nil)
+	m.site = siteLocation{lat: float64Ptr(-32.5), lon: float64Ptr(-68.5), elevation: 750}
 
 	done := make(chan error, 1)
 	go func() { _, err := m.DeviceState(); done <- err }()
-	<-p.written // STATE request written; the aggregate is in flight
+	<-p.written
 
 	m.mu.Lock()
 	m.conn = nil // replace the session mid-acquisition
@@ -612,46 +507,11 @@ func TestMovementAppendIgnoresObsoleteSession(t *testing.T) {
 	}
 }
 
-// TestSideOfPierUsesCapturedFlip (E287) verifies SideOfPier interprets the snapshot
-// with the session's meridian flip: a fork reports pierUnknown regardless of the
-// snapshot's pier side.
-func TestSideOfPierUsesCapturedFlip(t *testing.T) {
-	p := newScriptedPort(stateResp(1, 0, 1, 3)) // pier side east in the snapshot
-	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
-	t.Cleanup(func() { c.Close() })
-	m := NewForTest(c, 9999, false, nil) // fork: meridianFlip=false
-
-	side, err := m.SideOfPier()
-	if err != nil {
-		t.Fatalf("SideOfPier: %v", err)
-	}
-	if side != pierUnknown {
-		t.Fatalf("fork SideOfPier = %d, want pierUnknown (-1)", side)
-	}
-}
-
-// TestSetUTCDateHandshakeRequiredInvalidates (E285) verifies a HANDSHAKE_REQUIRED
-// from the UTC write detaches the session.
-func TestSetUTCDateHandshakeRequiredInvalidates(t *testing.T) {
-	m, p := newCacheMount(t, "6,1,2\n")
-	err := m.SetUTCDate("2026-09-28T03:00:00Z")
-	var pe *mountproto.Error
-	if !errors.As(err, &pe) || pe.Code != mountproto.ResultHandshakeRequired {
-		t.Fatalf("want HANDSHAKE_REQUIRED, got %v", err)
-	}
-	if m.IsConnected() {
-		t.Fatal("session still connected after HANDSHAKE_REQUIRED")
-	}
-	if got := p.sent(); got != "6,1,2026-09-28T03:00:00Z\n" {
-		t.Fatalf("wire = %q", got)
-	}
-}
-
 // TestStatusTerminalClosureDuringConfig (E289) verifies a successful STATE
 // acquisition followed by a terminal transport closure during CONFIG_GET does not
 // present the closed session as operational, and publishes no movement history.
 func TestStatusTerminalClosureDuringConfig(t *testing.T) {
-	p := newScriptedPort(stateResp(1, 0, 1, 3)) // STATE only; the CONFIG_GET read errors out
+	p := newScriptedPort(stateResp(1, 0, 0, 3)) // STATE only; CONFIG_GET errors out
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	m := NewForTest(c, 9999, true, nil)
@@ -662,35 +522,5 @@ func TestStatusTerminalClosureDuringConfig(t *testing.T) {
 	}
 	if h := m.MovementHistory(); len(h.Intervals) != 0 {
 		t.Fatalf("movement history published from an invalid aggregate: %+v", h.Intervals)
-	}
-}
-
-// TestSetUTCDateObsoleteDoesNotSetManualUTC (E285) verifies an obsolete UTC
-// command whose session is replaced during the write does not modify the
-// replacement session's manualUTC.
-func TestSetUTCDateObsoleteDoesNotSetManualUTC(t *testing.T) {
-	p := newDelayedPort("6,1,0,2026-09-28T03:00:00Z\n")
-	cA := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
-	t.Cleanup(func() { cA.Close() })
-	cB := &mountproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
-	t.Cleanup(func() { cB.Close() })
-	m := NewForTest(cA, 9999, true, nil)
-
-	done := make(chan error, 1)
-	go func() { done <- m.SetUTCDate("2026-09-28T03:00:00Z") }()
-	<-p.written // CONFIG_UTC written; the UTC write is in flight
-
-	// Replace the session while the UTC write is in flight.
-	m.disconnect(cA)
-	m.mu.Lock()
-	m.conn = cB
-	m.mu.Unlock()
-
-	<-done
-	m.mu.RLock()
-	utc := m.manualUTC
-	m.mu.RUnlock()
-	if utc != nil {
-		t.Fatalf("obsolete UTC command set manualUTC on the replacement: %q", *utc)
 	}
 }

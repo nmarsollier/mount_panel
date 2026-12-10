@@ -10,10 +10,23 @@ import (
 )
 
 // schemaVersion is bumped whenever the schema changes shape. On Open, a file
-// whose user_version differs is treated as obsolete: its event tables are
-// dropped and rebuilt from scratch. The log is an audit trail, not durable
-// state worth migrating.
-const schemaVersion = 2
+// whose user_version differs is treated as obsolete: **all** event tables are
+// dropped and rebuilt from scratch (see eventTables below — this includes the
+// accessory `event_sensor_eaf/fan/amb` and the alpaca tables, not only the mount
+// tables). The log is an audit trail, not durable state worth migrating.
+//
+// Version 3 reshaped the mount detail tables (event_mount_command,
+// event_mount_response, event_sensor_mount) to the MOUNT v3 contract. Opening a
+// v2 database at this version drops and rebuilds every table, so **all** audit
+// history is lost — mount, accessory and alpaca alike. The accessory *schema* is
+// unchanged (same columns), but the accessory *history* is not preserved. No
+// destructive operation is performed here; the drop happens only when the owner
+// opens the database with this binary.
+//
+// MOUNT v4 deliberately keeps this version instead of bumping it: the v4 wire
+// drops max_expected_dps, so that column is retained (never written) to preserve
+// the audit history — see the column note in event_mount_command below.
+const schemaVersion = 3
 
 // eventTables lists every table owned by this package, in an order that drops
 // children before the parent (matters only if foreign keys are ever enforced).
@@ -61,91 +74,67 @@ CREATE TABLE IF NOT EXISTS event_alpaca_response (
 );
 
 CREATE TABLE IF NOT EXISTS event_mount_command (
-    event_id       INTEGER PRIMARY KEY REFERENCES events(id),
-    family         TEXT    NOT NULL,
-    msg_id         INTEGER NOT NULL,
-    lat            REAL,
-    lon            REAL,
-    elevation      INTEGER,
-    guide_rate_ra  REAL,
-    guide_rate_dec REAL,
-    utc            TEXT,
-    tracking       TEXT,
-    manual_ra_dps  REAL,
-    manual_dec_dps REAL,
-    action         TEXT,
-    scope          TEXT,
-    ra             REAL,
-    dec            REAL,
-    speed          INTEGER,
-    direction      TEXT,
-    duration_ms    INTEGER,
-    axis           TEXT,
-    degrees        REAL,
-    param          TEXT
+    event_id         INTEGER PRIMARY KEY REFERENCES events(id),
+    family           TEXT    NOT NULL,
+    msg_id           INTEGER NOT NULL,
+    ra_min           REAL,
+    ra_max           REAL,
+    dec_min          REAL,
+    dec_max          REAL,
+    ra_deg           REAL,
+    dec_deg          REAL,
+    ra_velocity_dps  REAL,
+    dec_velocity_dps REAL,
+    -- max_expected_dps is retained in the table (never written) so the MOUNT v4
+    -- migration does not bump schemaVersion and drop the audit history; the v4
+    -- commands no longer carry it, so the INSERT omits it and the column stays NULL.
+    max_expected_dps REAL,
+    axis             INTEGER,
+    velocity_dps     REAL,
+    duration_ms      INTEGER,
+    ra_auth_id       INTEGER,
+    dec_auth_id      INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS event_mount_response (
-    event_id          INTEGER PRIMARY KEY REFERENCES events(id),
-    family            TEXT    NOT NULL,
-    msg_id            INTEGER NOT NULL,
-    ok                INTEGER NOT NULL,
-    error             TEXT,
-    boot_id           TEXT,
-    proto             INTEGER,
-    device_type       TEXT,
-    device_id         TEXT,
-    name              TEXT,
-    firmware_version  TEXT,
-    cap_guide         INTEGER,
-    cap_home          INTEGER,
-    cap_park          INTEGER,
-    cap_unpark        INTEGER,
-    cap_move_axis     INTEGER,
-    cap_slew          INTEGER,
-    cap_tracking      INTEGER,
-    cap_sync          INTEGER,
-    cap_meridian_flip INTEGER,
-    cap_pier_side     INTEGER,
-    capabilities_json TEXT,
-    state             TEXT,
-    tracking          TEXT,
-    ra_steps          INTEGER,
-    dec_steps         INTEGER,
-    ra_axis_deg       REAL,
-    dec_axis_deg      REAL,
-    ra                REAL,
-    dec               REAL,
-    lst               REAL,
-    pier_side         TEXT,
-    ra_speed_dps      REAL,
-    dec_speed_dps     REAL,
-    guiding           INTEGER,
-    at_home           INTEGER,
-    at_park           INTEGER,
-    power             INTEGER,
-    time_valid        INTEGER,
-    position_uncertain INTEGER,
-    microsteps        INTEGER,
-    guide_truncated   INTEGER,
-    ra_min            REAL,
-    ra_max            REAL,
-    dec_min           REAL,
-    dec_max           REAL,
-    config_rev        INTEGER,
-    uptime_ms         INTEGER,
-    lat               REAL,
-    lon               REAL,
-    elevation         INTEGER,
-    guide_rate_ra     REAL,
-    guide_rate_dec    REAL,
-    utc               TEXT
+    event_id              INTEGER PRIMARY KEY REFERENCES events(id),
+    family                TEXT    NOT NULL,
+    msg_id                INTEGER NOT NULL,
+    ok                    INTEGER NOT NULL,
+    error                 TEXT,
+    boot_id               TEXT,
+    proto                 INTEGER,
+    device_type           TEXT,
+    device_id             TEXT,
+    name                  TEXT,
+    firmware_version      TEXT,
+    capabilities_json     TEXT,
+    state                 TEXT,
+    ra_deg                REAL,
+    dec_deg               REAL,
+    tracking_maintained   INTEGER,
+    move_axis_ra_active   INTEGER,
+    move_axis_dec_active  INTEGER,
+    pulse_guide_ra_active INTEGER,
+    pulse_guide_dec_active INTEGER,
+    at_home               INTEGER,
+    position_uncertain    INTEGER,
+    power                 INTEGER,
+    operation_id          INTEGER,
+    positioning_completed INTEGER,
+    termination_reason    TEXT,
+    config_rev            INTEGER,
+    ra_velocity_dps       REAL,
+    dec_velocity_dps      REAL,
+    ra_min                REAL,
+    ra_max                REAL,
+    dec_min               REAL,
+    dec_max               REAL
 );
 
 CREATE TABLE IF NOT EXISTS event_sensor_mount (
     event_id           INTEGER PRIMARY KEY REFERENCES events(id),
     status             TEXT,
-    tracking           TEXT,
     power              INTEGER,
     ra                 TEXT,
     dec                TEXT,
@@ -158,17 +147,13 @@ CREATE TABLE IF NOT EXISTS event_sensor_mount (
     settings_elevation INTEGER,
     ra_axis_deg        REAL,
     dec_axis_deg       REAL,
-    ra_steps           INTEGER,
-    dec_steps          INTEGER,
     ra_speed           REAL,
     dec_speed          REAL,
     guiding            INTEGER,
-    microsteps         INTEGER,
     limits_ra_min      REAL,
     limits_ra_max      REAL,
     limits_dec_min     REAL,
-    limits_dec_max     REAL,
-    uptime_s           INTEGER
+    limits_dec_max     REAL
 );
 
 CREATE TABLE IF NOT EXISTS event_sensor_eaf (
@@ -232,11 +217,11 @@ const insertAlpacaCommandSQL = `INSERT INTO event_alpaca_command (event_id, meth
 
 const insertAlpacaResponseSQL = `INSERT INTO event_alpaca_response (event_id, status, error_number, error_message, client_transaction_id, server_transaction_id, value) VALUES (?, ?, ?, ?, ?, ?, ?)`
 
-const insertMountCommandSQL = `INSERT INTO event_mount_command (event_id, family, msg_id, lat, lon, elevation, guide_rate_ra, guide_rate_dec, utc, tracking, manual_ra_dps, manual_dec_dps, action, scope, ra, dec, speed, direction, duration_ms, axis, degrees, param) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertMountCommandSQL = `INSERT INTO event_mount_command (event_id, family, msg_id, ra_min, ra_max, dec_min, dec_max, ra_deg, dec_deg, ra_velocity_dps, dec_velocity_dps, axis, velocity_dps, duration_ms, ra_auth_id, dec_auth_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-const insertMountResponseSQL = `INSERT INTO event_mount_response (event_id, family, msg_id, ok, error, boot_id, proto, device_type, device_id, name, firmware_version, cap_guide, cap_home, cap_park, cap_unpark, cap_move_axis, cap_slew, cap_tracking, cap_sync, cap_meridian_flip, cap_pier_side, capabilities_json, state, tracking, ra_steps, dec_steps, ra_axis_deg, dec_axis_deg, ra, dec, lst, pier_side, ra_speed_dps, dec_speed_dps, guiding, at_home, at_park, power, time_valid, position_uncertain, microsteps, guide_truncated, ra_min, ra_max, dec_min, dec_max, config_rev, uptime_ms, lat, lon, elevation, guide_rate_ra, guide_rate_dec, utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertMountResponseSQL = `INSERT INTO event_mount_response (event_id, family, msg_id, ok, error, boot_id, proto, device_type, device_id, name, firmware_version, capabilities_json, state, ra_deg, dec_deg, tracking_maintained, move_axis_ra_active, move_axis_dec_active, pulse_guide_ra_active, pulse_guide_dec_active, at_home, position_uncertain, power, operation_id, positioning_completed, termination_reason, config_rev, ra_velocity_dps, dec_velocity_dps, ra_min, ra_max, dec_min, dec_max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-const insertSensorMountSQL = `INSERT INTO event_sensor_mount (event_id, status, tracking, power, ra, dec, lst, pier_side, time, is_home, settings_lat, settings_lon, settings_elevation, ra_axis_deg, dec_axis_deg, ra_steps, dec_steps, ra_speed, dec_speed, guiding, microsteps, limits_ra_min, limits_ra_max, limits_dec_min, limits_dec_max, uptime_s) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertSensorMountSQL = `INSERT INTO event_sensor_mount (event_id, status, power, ra, dec, lst, pier_side, time, is_home, settings_lat, settings_lon, settings_elevation, ra_axis_deg, dec_axis_deg, ra_speed, dec_speed, guiding, limits_ra_min, limits_ra_max, limits_dec_min, limits_dec_max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 const insertSensorEafSQL = `INSERT INTO event_sensor_eaf (event_id, detected, boot_id, power, health, counter_steps, is_moving, op_status, driver_ok, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 

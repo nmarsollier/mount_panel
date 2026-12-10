@@ -96,22 +96,18 @@ func getFocalLength(c *gin.Context) {
 
 func getGuideRateDeclination(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
-	v, err := mount.Get().GuideRateDec()
-	if err != nil {
-		alpaca.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
+	if rejectIfDisconnected(c, cid, stx) {
 		return
 	}
-	alpaca.WriteFloat(c, v, cid, stx)
+	alpaca.WriteFloat(c, mount.Get().GuideRateDec(), cid, stx)
 }
 
 func getGuideRateRightAscension(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
-	v, err := mount.Get().GuideRateRA()
-	if err != nil {
-		alpaca.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
+	if rejectIfDisconnected(c, cid, stx) {
 		return
 	}
-	alpaca.WriteFloat(c, v, cid, stx)
+	alpaca.WriteFloat(c, mount.Get().GuideRateRA(), cid, stx)
 }
 
 func getIsPulseGuiding(c *gin.Context) {
@@ -161,32 +157,26 @@ func getSiderealTime(c *gin.Context) {
 
 func getSiteElevation(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
-	v, err := mount.Get().SiteElevation()
-	if err != nil {
-		alpaca.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
+	if rejectIfDisconnected(c, cid, stx) {
 		return
 	}
-	alpaca.WriteInt(c, v, cid, stx)
+	alpaca.WriteInt(c, mount.Get().SiteElevation(), cid, stx)
 }
 
 func getSiteLatitude(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
-	v, err := mount.Get().SiteLatitude()
-	if err != nil {
-		alpaca.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
+	if rejectIfDisconnected(c, cid, stx) {
 		return
 	}
-	alpaca.WriteFloat(c, v, cid, stx)
+	alpaca.WriteFloat(c, mount.Get().SiteLatitude(), cid, stx)
 }
 
 func getSiteLongitude(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
-	v, err := mount.Get().SiteLongitude()
-	if err != nil {
-		alpaca.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
+	if rejectIfDisconnected(c, cid, stx) {
 		return
 	}
-	alpaca.WriteFloat(c, v, cid, stx)
+	alpaca.WriteFloat(c, mount.Get().SiteLongitude(), cid, stx)
 }
 
 func getSlewing(c *gin.Context) {
@@ -236,12 +226,10 @@ func getTrackingRates(c *gin.Context) {
 
 func getUTCDate(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
-	v, err := mount.Get().UTCDate()
-	if err != nil {
-		alpaca.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
+	if rejectIfDisconnected(c, cid, stx) {
 		return
 	}
-	alpaca.WriteString(c, v, cid, stx)
+	alpaca.WriteString(c, mount.Get().UTCDate(), cid, stx)
 }
 
 func getAxisRates(c *gin.Context) {
@@ -256,6 +244,12 @@ func getAxisRates(c *gin.Context) {
 	hi, err := m.MoveAxisMax()
 	if err != nil {
 		alpaca.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
+		return
+	}
+	// An empty AxisRates collection means MoveAxis is unsupported (ASCOM IAxisRates):
+	// a zero static effective manual capability is unavailable, not a zero-rate stop.
+	if hi <= 0 {
+		alpaca.WriteValue(c, []byte(`[]`), cid, stx)
 		return
 	}
 	alpaca.WriteValue(c, []byte(`[{"Minimum":0,"Maximum":`+strconv.FormatFloat(hi, 'f', -1, 64)+`}]`), cid, stx)

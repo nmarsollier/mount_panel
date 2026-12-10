@@ -103,9 +103,16 @@ func TestTrackingProlongedWithQueries(t *testing.T) {
 }
 
 func TestTrackingRateCoherence(t *testing.T) {
-	t.Skip("requires reading the physical axis position (ra_deg); not observable via Alpaca")
+	// Gateway-owned rate conversion (sidereal/lunar/solar → admitted velocity) is
+	// covered by the unit test internal/mount/tracking_guide_test.go::TestTrackingRates;
+	// the mechanical executed-displacement proof is firmware-owned (test_trk.py::
+	// test_tracking_executed_displacement, active). The raw axis position Alpaca would
+	// need for the celestial↔mechanical coherence is not exposed.
+	t.Skip("gateway rate conversion covered by TestTrackingRates; mechanical coherence is firmware-owned (test_trk.py)")
 }
 
 func TestTrackingStopsAtLimit(t *testing.T) {
-	t.Skip("requires reading the physical axis position and limits; not observable via Alpaca")
+	// Firmware-owned (test_trk.py::test_tracking_terminates_at_limit, active): the
+	// operational limit and mechanical position are not exposed via Alpaca.
+	t.Skip("firmware-owned (test_trk.py::test_tracking_terminates_at_limit); axis limit and position not exposed via Alpaca")
 }

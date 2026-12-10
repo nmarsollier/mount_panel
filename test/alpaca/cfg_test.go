@@ -30,7 +30,7 @@ func TestSetSite(t *testing.T) {
 
 func TestSetUTCDate(t *testing.T) {
 	c := newTestClient(t)
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+	c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTC}}, nil)
 	got := mustString(t, c, "utcdate")
 	// The bridge reads the PC clock (its authoritative source of time), so the
 	// set value is not echoed back like the firmware does; just require a valid
@@ -42,7 +42,7 @@ func TestSetUTCDate(t *testing.T) {
 
 func TestSiderealTimeCoherent(t *testing.T) {
 	c := newTestClient(t)
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+	c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTC}}, nil)
 	lst1 := mustFloat(t, c, "siderealtime")
 	time.Sleep(1100 * time.Millisecond)
 	lst2 := mustFloat(t, c, "siderealtime")
@@ -57,7 +57,7 @@ func TestSiderealTimeCoherent(t *testing.T) {
 
 func TestChangeSiteDuringMotion(t *testing.T) {
 	c := newTestClient(t)
-	c.putOK(t, "utcdate", url.Values{"UTCDate": {"2026-09-28T02:00:00"}}, nil)
+	c.putOK(t, "utcdate", url.Values{"UTCDate": {setupUTC}}, nil)
 	c.putOK(t, "slewtocoordinatesasync",
 		url.Values{"RightAscension": {"6.0"}, "Declination": {"-60.0"}}, nil)
 

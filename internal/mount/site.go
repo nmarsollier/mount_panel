@@ -1,41 +1,65 @@
 package mount
 
-import "github.com/nmarsollier/mount_panel/internal/mountproto"
-
-// SetSite updates and persists the site location in a single write.
+// SetSite updates the gateway-owned site location (D08) and persists it atomically
+// with the in-memory publication. Setting both coordinates establishes a confirmed
+// astronomical site.
 func (m *Mount) SetSite(lat, lon float64, elevation int) error {
-	return m.configWrite(mountproto.ConfigRequest{
-		Lat:       &lat,
-		Lon:       &lon,
-		Elevation: &elevation,
-	})
-}
-
-// SetSiteLatitude updates and persists the site latitude (degrees).
-func (m *Mount) SetSiteLatitude(lat float64) error {
-	return m.configWrite(mountproto.ConfigRequest{Lat: &lat})
-}
-
-// SetSiteLongitude updates and persists the site longitude (degrees, east +).
-func (m *Mount) SetSiteLongitude(lon float64) error {
-	return m.configWrite(mountproto.ConfigRequest{Lon: &lon})
-}
-
-// SetSiteElevation updates and persists the site elevation (metres).
-func (m *Mount) SetSiteElevation(elev int) error {
-	return m.configWrite(mountproto.ConfigRequest{Elevation: &elev})
-}
-
-// configWrite sends a partial config update and invalidates both STATE and
-// CONFIG_GET (a configuration write changes config_rev and config-dependent
-// STATE fields).
-func (m *Mount) configWrite(req mountproto.ConfigRequest) error {
-	c, err := m.getConn()
-	if err != nil {
-		return err
+	if !isFinite(lat) || lat < -90 || lat > 90 {
+		return invalidValue("SiteLatitude out of range [-90,90]")
 	}
-	_, err = c.ConfigSet(req)
-	m.invalidateStateAndConfig(c)
-	m.onSessionError(c, err)
-	return err
+	if !isFinite(lon) || lon < -180 || lon > 180 {
+		return invalidValue("SiteLongitude out of range [-180,180]")
+	}
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+	next := m.currentConfig()
+	next.SiteLat = &lat
+	next.SiteLon = &lon
+	e := elevation
+	next.SiteElevation = &e
+	return m.updateConfig(next)
+}
+
+// SetSiteLatitude updates the site latitude (degrees) and persists it. A latitude
+// alone does not establish a configured site until the longitude is also set.
+func (m *Mount) SetSiteLatitude(lat float64) error {
+	if !isFinite(lat) || lat < -90 || lat > 90 {
+		return invalidValue("SiteLatitude out of range [-90,90]")
+	}
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+	next := m.currentConfig()
+	next.SiteLat = &lat
+	return m.updateConfig(next)
+}
+
+// SetSiteLongitude updates the site longitude (degrees, east +) and persists it.
+func (m *Mount) SetSiteLongitude(lon float64) error {
+	if !isFinite(lon) || lon < -180 || lon > 180 {
+		return invalidValue("SiteLongitude out of range [-180,180]")
+	}
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+	next := m.currentConfig()
+	next.SiteLon = &lon
+	return m.updateConfig(next)
+}
+
+// SetSiteElevation updates the site elevation (metres) and persists it. Elevation
+// alone does not establish a configured site.
+func (m *Mount) SetSiteElevation(elev int) error {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+	next := m.currentConfig()
+	e := elev
+	next.SiteElevation = &e
+	return m.updateConfig(next)
+}
+
+// siteConfigured reports whether both geographical coordinates are set (a confirmed
+// astronomical site).
+func (m *Mount) siteConfigured() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.site.lat != nil && m.site.lon != nil
 }

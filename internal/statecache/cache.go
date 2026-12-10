@@ -185,3 +185,17 @@ func (c *Cache[T]) Invalidate() {
 	c.value = zero
 	c.mu.Unlock()
 }
+
+// Peek returns the cached value when it is present and no older than maxAge,
+// without starting or joining an acquisition. ok is false when a fresh acquisition
+// is required. It never blocks and never performs IO. It mirrors the Get fast path,
+// so a caller can take a valid-cache-hit path without coordinating an acquisition.
+func (c *Cache[T]) Peek(maxAge time.Duration) (T, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.has && maxAge > 0 && time.Since(c.acquiredAt) <= maxAge {
+		return c.value, true
+	}
+	var zero T
+	return zero, false
+}

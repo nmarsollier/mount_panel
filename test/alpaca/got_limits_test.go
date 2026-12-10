@@ -49,9 +49,11 @@ func TestGotoReturnsToValidAfterRejection(t *testing.T) {
 
 // TestGotoToExactDecLimit exercises a goto exactly at the +DEC mechanical limit.
 // That limit is profile-specific (German ±150° vs BFT fork −135..+50°) and the
-// Alpaca bridge does not expose it, so the exact-boundary case cannot be
-// expressed here. It is covered profile-aware by the firmware CDC suite
-// (test_got_limits.py::test_goto_to_exact_dec_limit).
+// Alpaca bridge does not expose it, so the exact-boundary case cannot be expressed
+// here. The gateway-owned reachability at the exact boundary is covered profile-aware
+// by the geometry unit tests (TestGermanDecLimitBoundaries, TestGermanRaLimitBoundaries,
+// TestForkReverseLimitsAndPeriodicity); the firmware CDC test_got_limits.py is
+// collect_ignore'd (deferred) and no longer runs against a v3 mount.
 func TestGotoToExactDecLimit(t *testing.T) {
-	t.Skip("exact DEC-limit boundary is profile-specific; covered by the firmware CDC suite (test_got_limits.py)")
+	t.Skip("exact DEC-limit boundary is profile-specific and not exposed via Alpaca; gateway reachability covered by geometry unit tests")
 }
