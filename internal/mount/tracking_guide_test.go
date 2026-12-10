@@ -103,7 +103,7 @@ func TestDestinationSideOfPierMatchesPlan(t *testing.T) {
 			if !ok {
 				t.Fatalf("solve rejected for HA=%v side=%d", ha, side)
 			}
-			plan, ok := germanPlanGoto(ctx, geoRefOffset, eq, cur, pierSideAuto, nrmSlew)
+			plan, ok := germanPlanGoto(ctx, geoRefOffset, eq, cur, pierSideAuto, h300Slew)
 			if !ok {
 				t.Fatalf("plan rejected for HA=%v side=%d", ha, side)
 			}
@@ -136,7 +136,7 @@ func TestGeometryRejectsInvalidContext(t *testing.T) {
 		if _, ok := forkEquatorialToAxis(ctx, eq, current, noAdv); ok {
 			t.Errorf("invalid context %+v must reject (fork)", ctx)
 		}
-		if _, ok := germanPlanGoto(ctx, geoRefOffset, eq, current, pierSideAuto, nrmSlew); ok {
+		if _, ok := germanPlanGoto(ctx, geoRefOffset, eq, current, pierSideAuto, h300Slew); ok {
 			t.Errorf("invalid context %+v must reject (plan)", ctx)
 		}
 	}

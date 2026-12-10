@@ -65,7 +65,7 @@ func TestStrictIntGrammar(t *testing.T) {
 
 func TestDecodeText(t *testing.T) {
 	valid := []struct{ in, want string }{
-		{"nrm-ha", "nrm-ha"},
+		{"H300", "H300"},
 		{"a%2Cb", "a,b"},
 		{"a%25b", "a%b"},
 		{"100%25", "100%"},
@@ -132,7 +132,7 @@ func TestEncodeText(t *testing.T) {
 // Encode then decode is symmetric over the reserved set: a value with no reserved
 // bytes round-trips, and the escaped forms decode back to the original bytes.
 func TestTextEncodeDecodeSymmetry(t *testing.T) {
-	for _, s := range []string{"EAF", "nrm-ha", "0.1.0", "ünïcodé", "comma,dot", "percent%"} {
+	for _, s := range []string{"EAF", "H300", "0.1.0", "ünïcodé", "comma,dot", "percent%"} {
 		enc, err := EncodeText(s, 32)
 		if err != nil {
 			t.Fatalf("EncodeText(%q): %v", s, err)

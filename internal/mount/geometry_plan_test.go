@@ -10,11 +10,11 @@ import (
 // same independent USNO sidereal oracle and ported regression cases as
 // geometry_test.go, with tight float64 tolerances for pure mathematical equivalence.
 
-// nrmSlew / bftSlew are test fixtures for the two profile slew capabilities
+// h300Slew / bftSlew are test fixtures for the two profile slew capabilities
 // (speed / accel / decel). They are explicit test data, not duplicated profile
 // constants in production code.
 var (
-	nrmSlew = SlewPlan{SpeedDps: 6.0, AccelDps2: 2.0, DecelDps2: 2.0} // NRM-HA
+	h300Slew = SlewPlan{SpeedDps: 6.0, AccelDps2: 2.0, DecelDps2: 2.0} // H300
 	bftSlew = SlewPlan{SpeedDps: 4.0, AccelDps2: 2.0, DecelDps2: 2.0} // BFT
 	// noAdv disables arrival compensation (zero speed) while keeping physically valid
 	// accel/decel. This is distinct from zero accel/decel, which is impossible.
@@ -62,8 +62,8 @@ func TestSlewDurationAsymmetric(t *testing.T) {
 }
 
 func TestTwoAxisDurationIsMax(t *testing.T) {
-	raDur := slewDuration(nrmSlew, 100.0)
-	decDur := slewDuration(nrmSlew, 10.0)
+	raDur := slewDuration(h300Slew, 100.0)
+	decDur := slewDuration(h300Slew, 10.0)
 	if raDur <= decDur {
 		t.Fatalf("test setup: raDur %v <= decDur %v", raDur, decDur)
 	}
@@ -248,7 +248,7 @@ func TestGermanPlanLocksSideAcrossMeridian(t *testing.T) {
 	ctx := geoGermanCtx(GeometryLimits{RaMin: -100, RaMax: 100, DecMin: -150, DecMax: 150})
 	current := AxisCoordinates{RaAxisDeg: -90, DecAxisDeg: -60} // WEST, far from target
 	target, ok := germanPlanGoto(ctx, geoRefOffset,
-		EquatorialCoordinates{RaHours: geoHAtoRA(-0.1), DecDeg: -30}, current, pierSideAuto, nrmSlew)
+		EquatorialCoordinates{RaHours: geoHAtoRA(-0.1), DecDeg: -30}, current, pierSideAuto, h300Slew)
 	if !ok {
 		t.Fatalf("plan rejected")
 	}
@@ -270,7 +270,7 @@ func TestGermanPlanIndependentArrivalShift(t *testing.T) {
 	ctx := geoGermanCtx(GeometryLimits{RaMin: -150, RaMax: 150, DecMin: -150, DecMax: 150})
 	current := AxisCoordinates{RaAxisDeg: 0, DecAxisDeg: 60} // EAST
 	target, ok := germanPlanGoto(ctx, geoRefOffset,
-		EquatorialCoordinates{RaHours: geoHAtoRA(0), DecDeg: -30}, current, pierSideAuto, nrmSlew)
+		EquatorialCoordinates{RaHours: geoHAtoRA(0), DecDeg: -30}, current, pierSideAuto, h300Slew)
 	if !ok {
 		t.Fatalf("plan rejected")
 	}
@@ -289,7 +289,7 @@ func TestGermanPlanExplicitSideUnreachableRejects(t *testing.T) {
 	ctx := geoGermanCtx(GeometryLimits{RaMin: -100, RaMax: 100, DecMin: -150, DecMax: 150})
 	if _, ok := germanPlanGoto(ctx, geoRefOffset,
 		EquatorialCoordinates{RaHours: geoHAtoRA(11), DecDeg: -30},
-		AxisCoordinates{RaAxisDeg: 0, DecAxisDeg: -60}, pierSideWest, nrmSlew); ok {
+		AxisCoordinates{RaAxisDeg: 0, DecAxisDeg: -60}, pierSideWest, h300Slew); ok {
 		t.Errorf("explicit WEST at HA=11 must reject in the plan")
 	}
 }
@@ -355,7 +355,7 @@ func TestGermanPlanUnreachableByArrivalCompensation(t *testing.T) {
 	if _, ok := germanPlanGoto(ctx, geoRefOffset, eq, current, pierSideWest, noAdv); !ok {
 		t.Fatalf("destination must be reachable without arrival compensation")
 	}
-	if _, ok := germanPlanGoto(ctx, geoRefOffset, eq, current, pierSideWest, nrmSlew); ok {
+	if _, ok := germanPlanGoto(ctx, geoRefOffset, eq, current, pierSideWest, h300Slew); ok {
 		t.Errorf("explicit WEST at HA=10 must become unreachable by arrival compensation")
 	}
 }

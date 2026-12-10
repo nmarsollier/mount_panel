@@ -19,7 +19,7 @@ import (
 const (
 	geoNow       = 1780000000.0
 	geoLon       = 0.0
-	geoRefOffset = 90.0 // NRM-HA ra_reference_offset_deg
+	geoRefOffset = 90.0 // H300 ra_reference_offset_deg
 	geoLatSouth  = -32.89
 	geoLatNorth  = 33.0
 )

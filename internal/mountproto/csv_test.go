@@ -13,7 +13,7 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-const handshakeResp = "0,1,0,4,0,nrm-ha,0.1.0,12345\n"
+const handshakeResp = "0,1,0,4,0,H300,0.1.0,12345\n"
 
 type scriptedPort struct {
 	mu      sync.Mutex
@@ -84,7 +84,7 @@ func newClient(t *testing.T, responses ...string) (*Client, *scriptedPort) {
 func TestHandshakeIdentity(t *testing.T) {
 	c, _ := newClient(t)
 	id := c.Identity()
-	if id.Proto != 4 || id.DeviceType != 0 || id.DeviceID != "nrm-ha" ||
+	if id.Proto != 4 || id.DeviceType != 0 || id.DeviceID != "H300" ||
 		id.FirmwareVersion != "0.1.0" || id.BootID != 12345 {
 		t.Fatalf("bad identity: %+v", id)
 	}
@@ -110,7 +110,7 @@ func TestHandshakeIncompatibleProto(t *testing.T) {
 // handshake with result OK but reports proto 3 in the payload is rejected: the
 // payload proto is validated independently of the result code.
 func TestHandshakeRejectsV3Proto(t *testing.T) {
-	p := newScriptedPort("0,1,0,3,0,nrm-ha,0.1.0,12345\n")
+	p := newScriptedPort("0,1,0,3,0,H300,0.1.0,12345\n")
 	c := &Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	err := c.handshake()
 	if err == nil {
@@ -142,7 +142,7 @@ func TestHandshakeIncompatibleBadProtoField(t *testing.T) {
 }
 
 func TestHandshakeWrongDeviceType(t *testing.T) {
-	p := newScriptedPort("0,1,0,4,1,nrm-ha,0.1.0,12345\n")
+	p := newScriptedPort("0,1,0,4,1,H300,0.1.0,12345\n")
 	c := &Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	if err := c.handshake(); err == nil {
 		t.Fatal("wrong device_type accepted")
@@ -224,12 +224,12 @@ func TestConfigLimitsWire(t *testing.T) {
 }
 
 func TestCapabilitiesParsing(t *testing.T) {
-	c, _ := newClient(t, "1,2,0,NRM-HA,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000,2.500000000,2.000000,2.000000\n")
+	c, _ := newClient(t, "1,2,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000,2.500000000,2.000000,2.000000\n")
 	caps, err := c.Caps()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if caps.Name != "NRM-HA" || caps.Caps.Geometry != "german" ||
+	if caps.Name != "H300" || caps.Caps.Geometry != "german" ||
 		caps.Caps.RaReferenceOffsetDeg != 90 ||
 		caps.Caps.MaxSlewDps != 6 || caps.Caps.MaxContinuousDps != 2.5 ||
 		caps.Caps.RaHardMin != -180 || caps.Caps.RaHardMax != 180 ||

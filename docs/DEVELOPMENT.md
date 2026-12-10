@@ -131,8 +131,8 @@ Environment variables:
   without it, only communication-only tests run.
 - `CDC_REQUIRE=1` — a missing/mismatched device **fails** the run (explicitly requested
   hardware validation) instead of skipping.
-- `NRM_TEST_PROFILE=nrm_ha|bft|monturita` — require the connected device to match the
-  profile (reuses the firmware convention; `nrm_ha` ↔ `device_id` `nrm-ha`).
+- `NRM_TEST_PROFILE=H300|bft|monturita` — require the connected device to match the
+  profile (reuses the firmware convention; the profile name equals the `device_id`).
 
 Communication-only (no movement; a missing mount skips):
 
@@ -143,7 +143,7 @@ go test -tags integration -count=1 -v ./test/cdc/
 Explicitly requested hardware validation (fails if absent/mismatched):
 
 ```sh
-CDC_REQUIRE=1 NRM_TEST_PROFILE=nrm_ha go test -tags integration -count=1 -v ./test/cdc/
+CDC_REQUIRE=1 NRM_TEST_PROFILE=H300 go test -tags integration -count=1 -v ./test/cdc/
 ```
 
 Real-movement scenarios (opt-in; requires a prepared, safe mechanical state — HOME
@@ -158,7 +158,7 @@ Strict motion validation (explicitly requested hardware validation): combining
 prerequisites **fail** (rather than skip) and fails on a missing or mismatched device:
 
 ```sh
-CDC_REQUIRE=1 CDC_MOTION=1 NRM_TEST_PROFILE=nrm_ha \
+CDC_REQUIRE=1 CDC_MOTION=1 NRM_TEST_PROFILE=H300 \
   go test -tags integration -count=1 -v ./test/cdc/ -run 'MoveAxis|Stop'
 ```
 
@@ -193,8 +193,8 @@ serial port — never run them concurrently.
   logic); MOUNT v3 firmware flashed (`make flash` in `mount_firmware`); USB CDC-ACM on the
   native SoC port (`/dev/cu.usbmodem*`, VID 0x303A), not the CH343 console UART.
 - **Profile selection:** the connected device must match its build. `device_id` ↔ build:
-  `nrm-ha` ↔ `nrm_ha` (German), `bft` (fork), `monturita` (German). Use
-  `NRM_TEST_PROFILE=nrm_ha|bft|monturita` to make a mismatch fail.
+  `H300` (German), `bft` (fork), `monturita` (German). Use
+  `NRM_TEST_PROFILE=H300|bft|monturita` to make a mismatch fail.
 - **Serial port ownership:** one process owns the port. Alpaca stage → stop the gateway when
   done; CDC stage → ensure `go run .` is not running.
 - **Initial mechanical conditions:** HOME established by explicit operator action; REST (not
@@ -220,7 +220,7 @@ No movement; a missing/mismatched mount skips (use `CDC_REQUIRE=1` to fail inste
 
 ```sh
 go test -tags integration -count=1 -v ./test/cdc/
-# strict:  CDC_REQUIRE=1 NRM_TEST_PROFILE=nrm_ha go test -tags integration -count=1 -v ./test/cdc/
+# strict:  CDC_REQUIRE=1 NRM_TEST_PROFILE=H300 go test -tags integration -count=1 -v ./test/cdc/
 ```
 
 ### Stage 2 — CDC motion and renewal
@@ -229,7 +229,7 @@ Real-movement scenarios (MoveAxis authorization renewal, independent axes, STOP)
 
 ```sh
 CDC_MOTION=1 go test -tags integration -count=1 -v ./test/cdc/ -run 'MoveAxis|Stop'
-# strict:  CDC_REQUIRE=1 CDC_MOTION=1 NRM_TEST_PROFILE=nrm_ha go test -tags integration -count=1 -v ./test/cdc/ -run 'MoveAxis|Stop'
+# strict:  CDC_REQUIRE=1 CDC_MOTION=1 NRM_TEST_PROFILE=H300 go test -tags integration -count=1 -v ./test/cdc/ -run 'MoveAxis|Stop'
 ```
 
 ### Stage 3 — Alpaca functional integration

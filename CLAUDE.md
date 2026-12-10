@@ -7,7 +7,7 @@ Keep this file in a simple format so it can be read and edited quickly.
 This gateway talks to four ESP32-S3 devices over USB CDC-ACM. Each firmware lives
 in its own local repo:
 
-- **`~/Dev/mount_firmware`** — mount firmware (three profiles: NRM-HA, BFT, Monturita). Serial protocol
+- **`~/Dev/mount_firmware`** — mount firmware (three profiles: H300, BFT, Monturita). Serial protocol
   spec in `docs/specifications/PROTO01_SPECIFICATION.md` (common rules in `docs/specifications/PROTO01_COMMON.md`),
   rules in `CLAUDE.md`. It is also the **central product documentation** home:
   the authoritative product architecture (`docs/PRODUCT_AND_ARCHITECTURE.md`),
@@ -47,7 +47,7 @@ owns it, regardless of the current working directory.
 ## Project definition
 
 - Desktop gateway and UI for the mount (the `mount_firmware` firmware), which
-  builds three profiles: NRM-HA, BFT and Monturita.
+  builds three profiles: H300, BFT and Monturita.
 - Replaces the HTTP/Alpaca server that currently runs inside the ESP32-S3.
 - Talks to the mount and the three accessory controllers (focuser, fan,
   temperature/vibration) over a **USB CDC-ACM CSV serial protocol** and exposes

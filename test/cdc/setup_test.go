@@ -64,19 +64,16 @@ func failOrSkip(t *testing.T, msg string) {
 }
 
 // verifyProfile confirms the connected device matches the explicitly requested
-// profile (NRM_TEST_PROFILE uses the firmware underscore convention).
+// profile (NRM_TEST_PROFILE carries the firmware profile name, which equals the
+// device_id for every profile).
 func verifyProfile(t *testing.T, c *mountproto.Client) {
 	t.Helper()
 	profile := os.Getenv("NRM_TEST_PROFILE")
 	if profile == "" {
 		return
 	}
-	want := profile
-	if profile == "nrm_ha" {
-		want = "nrm-ha"
-	}
-	if got := c.Identity().DeviceID; got != want {
-		t.Fatalf("profile mismatch: connected device_id %q, expected %q (NRM_TEST_PROFILE=%q)", got, want, profile)
+	if got := c.Identity().DeviceID; got != profile {
+		t.Fatalf("profile mismatch: connected device_id %q, expected %q (NRM_TEST_PROFILE=%q)", got, profile, profile)
 	}
 }
 

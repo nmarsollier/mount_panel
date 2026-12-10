@@ -50,7 +50,7 @@ func TestStateRejectsUnknownTerminationEnum(t *testing.T) {
 
 func TestCapsRejectsWrongArity(t *testing.T) {
 	// CAPS success arity is 15; 14 fields must be rejected (E199).
-	line := "1,2,0,NRM-HA,0,90,-180,180,-180,180,-100,100,-150,150,6\n"
+	line := "1,2,0,H300,0,90,-180,180,-180,180,-100,100,-150,150,6\n"
 	c, _ := newClient(t, line)
 	if _, err := c.Caps(); err == nil {
 		t.Fatal("CAPS with wrong arity was accepted")
@@ -58,7 +58,7 @@ func TestCapsRejectsWrongArity(t *testing.T) {
 }
 
 func TestCapsRejectsNegativeSpeed(t *testing.T) {
-	line := "1,2,0,NRM-HA,0,90,-180,180,-180,180,-100,100,-150,150,-6,2.5,2,2\n"
+	line := "1,2,0,H300,0,90,-180,180,-180,180,-100,100,-150,150,-6,2.5,2,2\n"
 	c, _ := newClient(t, line)
 	if _, err := c.Caps(); err == nil {
 		t.Fatal("negative max_slew_dps accepted")

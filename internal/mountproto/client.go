@@ -27,7 +27,7 @@ type HandshakeIdentity struct {
 }
 
 // knownDeviceIDs are the three firmware profiles the gateway recognises.
-var knownDeviceIDs = map[string]bool{"nrm-ha": true, "bft": true, "monturita": true}
+var knownDeviceIDs = map[string]bool{"H300": true, "bft": true, "monturita": true}
 
 // maxDeviceID is the decoded bound on the device_id text (mount §9).
 const maxDeviceID = 16

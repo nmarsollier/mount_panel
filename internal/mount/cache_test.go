@@ -279,7 +279,7 @@ func TestConcurrentStateCoalescing(t *testing.T) {
 // TestCapsSessionReuse verifies capabilities are read once and reused for the
 // session, with no repeated CAPS round trips.
 func TestCapsSessionReuse(t *testing.T) {
-	capsBase := "1,1,0,NRM-HA,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000,2.500000000,2.000000,2.000000\n"
+	capsBase := "1,1,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000,2.500000000,2.000000,2.000000\n"
 	p := newScriptedPort(capsBase)
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
