@@ -104,5 +104,18 @@ func getCanMoveAxis(c *gin.Context) {
 		alpaca.WriteError(c, alpaca.ErrInvalidValue, "Missing Axis", cid, stx)
 		return
 	}
-	alpaca.WriteBool(c, (axis == 0 || axis == 1) && notError(), cid, stx)
+	if axis != 0 && axis != 1 {
+		alpaca.WriteBool(c, false, cid, stx)
+		return
+	}
+	hi, err := mount.Get().MoveAxisMax()
+	if err != nil {
+		// Unknown (disconnected): keep the existing error-state gate, which does not
+		// disable the capability on a communication failure.
+		alpaca.WriteBool(c, notError(), cid, stx)
+		return
+	}
+	// Manual movement is advertised only when the firmware reports a positive static
+	// effective manual capability and the mount is not in ERROR.
+	alpaca.WriteBool(c, notError() && hi > 0, cid, stx)
 }

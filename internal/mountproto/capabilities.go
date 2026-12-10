@@ -18,10 +18,11 @@ type CapabilitiesResponse struct {
 	Caps            MountCaps
 }
 
-// MountCaps is the 15-field mechanical capability contract (D31): geometry, the RA
-// reference offset, the physical and default limits, and the velocity/acceleration
-// ceilings. Gear ratio, full-step angle, canonical resolution, MRES, chopper, pulse
-// budget and speed tables are deliberately absent.
+// MountCaps is the 16-field mechanical capability contract (D31 + MOUNT v5): geometry,
+// the RA reference offset, the physical and default limits, the velocity/acceleration
+// ceilings, and the static effective manual (MoveAxis) capability. Gear ratio, full-step
+// angle, canonical resolution, MRES, chopper, pulse budget and speed tables are
+// deliberately absent.
 type MountCaps struct {
 	Geometry             string
 	RaReferenceOffsetDeg float64
@@ -37,6 +38,7 @@ type MountCaps struct {
 	MaxContinuousDps     float64
 	AccelDps2            float64
 	DecelDps2            float64
+	MaxManualDps         float64
 }
 
 // Caps asks the mount for its static capabilities.
@@ -76,7 +78,16 @@ func (c *Client) parseCaps(resp *proto.CSVResponse) (any, error) {
 			MaxContinuousDps:     ps.nonNegative(f[12], "max_continuous_dps"),
 			AccelDps2:            ps.positive(f[13], "accel_dps2"),
 			DecelDps2:            ps.positive(f[14], "decel_dps2"),
+			MaxManualDps:         ps.nonNegative(f[15], "max_manual_dps"),
 		},
+	}
+	/* The static effective manual capability is derived by the firmware as
+	 * min(max_manual_dps, max_continuous_dps, pulse budget), so it can never exceed the
+	 * continuous ceiling; a report that violates this is inconsistent, never silently
+	 * clamped. */
+	if caps.Caps.MaxManualDps > caps.Caps.MaxContinuousDps {
+		ps.Fail("max_manual_dps %v exceeds max_continuous_dps %v",
+			caps.Caps.MaxManualDps, caps.Caps.MaxContinuousDps)
 	}
 	if ps.Err() != nil {
 		return nil, ps.Err()

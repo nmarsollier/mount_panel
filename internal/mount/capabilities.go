@@ -1,13 +1,5 @@
 package mount
 
-import "math"
-
-// moveAxisMaxDps mirrors the firmware's global MoveAxis functional ceiling
-// (MOTORS_MOVE_AXIS_MAX_DPS). It is a global experimental value, not a per-profile
-// capability, and is not carried by CAPS. The advertised ceiling is
-// min(moveAxisMaxDps, max_continuous_dps).
-const moveAxisMaxDps = 2.0
-
 // moveAxisPresets is the gateway-owned manual-speed ladder (2x/8x/32x/128x/256x
 // sidereal), derived from the gateway-owned sidereal rate (D34/E485). The former
 // firmware presets are no longer on the wire.
@@ -20,21 +12,30 @@ var moveAxisPresets = []float64{
 }
 
 // MoveAxisSpeeds returns the discrete MoveAxis speed ladder (deg/s) the mount
-// exposes, ordered slowest to fastest. The joystick uses this list directly.
+// exposes, ordered slowest to fastest, filtered to the firmware-reported manual
+// capability. The joystick uses this list directly.
 func (m *Mount) MoveAxisSpeeds() ([]float64, error) {
-	if _, err := m.capsForRead(); err != nil {
+	caps, err := m.capsForRead()
+	if err != nil {
 		return nil, err
 	}
-	return moveAxisPresets, nil
+	maxManual := caps.Caps.MaxManualDps
+	out := make([]float64, 0, len(moveAxisPresets))
+	for _, p := range moveAxisPresets {
+		if p <= maxManual {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
-// MoveAxisMax returns the continuous MoveAxis functional limit (deg/s), the
-// authoritative AxisRates maximum (E163). It is the firmware's MoveAxis ceiling,
-// never the profile continuous ceiling.
+// MoveAxisMax returns the firmware-reported static effective manual capability
+// (deg/s), the authoritative AxisRates maximum (E163). The firmware owns the
+// mechanical computation; the gateway does not mirror or clamp it.
 func (m *Mount) MoveAxisMax() (float64, error) {
 	caps, err := m.capsForRead()
 	if err != nil {
 		return 0, err
 	}
-	return math.Min(moveAxisMaxDps, caps.Caps.MaxContinuousDps), nil
+	return caps.Caps.MaxManualDps, nil
 }

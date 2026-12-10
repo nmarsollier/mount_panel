@@ -183,10 +183,14 @@ func TestDiscoverFromNewClient(t *testing.T) {
 	}
 
 	want := map[string]string{
-		"Telescope":           "BFT - MOUNT",
-		"Focuser":             "BFT - EAF",
-		"ObservingConditions": "BFT - AMB",
-		"Switch":              "BFT - FAN",
+		"Telescope":           "NRM - MOUNT",
+		"Focuser":             "NRM - EAF",
+		"ObservingConditions": "NRM - AMB",
+		"Switch":              "NRM - FAN",
+	}
+	// The telescope's logical UniqueID is stable across physical mount profiles.
+	wantUniqueID := map[string]string{
+		"Telescope": "nrm-telescope-001",
 	}
 	for _, d := range devs {
 		dev, ok := d.(map[string]any)
@@ -199,6 +203,11 @@ func TestDiscoverFromNewClient(t *testing.T) {
 		}
 		if name, _ := dev["DeviceName"].(string); name != want[typ] {
 			t.Errorf("%s DeviceName = %q, want %q", typ, name, want[typ])
+		}
+		if wantID, ok := wantUniqueID[typ]; ok {
+			if id, _ := dev["UniqueID"].(string); id != wantID {
+				t.Errorf("%s UniqueID = %q, want %q", typ, id, wantID)
+			}
 		}
 	}
 	if name, _ := disc["ServerName"].(string); name == "" {

@@ -49,8 +49,9 @@ func TestStateRejectsUnknownTerminationEnum(t *testing.T) {
 }
 
 func TestCapsRejectsWrongArity(t *testing.T) {
-	// CAPS success arity is 15; 14 fields must be rejected (E199).
-	line := "1,2,0,H300,0,90,-180,180,-180,180,-100,100,-150,150,6\n"
+	// CAPS success arity is 16 (MOUNT v5); the 15-field v4 response must be rejected
+	// (E199) — the v4→v5 boundary is a strict positional arity change.
+	line := "1,2,0,H300,0,90,-180,180,-180,180,-100,100,-150,150,6,2.5,2,2\n"
 	c, _ := newClient(t, line)
 	if _, err := c.Caps(); err == nil {
 		t.Fatal("CAPS with wrong arity was accepted")
@@ -58,10 +59,61 @@ func TestCapsRejectsWrongArity(t *testing.T) {
 }
 
 func TestCapsRejectsNegativeSpeed(t *testing.T) {
-	line := "1,2,0,H300,0,90,-180,180,-180,180,-100,100,-150,150,-6,2.5,2,2\n"
+	line := "1,2,0,H300,0,90,-180,180,-180,180,-100,100,-150,150,-6,2.5,2,2,2\n"
 	c, _ := newClient(t, line)
 	if _, err := c.Caps(); err == nil {
 		t.Fatal("negative max_slew_dps accepted")
+	}
+}
+
+func TestCapsRejectsNegativeManual(t *testing.T) {
+	line := "1,2,0,H300,0,90,-180,180,-180,180,-100,100,-150,150,6,2.5,2,2,-1\n"
+	c, _ := newClient(t, line)
+	if _, err := c.Caps(); err == nil {
+		t.Fatal("negative max_manual_dps accepted")
+	}
+}
+
+func TestCapsRejectsManualAboveContinuous(t *testing.T) {
+	// The firmware derives max_manual_dps as min(..., max_continuous_dps, ...), so a
+	// report that exceeds the continuous ceiling is inconsistent and rejected, never
+	// silently clamped.
+	line := "1,2,0,H300,0,90,-180,180,-180,180,-100,100,-150,150,6,2.5,2,2,3\n"
+	c, _ := newClient(t, line)
+	if _, err := c.Caps(); err == nil {
+		t.Fatal("max_manual_dps above max_continuous_dps accepted")
+	}
+}
+
+func TestCapsRejectsExtraField(t *testing.T) {
+	// CAPS success arity is exactly 16 (MOUNT v5); a 17-field response is rejected.
+	line := "1,2,0,H300,0,90,-180,180,-180,180,-100,100,-150,150,6,2.5,2,2,2,2\n"
+	c, _ := newClient(t, line)
+	if _, err := c.Caps(); err == nil {
+		t.Fatal("CAPS with an extra field was accepted")
+	}
+}
+
+func TestCapsRejectsExponentManual(t *testing.T) {
+	// Exponent notation is outside the strict numeric grammar; "1e0" is a finite value
+	// (1.0, mechanically valid) written with an exponent, rejected as malformed — not a
+	// mechanical-range test.
+	line := "1,2,0,H300,0,90,-180,180,-180,180,-100,100,-150,150,6,2.5,2,2,1e0\n"
+	c, _ := newClient(t, line)
+	if _, err := c.Caps(); err == nil {
+		t.Fatal("exponent-notation max_manual_dps accepted")
+	}
+}
+
+func TestCapsRejectsNonNumericManual(t *testing.T) {
+	// Non-finite spellings are rejected by the strict numeric grammar (never parsed as
+	// NaN/inf, which are outside the wire grammar).
+	for _, bad := range []string{"nan", "inf", "-inf", "NaN", "Infinity"} {
+		line := "1,2,0,H300,0,90,-180,180,-180,180,-100,100,-150,150,6,2.5,2,2," + bad + "\n"
+		c, _ := newClient(t, line)
+		if _, err := c.Caps(); err == nil {
+			t.Fatalf("non-numeric max_manual_dps %q accepted", bad)
+		}
 	}
 }
 

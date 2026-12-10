@@ -246,6 +246,12 @@ func getAxisRates(c *gin.Context) {
 		alpaca.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
 		return
 	}
+	// An empty AxisRates collection means MoveAxis is unsupported (ASCOM IAxisRates):
+	// a zero static effective manual capability is unavailable, not a zero-rate stop.
+	if hi <= 0 {
+		alpaca.WriteValue(c, []byte(`[]`), cid, stx)
+		return
+	}
 	alpaca.WriteValue(c, []byte(`[{"Minimum":0,"Maximum":`+strconv.FormatFloat(hi, 'f', -1, 64)+`}]`), cid, stx)
 }
 

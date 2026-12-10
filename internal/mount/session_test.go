@@ -243,23 +243,76 @@ func TestFetchStateDetectsRestart(t *testing.T) {
 	}
 }
 
-func TestMoveAxisMaxUsesContinuousCeiling(t *testing.T) {
-	caps := "1,1,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000,2.500000000,2.000000,2.000000\n"
-	c, _ := newMountClient(caps)
-	defer c.Close()
-	parsed, err := c.Caps()
-	if err != nil {
-		t.Fatalf("Caps: %v", err)
+func TestMoveAxisMaxConsumesReportedCapability(t *testing.T) {
+	cases := []struct {
+		name      string
+		maxCont   string
+		maxManual string
+		want      float64
+	}{
+		{"below_2", "2.500000000", "1.000000000", 1.0},
+		{"at_2", "2.500000000", "2.000000000", 2.0},
+		// A capability above the historical 2.0 constant proves the duplicated Go
+		// ceiling is gone: MoveAxisMax returns the firmware-reported value verbatim.
+		{"above_2", "3.500000000", "3.000000000", 3.0},
+		{"zero", "2.500000000", "0.000000000", 0.0},
 	}
-	m := &Mount{conn: c, caps: parsed,
-		stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			caps := "1,1,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000," + tc.maxCont + ",2.000000,2.000000," + tc.maxManual + "\n"
+			c, _ := newMountClient(caps)
+			defer c.Close()
+			parsed, err := c.Caps()
+			if err != nil {
+				t.Fatalf("Caps: %v", err)
+			}
+			m := &Mount{conn: c, caps: parsed,
+				stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
 
-	got, err := m.MoveAxisMax()
-	if err != nil {
-		t.Fatalf("MoveAxisMax: %v", err)
+			got, err := m.MoveAxisMax()
+			if err != nil {
+				t.Fatalf("MoveAxisMax: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("MoveAxisMax = %v, want %v (the firmware-reported manual capability)", got, tc.want)
+			}
+		})
 	}
-	if got != 2.0 {
-		t.Fatalf("MoveAxisMax = %v, want 2.0 (the MoveAxis functional ceiling)", got)
+}
+
+func TestMoveAxisSpeedsFiltersToCapability(t *testing.T) {
+	// The preset ladder (2x/8x/32x/128x/256x sidereal ≈ 0.008..1.07 deg/s) is filtered to
+	// the reported capability: all five fit at 2.0, only the slowest fits at 0.01, and
+	// zero capability yields an empty ladder.
+	cases := []struct {
+		name      string
+		maxManual string
+		wantLen   int
+	}{
+		{"full", "2.000000000", 5},
+		{"partial", "0.010000000", 1},
+		{"zero", "0.000000000", 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			caps := "1,1,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000,2.500000000,2.000000,2.000000," + tc.maxManual + "\n"
+			c, _ := newMountClient(caps)
+			defer c.Close()
+			parsed, err := c.Caps()
+			if err != nil {
+				t.Fatalf("Caps: %v", err)
+			}
+			m := &Mount{conn: c, caps: parsed,
+				stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
+
+			speeds, err := m.MoveAxisSpeeds()
+			if err != nil {
+				t.Fatalf("MoveAxisSpeeds: %v", err)
+			}
+			if len(speeds) != tc.wantLen {
+				t.Fatalf("MoveAxisSpeeds len = %d, want %d (manual capability %s)", len(speeds), tc.wantLen, tc.maxManual)
+			}
+		})
 	}
 }
 

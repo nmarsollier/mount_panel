@@ -22,8 +22,8 @@ const (
 	CmdReset         uint32 = 17
 )
 
-// ProtoVersion is the CSV wire protocol version the gateway speaks (MOUNT v4).
-const ProtoVersion = 4
+// ProtoVersion is the CSV wire protocol version the gateway speaks (MOUNT v5).
+const ProtoVersion = 5
 
 // Result codes (MOUNT v4, PROTO01_SPECIFICATION §8).
 const (
@@ -64,7 +64,7 @@ var (
 // cmd,id,result + this many fields).
 var responseArity = map[uint32]int{
 	CmdHandshake:     5,
-	CmdCaps:          15,
+	CmdCaps:          16,
 	CmdState:         18,
 	CmdConfigGet:     5,
 	CmdConfigLimits:  1,

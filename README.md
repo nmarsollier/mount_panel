@@ -307,6 +307,19 @@ Fixed runtime configuration (no environment overrides):
 For development with hot-reload you can use `wails dev` (requires installing the
 CLI: `go install github.com/wailsapp/wails/v2/cmd/wails@latest`).
 
+## Telescope identity
+
+The gateway exposes a single **logical telescope** to Alpaca clients, independent of the
+connected physical mount profile (H300, BFT or Monturita):
+
+- `Name`: `NRM - MOUNT`
+- `UniqueID`: `nrm-telescope-001`
+
+The physical mount identity (profile name and mechanical capabilities) is reported
+separately via the mount's `CAPS`/`STATE`. The logical `UniqueID` changed from the former
+`bft-telescope-001` to `nrm-telescope-001`, so existing Alpaca clients (N.I.N.A., PHD2) may
+need to rediscover and reselect the telescope device once.
+
 ## Configurar ASCOM para que la tome
 
 1. Mantener el panel abierto

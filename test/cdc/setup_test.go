@@ -2,7 +2,7 @@
 
 // Package cdc holds the direct gateway↔firmware CDC integration tests. They connect
 // the production mountproto.Client (and, for the renewal/motion scenarios, a
-// production mount.Mount over that client) to a live MOUNT v4 firmware over USB
+// production mount.Mount over that client) to a live MOUNT v5 firmware over USB
 // CDC-ACM.
 //
 // These tests must not run concurrently with the Alpaca integration suite

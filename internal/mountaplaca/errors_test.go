@@ -9,7 +9,7 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
 )
 
-// The MOUNT v3 result codes must map to the correct Alpaca errors (PROTO01 §8):
+// The MOUNT result codes must map to the correct Alpaca errors (PROTO01 §8):
 // value rejections are invalid values, state/admission/internal failures are
 // invalid operations, and a lost session or transport failure is not-connected.
 

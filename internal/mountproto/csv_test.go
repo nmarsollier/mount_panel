@@ -13,7 +13,7 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-const handshakeResp = "0,1,0,4,0,H300,0.1.0,12345\n"
+const handshakeResp = "0,1,0,5,0,H300,0.1.0,12345\n"
 
 type scriptedPort struct {
 	mu      sync.Mutex
@@ -84,29 +84,29 @@ func newClient(t *testing.T, responses ...string) (*Client, *scriptedPort) {
 func TestHandshakeIdentity(t *testing.T) {
 	c, _ := newClient(t)
 	id := c.Identity()
-	if id.Proto != 4 || id.DeviceType != 0 || id.DeviceID != "H300" ||
+	if id.Proto != 5 || id.DeviceType != 0 || id.DeviceID != "H300" ||
 		id.FirmwareVersion != "0.1.0" || id.BootID != 12345 {
 		t.Fatalf("bad identity: %+v", id)
 	}
 }
 
 func TestHandshakeIncompatibleProto(t *testing.T) {
-	// The gateway sends proto 4; the firmware reports a genuinely different proto.
+	// The gateway sends proto 5; the firmware reports a genuinely different proto.
 	p := newScriptedPort("0,1,3,2\n")
 	c := &Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	err := c.handshake()
 	if err == nil {
 		t.Fatal("incompatible protocol accepted")
 	}
-	if !strings.Contains(err.Error(), "firmware 2") || !strings.Contains(err.Error(), "gateway 4") {
+	if !strings.Contains(err.Error(), "firmware 2") || !strings.Contains(err.Error(), "gateway 5") {
 		t.Fatalf("incompatible error does not report both versions: %v", err)
 	}
-	if got := p.sent(); got != "0,1,4\n" {
+	if got := p.sent(); got != "0,1,5\n" {
 		t.Fatalf("wire %q", got)
 	}
 }
 
-// TestHandshakeRejectsV3Proto verifies a MOUNT v3 firmware that answers the v4
+// TestHandshakeRejectsV3Proto verifies a MOUNT v3 firmware that answers the v5
 // handshake with result OK but reports proto 3 in the payload is rejected: the
 // payload proto is validated independently of the result code.
 func TestHandshakeRejectsV3Proto(t *testing.T) {
@@ -114,12 +114,29 @@ func TestHandshakeRejectsV3Proto(t *testing.T) {
 	c := &Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	err := c.handshake()
 	if err == nil {
-		t.Fatal("v3 handshake accepted by the v4 gateway")
+		t.Fatal("v3 handshake accepted by the v5 gateway")
 	}
-	if !strings.Contains(err.Error(), "firmware 3") || !strings.Contains(err.Error(), "gateway 4") {
+	if !strings.Contains(err.Error(), "firmware 3") || !strings.Contains(err.Error(), "gateway 5") {
 		t.Fatalf("v3 rejection does not report both versions: %v", err)
 	}
-	if got := p.sent(); got != "0,1,4\n" {
+	if got := p.sent(); got != "0,1,5\n" {
+		t.Fatalf("wire %q", got)
+	}
+}
+
+// TestHandshakeRejectsV4Proto verifies a MOUNT v4 firmware (the immediately-previous
+// version) is rejected at the v4→v5 boundary with the same mechanism.
+func TestHandshakeRejectsV4Proto(t *testing.T) {
+	p := newScriptedPort("0,1,0,4,0,H300,0.1.0,12345\n")
+	c := &Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	err := c.handshake()
+	if err == nil {
+		t.Fatal("v4 handshake accepted by the v5 gateway")
+	}
+	if !strings.Contains(err.Error(), "firmware 4") || !strings.Contains(err.Error(), "gateway 5") {
+		t.Fatalf("v4 rejection does not report both versions: %v", err)
+	}
+	if got := p.sent(); got != "0,1,5\n" {
 		t.Fatalf("wire %q", got)
 	}
 }
@@ -142,7 +159,7 @@ func TestHandshakeIncompatibleBadProtoField(t *testing.T) {
 }
 
 func TestHandshakeWrongDeviceType(t *testing.T) {
-	p := newScriptedPort("0,1,0,4,1,H300,0.1.0,12345\n")
+	p := newScriptedPort("0,1,0,5,1,H300,0.1.0,12345\n")
 	c := &Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	if err := c.handshake(); err == nil {
 		t.Fatal("wrong device_type accepted")
@@ -150,7 +167,7 @@ func TestHandshakeWrongDeviceType(t *testing.T) {
 }
 
 func TestHandshakeUnrecognizedDevice(t *testing.T) {
-	p := newScriptedPort("0,1,0,4,0,eaf,0.1.0,12345\n")
+	p := newScriptedPort("0,1,0,5,0,eaf,0.1.0,12345\n")
 	c := &Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	if err := c.handshake(); err == nil {
 		t.Fatal("unrecognized device_id accepted")
@@ -198,8 +215,8 @@ func TestWriteCommandWireContract(t *testing.T) {
 			if err := tc.call(c); err != nil {
 				t.Fatalf("call: %v", err)
 			}
-			if got := p.sent(); got != "0,1,4\n"+tc.want {
-				t.Fatalf("wire:\n got  %q\n want %q", got, "0,1,4\n"+tc.want)
+			if got := p.sent(); got != "0,1,5\n"+tc.want {
+				t.Fatalf("wire:\n got  %q\n want %q", got, "0,1,5\n"+tc.want)
 			}
 		})
 	}
@@ -218,13 +235,13 @@ func TestConfigLimitsWire(t *testing.T) {
 	if rev != 5 {
 		t.Fatalf("config_rev = %d, want 5", rev)
 	}
-	if got := p.sent(); got != "0,1,4\n4,2,-100,100,-150,150\n" {
+	if got := p.sent(); got != "0,1,5\n4,2,-100,100,-150,150\n" {
 		t.Fatalf("wire %q", got)
 	}
 }
 
 func TestCapabilitiesParsing(t *testing.T) {
-	c, _ := newClient(t, "1,2,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000,2.500000000,2.000000,2.000000\n")
+	c, _ := newClient(t, "1,2,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000,2.500000000,2.000000,2.000000,2.000000000\n")
 	caps, err := c.Caps()
 	if err != nil {
 		t.Fatal(err)
@@ -232,6 +249,7 @@ func TestCapabilitiesParsing(t *testing.T) {
 	if caps.Name != "H300" || caps.Caps.Geometry != "german" ||
 		caps.Caps.RaReferenceOffsetDeg != 90 ||
 		caps.Caps.MaxSlewDps != 6 || caps.Caps.MaxContinuousDps != 2.5 ||
+		caps.Caps.MaxManualDps != 2 ||
 		caps.Caps.RaHardMin != -180 || caps.Caps.RaHardMax != 180 ||
 		caps.Caps.DecHardMin != -180 || caps.Caps.DecHardMax != 180 {
 		t.Fatalf("bad capabilities: %+v", caps.Caps)
