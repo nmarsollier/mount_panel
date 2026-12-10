@@ -9,13 +9,16 @@ in its own local repo:
 
 - **`~/Dev/mount_firmware`** — mount firmware (three profiles: H300, BFT, Monturita). Serial protocol
   spec in `docs/specifications/PROTO01_SPECIFICATION.md` (common rules in `docs/specifications/PROTO01_COMMON.md`),
-  rules in `CLAUDE.md`. It is also the **central product documentation** home:
-  the authoritative product architecture (`docs/PRODUCT_AND_ARCHITECTURE.md`),
-  the architecture decision records (`docs/adr/`), the global ASTRO01 audit
-  (`docs/audit/ASTRO01_AUDIT.md`) and the global roadmap
-  (`docs/ROADMAP.md`) live there. When a
-  requirement, decision, contract or investigation affects both repositories, its
-  authoritative documentation is in `mount_firmware`.
+  rules in `CLAUDE.md`. It is also the **central product documentation** home for the
+  firmware-owned documentation: the global ASTRO01 audit (`docs/audit/ASTRO01_AUDIT.md`),
+  the PROTO01 protocol specifications (`docs/specifications/PROTO01_*`), the MA09 specification
+  (`docs/specifications/MA09_SPECIFICATION.md`) and the mechanical/electronic references live
+  there. The **shared product documentation** — the global roadmap (`docs/ROADMAP.md`), the
+  product architecture (`docs/PRODUCT_AND_ARCHITECTURE.md`), the ADRs (`docs/adr/`) and the
+  PERF01 contract (`docs/specifications/PERF01.md`) — is authoritative in this repository
+  (relocated from `mount_firmware` as part of ASTRO01.9). When a
+  requirement, decision, contract or investigation affects both repositories, its authoritative
+  documentation is in the repository that owns it (shared docs here; firmware docs in `mount_firmware`).
 - **`~/Dev/eaf_firmware`** — focuser firmware (`device_id="eaf"`). Serial protocol
   spec in `docs/PROTO01_SPECIFICATION.md`.
 - **`~/Dev/fan_firmware`** — primary-mirror fan + mirror temperature firmware
@@ -31,17 +34,21 @@ needed — the exact message formats or what each device exposes — look there.
 
 ## Documentation
 
-Gateway-specific documentation lives under `docs/` (see `docs/README.md` for
-navigation): `docs/WORKFLOW.md` (adopts the canonical workflow in
-`mount_firmware/docs/WORKFLOW.md`), `docs/DEVELOPMENT.md`, `docs/VALIDATION.md`.
-Shared requirements, decisions, contracts and the historical audit are
-authoritative in `mount_firmware`; when a requirement affects both repositories or
-inspection of firmware behaviour is mandatory, read the central documentation.
+Documentation lives under `docs/` (see `docs/README.md` for navigation). The **shared product
+documentation** — the canonical workflow (`docs/WORKFLOW.md`), the global roadmap
+(`docs/ROADMAP.md`), the product architecture (`docs/PRODUCT_AND_ARCHITECTURE.md`), the ADRs
+(`docs/adr/`) and the PERF01 contract (`docs/specifications/PERF01.md`) — is authoritative here.
+Gateway-specific docs are `docs/DEVELOPMENT.md` and `docs/VALIDATION.md`. The firmware-owned
+documentation (the ASTRO01 audit, the PROTO01 protocol, MA09, mechanical references) is
+authoritative in `mount_firmware`; when a requirement affects both repositories or inspection of
+firmware behaviour is mandatory, read the relevant central documentation.
 
 **Placement is by component ownership, not the working directory.** Gateway-specific analyses and
 design records (e.g. the GO-CP migration analysis under `docs/analysis/`) live in this repository's
-`docs/`; cross-component documents — the ASTRO01 audit, the roadmap, the product architecture, the ADRs
-and the protocol specifications — live in `mount_firmware/docs/`. Place or move documentation by who
+`docs/`; the **shared product documentation** — the global roadmap, the product architecture, the
+ADRs and the PERF01 contract — lives in this repository's `docs/`; the **firmware-owned**
+documentation — the ASTRO01 audit and the protocol specifications — lives in
+`mount_firmware/docs/`. Place or move documentation by who
 owns it, regardless of the current working directory.
 
 ## Project definition

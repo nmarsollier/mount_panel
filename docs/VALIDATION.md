@@ -99,31 +99,15 @@ a live mount) is the owner-performed ASTRO01.7.5.5 step and is tracked separatel
 
 ## Current development checkpoint
 
-- **ASTRO01.7.5.3** — closed as an owner-validated Go development checkpoint.
-- **ASTRO01.7.5.4** — closed: the A3 session-lifecycle / authorization-renewal /
-  reconciliation architecture is implemented and owner-confirmed Go-validated (build,
-  vet, focused and full race-enabled regression, full regression). A race-enabled pass
-  does not establish exhaustive concurrency correctness, and a Go pass does not establish
-  physical CDC timing; those remain the ASTRO01.7.5.5 and physical-validation scope.
-- **ASTRO01.7.5.5** — in progress (open). Owner-executed **non-hardware** validation
-  (recorded, not claimed as integration/physical/historical equivalence):
-  - `node --test` (Node v26.0.0): 25 passed, 0 failed, 0 skipped, 0 cancelled.
-  - `go test -count=1 ./...`: all 16 test-bearing packages passed.
-  - `go test -race -count=1 ./internal/...`: all 16 packages passed, no data races.
-  - AMB / EAF / FAN suites passed.
-  The frontend `node --test test/` invocation failed with `MODULE_NOT_FOUND` (test-runner
-  invocation issue, not a product defect); the script is now `node --test` (auto-discovery).
-  E535 was then **reproduced** by the owner (`npm test`: 27 tests, 2 E535 regressions failed),
-  a narrowly-scoped production correction applied (`parseLocation` reads the canonical
-  `elevation` field), and **owner-validated** (`npm test`: 27/27 passed). Both hardware
-  integration suites also compile (`go test -c -tags integration` for `./test/alpaca/` and
-  `./test/cdc/`). E532/E533/E534 and the
-  owner-observed movement regressions remain open; real Wails-binding + settings-persistence
-  integration and the Alpaca/CDC hardware and real-UI browser integration remain outstanding.
+**ASTRO01 is complete and formally closed.** ASTRO01.8 (Stages A/B/C + qualitative Stage D) and
+ASTRO01.9 (documentation consolidation) are accepted and closed; see
+`mount_firmware/docs/ASTRO01_CLOSURE_REPORT.md` and the ASTRO01 audit K.3.167. The historical
+ASTRO01.7.x development checkpoints (7.5.3 and 7.5.4 closed as owner-validated Go checkpoints;
+7.5.5 superseded by the ASTRO01.8 validation campaigns) are recorded in the audit.
 
 ## References
 
-- `docs/WORKFLOW.md` — canonical workflow (adopted).
+- `docs/WORKFLOW.md` — canonical workflow.
 - `docs/DEVELOPMENT.md` — build/test/run procedures.
 - `mount_firmware/docs/audit/ASTRO01_AUDIT.md` — historical evidence (K.3.59–K.3.75).
 - `mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md` — wire contract.

@@ -1,0 +1,250 @@
+# ROADMAP — Mount product global development roadmap
+
+**Status:** canonical global development roadmap for the entire NRM project (MOUNT firmware +
+gateway `mount_panel`, and the EAF/FAN/AMB firmware). **Authoritative location: this file,
+`mount_panel/docs/ROADMAP.md`.** Formerly maintained in `mount_firmware/docs/ROADMAP.md` (relocated
+as part of ASTRO01.9; no duplicate copy is maintained).
+
+> **Local authority during development.** The current local repository files are the authoritative
+> working references. Cross-repository references in this document use repository-qualified local
+> paths (`mount_firmware/docs/…`); any remote GitHub links are navigation conveniences and may not
+> reflect the current development branch or uncommitted documentation.
+
+Supersedes the historical `Plan_Global_Mount_Firmware.md` snapshot, preserved at
+[`mount_firmware` `docs/audit/Plan_Global_Mount_Firmware.md`](mount_firmware/docs/audit/Plan_Global_Mount_Firmware.md).
+Full historical evidence and the D/E decision/finding registers live in the ASTRO01 audit
+([`mount_firmware` `docs/audit/ASTRO01_AUDIT.md`](mount_firmware/docs/audit/ASTRO01_AUDIT.md),
+preserved in its current location); current normative decisions live in the ADRs
+([`docs/adr/README.md`](adr/README.md), in this repository).
+Component-specific normative documentation stays in its owning repository.
+
+## Purpose
+
+Single authoritative roadmap for the mount product — the MOUNT firmware and the Go
+gateway (`mount_panel`). The EAF/FAN/AMB firmwares follow the same ownership
+principles and appear here only for product-level initiatives that span the whole
+product. This document establishes the delivery order, dependencies, exit criteria
+and current implementation/validation status; it does **not** duplicate the
+normative contracts (product/architecture in
+[`PRODUCT_AND_ARCHITECTURE.md`](PRODUCT_AND_ARCHITECTURE.md),
+protocol in
+[`PROTO01_SPECIFICATION.md`](mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md)/
+[`PROTO01_COMMON.md`](mount_firmware/docs/specifications/PROTO01_COMMON.md),
+decisions in the ADRs).
+
+## Approved astronomical sequence
+
+```
+ASTRO01 → AST01 → AST02 → AST04 → AST05
+```
+
+There is **no AST03**. This is the approved sequence. Dependencies may justify
+**proposing** a roadmap change, but any actual change to the sequence requires
+explicit owner approval. Early research does not authorize implementing a later
+initiative out of order.
+
+## Initiative registry
+
+| ID      | Scope | Dependency / exit criterion | Status |
+|---------|---|-----------------------------|--------|
+| BASE01  | Pre-REF01 reproducible reference | — | Historical reference; not physically certified |
+| REF01   | Common RMT executor | — | Implemented; suspended by a ramp-smoothness regression; retained as the BASE02 recovery point |
+| BASE02  | REF01 checkpoint | user commit/tag | Pending user commit/tag |
+| REF02   | Mathematical generator (GPTimer + dynamic microstepping) | BASE02 | Implemented, host-validated, CDC-functional-validated; **integral physical validation pending** (3 mounts) |
+| MA04    | CDC safety diagnosis + physical drift | — | **Physical validation pending** (Monturita ~10° RA / ~8° DEC drift unresolved) |
+| MA05    | MoveAxis normalization + HOME unification with Slew | — | Functionally approved (CDC); mechanical validation under load pending |
+| MA06    | Telemetry and velocity contract | MA05 | Pending |
+| MA07    | mount_panel / Alpaca integration | — | Implemented (gateway + Alpaca integration, owner-validated via GO-CP1…GO-CP5); physical validation remains outstanding. The original MA06 dependency is removed — telemetry is a separate pending initiative, not a prerequisite of the delivered integration |
+| MA08    | External Tracking | MA07 | Documented, not implemented |
+| PROTO01 | Internal USB-CDC protocol simplification | — | Implemented and validated — CDC and Alpaca across all three mount profiles (owner-validated) |
+| PERF01  | Shared state cache (all devices) | after PROTO01, before MA06 | Contract in [`specifications/PERF01.md`](specifications/PERF01.md) (this repository); implemented in the gateway |
+| ASTRO01 | Astronomical/mechanical decoupling | — | **Completed and formally closed.** Implemented and owner-validated (MOUNT v4 CP1–CP6, GO-CP1–GO-CP5, ASTRO01.7.7 CLEAN-CP0…CP5.3); **ASTRO01.8 Stages A/B/C + qualitative Stage D accepted and closed**; **ASTRO01.9 documentation consolidation accepted and closed** (final independent review approved, owner acceptance approved) |
+| MA09    | Fixed Motion Configurations | ASTRO01 | Planned / Experimental — `mount_firmware` [`specifications/MA09_SPECIFICATION.md`](mount_firmware/docs/specifications/MA09_SPECIFICATION.md) (supersedes earlier MA09 proposals); not implemented during ASTRO01 cleanup |
+| AST01   | Sync and astronomical reference | geometry contracts | Pending |
+| AST02   | Multi-point alignment model | AST01 | Pending |
+| AST04   | Comet tracking | — | Pending |
+| AST05   | Satellites and ISS (incl. "Tracking ISS v2" dynamic satellite tracking) | MA08 | Pending |
+| USB01   | Persistent serial-port discovery optimization | — | Proposed (post-ASTRO01); not implemented |
+| UI01    | Device disconnection confirmation | — | Proposed (post-ASTRO01); not implemented |
+| UI02    | Sidereal multiplier speed labels | — | Proposed (post-ASTRO01); not implemented |
+| UI03    | Compact mount identity and status | — | Proposed (post-ASTRO01); not implemented |
+| UI04    | Merge Mount and Movement tabs | — | Proposed (post-ASTRO01); not implemented |
+| UI04.1  | Compact coordinate entry | UI04 | Proposed (post-ASTRO01); not implemented |
+| AST06   | Bright-star catalog (local ~20 stars) | — | Proposed (post-ASTRO01); identifier provisional — the requested `AST02` label conflicts with the existing "Multi-point alignment model" |
+
+## Post-ASTRO01 backlog (owner-approved functional requirements, not implemented)
+
+The following requirements are preserved for future implementation. None is part of ASTRO01 and none
+may be implemented during ASTRO01.9. `AST06` remains a proposed non-conflicting identifier until the
+owner confirms it (the existing `AST02` is the multi-point alignment model).
+
+### USB01 — Persistent serial-port discovery optimization
+
+Persist the last successfully validated serial port for MOUNT, EAF, AMB and FAN. On connect/reconnect,
+try that port first and validate device identity and protocol version through the existing handshake;
+if unsuccessful, fall back to the existing discovery procedure; update the remembered port after a
+successful validated connection. A remembered port is a discovery preference, never device-identity
+authority. Preserve serial-port ownership and session isolation. Prefer existing persistence
+mechanisms (do not prescribe a database migration prematurely). No firmware or protocol change is
+anticipated.
+
+### UI01 — Device disconnection confirmation
+
+Apply to the upper-right device connection/disconnection controls for MOUNT, EAF, AMB and FAN.
+Connecting remains immediate, without confirmation. An intentional user-requested disconnection
+requires confirmation identifying the affected device, with Cancel as the safe default. Do not
+interfere with STOP, automatic safety behavior, communication failures or involuntary disconnection.
+
+### UI02 — Sidereal multiplier speed labels
+
+Display the current MoveAxis speed presets as readable sidereal-rate multipliers: 2×, 8×, 32×, 128×,
+256×. Preserve the exact underlying numeric rates and dynamic capability filtering, and do not
+reintroduce a positive fallback for an empty speed ladder. Presentation-only; no mechanical behavior
+change and no change to the firmware-owned effective manual capability.
+
+### UI03 — Compact mount identity and status
+
+Remove the redundant "Status" heading. Show a single compact row containing: the active mount profile
+name (slightly larger, stronger typography), the current actual operational state, and the actual
+error message when applicable. Preserve existing state and error semantics; do not invent new
+operational states or hide error information.
+
+### UI04 — Merge Mount and Movement tabs
+
+Unify the Mount and Movement tabs into a single Mount tab (remove the redundant Movement tab), with a
+compact two-column layout where appropriate. Preliminary owner-approved direction: compact identity/
+state/error row; Actions and Tracking in adjacent columns; Move Axis and Manual Slew in adjacent
+columns; Slew to Coordinates as a compact full-width section; STOP readily accessible alongside
+movement controls. Preserve all existing operations, safety behavior and command semantics. The final
+visual design must be agreed with the owner before implementation.
+
+### UI04.1 — Compact coordinate entry
+
+Replace the six separate coordinate fields with one RA text field and one DEC text field, plus one
+SLEW button, on the same row where screen width permits. Support convenient copy/paste and strict
+parsing/validation (sexagesimal and decimal; RA decimal values are hours, DEC decimal values are
+degrees; signed declination and valid ranges preserved). Do not silently normalize invalid input or
+initiate unintended movement; disable SLEW while coordinates are invalid. Reuse a single
+coordinate-validation and movement path; finalize the accepted input grammar during the future
+implementation design review.
+
+### AST06 — Bright-star catalog (longer-term)
+
+Provide a small local catalog of approximately twenty bright reference stars, integrated into Slew to
+Coordinates. Selecting a star fills the existing RA/DEC fields but never initiates movement (movement
+requires an explicit SLEW action). Evaluate ordering by hour angle and visibility from the configured
+observation site, and account for coordinate epoch, reference system and applicable astronomical
+transformations. Avoid large catalogs and external dependencies. Future extensions may evaluate Sync
+and N.I.N.A. integration (exploratory, not an approved implementation commitment). Lower priority;
+must not delay current roadmap commitments.
+
+## Current checkpoint
+
+**Current status (ASTRO01 complete).** ASTRO01 is **formally closed**: ASTRO01.7.7, ASTRO01.8
+(Stages A/B/C + qualitative Stage D) and ASTRO01.9 (documentation consolidation) are all accepted and
+closed, with final independent review and owner acceptance approved. The consolidated baseline is
+firmware commit `2fb709477886e291d1cf7d1149a7fb6a51dfcc44` and gateway commit
+`66e01f6e2b0621f6a844fd695f19040399fcacc5`. The post-ASTRO01 backlog is registered above and is not
+begun; the owner will commit the final documentation and merge `extract_maths` into `main` (not yet
+performed). See [`ASTRO01_CLOSURE_REPORT.md`](mount_firmware/docs/ASTRO01_CLOSURE_REPORT.md).
+
+Historical checkpoint narrative (preserved):
+
+ASTRO01.7.5.3 and ASTRO01.7.5.4 are closed as owner-validated Go development
+checkpoints (not integrated or physical validation). ASTRO01.7.5.4 — session
+lifecycle, authorization renewal and reconciliation — delivered the approved A3
+architecture (session-bound motion-intent admission, serialized authorization
+publication, the session-bound renewal worker, obsolete-session isolation), with
+owner-confirmed build, vet and race-enabled Go regression success; see
+[`mount_firmware` `analysis/ASTRO01_7_5_4_SESSION_RENEWAL_RECONCILIATION_ANALYSIS.md`](mount_firmware/docs/analysis/ASTRO01_7_5_4_SESSION_RENEWAL_RECONCILIATION_ANALYSIS.md)
+and audit checkpoints K.3.77–K.3.84. A race-enabled pass does **not** establish
+exhaustive concurrency correctness, and a Go pass does **not** establish physical CDC
+timing.
+
+ASTRO01.7.5.5 — integrated validation (build + unit test + CDC against a live mount) — is
+in **analysis**; see
+[`mount_firmware` `analysis/ASTRO01_7_5_5_INTEGRATED_VALIDATION_ANALYSIS.md`](mount_firmware/docs/analysis/ASTRO01_7_5_5_INTEGRATED_VALIDATION_ANALYSIS.md).
+Its execution is not authorized.
+
+The **MOUNT v4 firmware** implementation proceeds in six authorized checkpoints (firmware C
+first, Go/protocol later): 1. Continuous configuration and unified TRACKING (**checkpoint 1
+complete and owner-validated** — audit K.3.133); 2. MoveAxis and PulseGuide interaction
+(**complete and owner-validated** — audit K.3.135, K.3.137); 3. Finite-positioning transitions
+(**complete and owner-validated** — audit K.3.134, K.3.138); 4. Control operations
+(**complete and owner-validated** — audit K.3.139); 5. MOUNT v4 protocol consolidation
+(**complete and owner-validated** — audit K.3.140); 6. Complete firmware validation
+(**complete and owner-accepted** — audit K.3.141). The MOUNT v4 mechanical firmware
+implementation is **complete and its production code is now frozen**; physical validation and
+ASTRO01.7.7 (obsolete C astronomy cleanup) were then completed.
+
+The **MOUNT v4 gateway migration** proceeds in the GO-CP sequence (the analysis `GO-CP0` and the
+GO-CP1…GO-CP5 records live in the gateway's own documentation at
+`analysis/ASTRO01_GOCP0_GATEWAY_MIGRATION_ANALYSIS.md`): **GO-CP1 — MOUNT v4 protocol
+migration — implemented and owner-validated** (audit K.3.142); **GO-CP2 — `opMu` replaces A3 —
+implemented and owner-validated** (audit K.3.143); **GO-CP3 — consumer simplification + E532/E533/E534 —
+implemented and owner-validated** (audit K.3.144); **GO-CP4 — functional and integration regression
+consolidation — implemented and owner-validated** (audit K.3.145); **GO-CP5 — final gateway audit and
+integration readiness — implemented, pending owner validation** (audit K.3.146). Operational deployment
+remains deferred to the coordinated activation stage (ASTRO01.7.6).
+
+**Checkpoint-5 note (protocol v4).** The firmware now speaks MOUNT protocol v4 (`proto = 4`):
+command id 6 is the unified `TRACKING` (two velocity parameters) and id 7 (`TRACKING_UPDATE`) is
+retired and unassigned. This is a breaking revision requiring coordinated firmware and gateway
+deployment; the temporary incompatibility with the existing v3 gateway is intentional during
+development and must not be operationally deployed before the coordinated activation increment
+(ASTRO01.7.6). *(Historical: the final consolidated protocol is **MOUNT v5**, `proto = 5`.)*
+
+**Checkpoint-3 carry-over (D18 compliance defect — audit K.3.134).** Resolved in checkpoint 3
+(K.3.138): a finite axis truncated by an unexpected limit now reports `GEN_FINISH_LIMIT` as soon as it
+is clamped and settled, so the coordinator stops the other axis immediately rather than waiting for the
+originally planned trajectory to expire.
+
+Remaining ASTRO01 increments (approved cleanup sequence, in order — not merged or renumbered):
+
+- **ASTRO01.7.6** — the astronomical activation was delivered by the gateway GO-CP migration
+  (the Go astronomical authority is active), and the consolidated MOUNT v5 firmware/gateway
+  architecture is owner-accepted (Stages A–C functional integration). What remains deferred is
+  the **coordinated operational release certification**, i.e. the quantitative physical
+  characterization (future work) — not a pending code milestone. AST-000 preserved until its Go
+  replacement is validated.
+- **ASTRO01.7.7** — removal of the obsolete firmware C astronomy:
+  - **CLEAN-CP1.1** — firmware astronomy (`main/mount`, `main/geometry`, `slew_ramp`,
+    `proto_query`) removed (audit K.3.154).
+  - **CLEAN-CP1.2** — legacy motors machinery + the FW-07 guide-MRES correction (K.3.155).
+  - **CLEAN-CP1.3** — package and header organization (owner-accepted, audit K.3.157).
+  - **CLEAN-CP2** — gateway Go cleanup (owner-accepted, audit K.3.158).
+  - **CLEAN-CP3** — Wails/frontend cleanup (owner-accepted, audit K.3.159).
+  - **CLEAN-CP4** — coordinated H300 rename (owner-accepted, audit K.3.160).
+  - **CLEAN-CP5** — residual audit and documentation reconciliation (owner-accepted, audit K.3.161).
+  - **CLEAN-CP5.1** — repository hygiene + logical Alpaca identity + mechanical/CAPS analysis
+    (owner-accepted, audit K.3.162).
+  - **CLEAN-CP5.3** — mechanical capability authority + MOUNT v5 (owner-accepted, audit K.3.163).
+  See [`mount_firmware` `analysis/ASTRO01_7_7_CLEANUP_ANALYSIS.md`](mount_firmware/docs/analysis/ASTRO01_7_7_CLEANUP_ANALYSIS.md)
+  (K.3.153–K.3.164). CLEAN-CP0 through CLEAN-CP5.3 are owner-accepted; ASTRO01.7.7 is closed.
+- **ASTRO01.8** — equivalence, safety and regression validation (Stages A/B/C + qualitative Stage D
+  accepted and closed; see the closure report and audit K.3.166).
+- **ASTRO01.9** — final consolidation and closure (documentation-only; accepted and closed).
+
+Outstanding physical validation (from the original plan, preserved in
+`docs/audit/Plan_Global_Mount_Firmware.md`): REF02 integral physical validation on
+all three mounts; MA04 physical drift diagnosis/closure; MA05 mechanical validation
+under load; the experimental `max_continuous_dps` ceiling and the 250 ms/100 ms
+authorization timing. Quantitative physical characterization (measurement methods,
+instrumentation, uncertainty and a reproducible baseline) is future work, not yet performed.
+
+**Next action.** **ASTRO01 is complete and formally closed** (ASTRO01.7.7, ASTRO01.8 and ASTRO01.9
+all accepted and closed). The owner will commit the final documentation changes in both repositories
+and merge the `extract_maths` branches into `main` (not yet performed). The post-ASTRO01 backlog
+(USB01, UI01–UI04/UI04.1, AST06) is registered but not begun; the coordinated operational release
+certification (ASTRO01.7.6) and the outstanding quantitative physical characterization remain
+deferred.
+
+## Historical and normative references
+
+- Historical roadmap snapshot (v1.2, 2026-11-29): `mount_firmware` `docs/audit/Plan_Global_Mount_Firmware.md`.
+- Historical audit + decision/finding registers: `mount_firmware` `docs/audit/ASTRO01_AUDIT.md`.
+- Normative decisions: `docs/adr/` (this repository).
+- Product/architecture: `docs/PRODUCT_AND_ARCHITECTURE.md` (this repository).
+- Protocol: `mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md` / `mount_firmware/docs/specifications/PROTO01_COMMON.md`.
+- PERF01 contract: `docs/specifications/PERF01.md` (this repository).
+- Closure report: `mount_firmware/docs/ASTRO01_CLOSURE_REPORT.md`.

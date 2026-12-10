@@ -5,7 +5,8 @@ pre-implementation status, preserved: "technical design, corrected per owner rev
 (D01–D04, E239–E248). No implementation yet.")
 **Scope:** `mount_panel`, all four device clients (MOUNT, EAF, FAN, AMB).
 **Reference:** the canonical PERF01 contract is
-[`mount_firmware/docs/specifications/PERF01.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/specifications/PERF01.md);
+[`specifications/PERF01.md`](../specifications/PERF01.md) (in this repository; relocated from
+`mount_firmware` as part of ASTRO01.9);
 this document is the canonical gateway design, and the implementation is
 `mount_panel/internal/statecache`. Read `CLAUDE.md` in both repositories before reviewing.
 

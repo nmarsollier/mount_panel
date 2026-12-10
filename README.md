@@ -33,8 +33,9 @@ The full protocol spec lives in the firmware:
 
 The central product documentation lives in `mount_firmware`: the product
 architecture (`docs/PRODUCT_AND_ARCHITECTURE.md`), the architecture decision
-records (`docs/adr/`), the global ASTRO01 audit (`docs/audit/ASTRO01_AUDIT.md`) and the
-global roadmap. When a requirement, decision or contract affects both
+records (`docs/adr/`) and the global ASTRO01 audit (`docs/audit/ASTRO01_AUDIT.md`).
+The **global roadmap** is authoritative in this repository
+([`docs/ROADMAP.md`](docs/ROADMAP.md)). When a requirement, decision or contract affects both
 repositories, that authoritative documentation is mandatory reading; this README
 documents only gateway-specific implementation.
 

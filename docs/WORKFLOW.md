@@ -1,21 +1,216 @@
-# WORKFLOW — Gateway development workflow (adopts canonical)
+# WORKFLOW — Collaborative development methodology (canonical)
 
-## Authoritative shared workflow
+This is the canonical shared development methodology for the combined product
+(MOUNT, EAF, FAN, AMB firmware and the Go gateway `mount_panel`). It is
+authoritative here in `mount_panel` (relocated from `mount_firmware` as part of
+ASTRO01.9); `mount_firmware/docs/WORKFLOW.md` adopts it and records only
+firmware-specific additions. It is written to be usable
+independently of any particular AI conversation or assistant memory: the documents
+it references preserve the decisions, so a fresh assistant can resume work.
 
-The canonical development methodology for the combined product is
-[`mount_firmware/docs/WORKFLOW.md`](https://github.com/nmarsollier/mount_firmware/blob/main/docs/WORKFLOW.md).
-This document **adopts** that methodology and records only what is specific to
-`mount_panel`; it does not maintain an independent duplicate.
+## 1. Participants, responsibilities and authority
 
-## Applicability
+| Participant | Responsibilities |
+|---|---|
+| **Project owner — Néstor** | Final authority. Approves decisions and contracts, performs all execution (tests, builds, flashing, hardware), validation and closure, and performs all Git operations (commits, tags, pushes). Reviews the assistant's patches independently. |
+| **ChatGPT** | Architecture and requirements analysis, independent source and patch review, validation-result analysis, and preparation of implementation instructions. |
+| **Claude** | Repository investigation, authorized implementation, test maintenance, documentation and reporting. |
 
-The canonical workflow's participants (§1), authority hierarchy, development cycle,
-execution restrictions, KISS/YAGNI/DRY, source-investigation requirements,
-independent patch review, ADR/finding management, test governance, safety
-governance, status terminology, documentation governance, context continuity,
-reading order and directory responsibilities all apply to `mount_panel` unchanged.
+The **authority hierarchy** (from `CLAUDE.md`, normative):
 
-## Repository-specific development procedures
+1. Explicit decisions and authorizations of the owner (Néstor).
+2. Approved functional and architectural contracts (`docs/PRODUCT_AND_ARCHITECTURE.md`).
+3. Production implementation.
+4. Tests.
+
+A failed test does **not** authorise changing a functional or architectural
+decision. Tests verify the product; they do not redefine it.
+
+## 2. Language conventions
+
+- **Engineering conversations** with the owner are in **Spanish**.
+- **Implementation prompts and all documentation** (`.md`, code, comments) are in
+  **English**.
+- Comments explain the use case, intent, reason, constraint or non-obvious
+  behaviour; they never repeat what the code expresses, never duplicate configurable
+  numeric values (reference the field/macro/constant by name), and never include
+  development history.
+
+## 3. Standard development cycle
+
+1. **Read the current state.** The source code on disk is the single source of
+   truth for implemented behaviour. Read the file before modifying it.
+2. **Read the mandatory documentation** (see §15 reading order).
+3. **Analyse.** For an architectural or functional change, present a proposal to
+   the owner (contract affected, current behaviour, problem, evidence, proposed
+   change, alternatives, consequences) and wait for explicit authorization.
+4. **Implement** only after authorization, preserving the existing contracts and
+   code style.
+5. **Independent patch review.** ChatGPT reviews the source and the patch
+   independently; focused correction iterations follow until the review is clean.
+6. **Owner-side execution.** Néstor runs the tests/builds/flashing and reports the
+   results; the assistant never claims a pass it did not execute.
+7. **Documentation consolidation.** On closing an increment, consolidate the
+   relevant decisions into the definitive documentation.
+8. **Owner-authorized closure.** The increment closes only with the owner's
+   explicit approval; the next increment is not begun before closure.
+
+## 4. Execution restrictions
+
+- Never commit, push, tag, flash, move hardware, delete NVS, run tests/builds/
+  scripts, or execute SQL without explicit owner authorization — **no Codex and no
+  unauthorized delegation of any kind**.
+- **Never bypass an execution restriction through another agent or tool.** A
+  restriction that applies to the assistant applies regardless of the mechanism.
+- **No SQL execution or database modification without authorization.**
+- **No unsupported claims** of source inspection, command execution, or validation:
+  only what was actually read or executed may be reported, and the owner's results
+  are reported as owner-provided, not as independent execution.
+- Never modify `docs/reference/TMC.md` or `docs/reference/MOTOR_*.md` (hardware
+  datasheets).
+- Do not advance to the next increment without owner approval of the current one.
+
+## 5. KISS, YAGNI and DRY
+
+Prefer the smallest mechanism that satisfies the contract. Do not introduce
+speculative infrastructure, frameworks, redundant state machines, command queues,
+transaction frameworks or parallel documentation. Reuse existing synchronization,
+session and caching infrastructure before adding new primitives.
+
+## 6. Source investigation and evidence requirements
+
+- The code on disk is the single source of truth for what is implemented; the
+  documentation is the reference for what is intended.
+- When documentation and code disagree, **consult the owner** — never assume one
+  is correct.
+- **Before proposing a change to validated production behaviour, investigate the
+  test harness and fixtures** to establish whether the change is warranted.
+- Cite exact file and function references (`file.c:line`) in findings and proposals.
+- Do not invent commit hashes, dates, approval evidence or validation results.
+
+## 7. Independent patch review
+
+ChatGPT performs an independent source and patch review distinct from the
+implementing assistant; the owner additionally reviews independently. The
+implementing assistant must keep the working tree and documentation consistent so
+the patch is reviewable, and must report any observable behaviour change, any test
+removed or modified, and any remaining failure.
+
+## 8. ADR and finding management
+
+- **Decisions** (D01–D37) are the approved architecture/engineering decisions,
+  recorded in `docs/adr/` (index `docs/adr/README.md`). Each decision carries
+  decision / implementation / validation as three independent status dimensions.
+- **Findings** (E-series) are defects, risks and investigations, recorded in the
+  historical audit `docs/audit/ASTRO01_AUDIT.md` (Part F and the K.3.x checkpoints).
+- Preserve every D-series and E-series identifier; never merge, drop or renumber.
+- A new finding continues the existing sequence.
+- **Explicitly distinguish** confirmed defects, hypotheses, proposals and deferred
+  requirements; never present a hypothesis as a confirmed defect.
+
+## 9. Test governance
+
+- Tests verify the product; they do not redefine it. Never change a product
+  decision to make a test pass.
+- Never delete a test that protects an approved contract; never relax a tolerance
+  without mathematical/physical justification; never extend timeouts
+  indiscriminately.
+- Preserve the **HOME safety rules**: the CDC suite must not redefine HOME
+  (`set_home`/`motors_set_current_as_home`), must abort on lost position certainty,
+  and must never use `set_home` to correct drift or clear `position_uncertain`.
+- Investigate the test harness and fixtures before changing validated production
+  behaviour.
+
+## 10. Safety and performance governance
+
+- Do not modify physical parameters, velocities, accelerations, limits or safety
+  policies to obtain a passing test.
+- Do not introduce automatic recoveries that conceal errors, do not auto-restore
+  motion after a LIMIT/FAULT/uncertain reference, and do not resurrect expired
+  authorizations.
+- Global STOP and safety operations retain precedence over composite operations.
+
+## 11. Implementation scope and checkpoints
+
+Work is organized in increments (ASTRO01.1 → ASTRO01.7.5.4 … ASTRO01.9, then
+AST01/AST02/AST04/AST05). Each increment records its scope, files, executed tests,
+results, limitations and next step as a K.3.x checkpoint in the audit. Do not begin
+the next increment until the owner closes the current one.
+
+**Future audit ownership (post-ASTRO01).** The `K.3.x` checkpoint sequence is specific to the
+historical ASTRO01 audit (`mount_firmware/docs/audit/ASTRO01_AUDIT.md`). Post-ASTRO01 initiatives do
+not continue that audit: each records its own evidence in its responsible component repository
+(gateway work in `mount_panel`, firmware work in `mount_firmware`), with cross-repository references
+where necessary. No new cross-component audit framework is introduced; stable historical identifiers
+and the shared roadmap (`mount_panel/docs/ROADMAP.md`) remain authoritative.
+
+## 12. Status terminology
+
+- **Accepted** (a decision) ≠ **implemented** ≠ **validated**.
+- **Host-validated** ≠ **physically/CDC validated**.
+- **Implemented** (development checkpoint) ≠ **operationally activated**.
+- **Owner-confirmed** ≠ **independently inspected execution log** ≠ **static
+  review**.
+- **Experimental** parameter values (e.g. the 250 ms/100 ms authorization, the
+  `max_continuous_dps` ceiling) are accepted values, not demonstrated physical or
+  timing guarantees.
+
+## 13. Documentation governance
+
+- Single authoritative source per concern; no independently maintained duplicate
+  copies of shared contracts (except the rule-governed protocol mirror).
+- Do not duplicate configurable values; reference the real field/macro.
+- Consolidate temporary reports into the definitive documentation when an
+  increment closes; delete them only when the owner requests it.
+
+## 14. Context continuity
+
+Decisions, findings, contracts and validation evidence live in the repository
+(`docs/adr/`, `docs/audit/`, `docs/specifications/`, and the global roadmap in
+`mount_panel/docs/ROADMAP.md`), not in assistant
+memory. A fresh assistant reads the reading order (§15) to recover the full context
+across independent conversations without relying on a prior session.
+
+## 15. Required documentation reading order
+
+1. `CLAUDE.md` (both repositories) — rules and critical execution restrictions.
+2. `mount_panel/docs/WORKFLOW.md` — this methodology (canonical).
+3. `mount_panel/docs/PRODUCT_AND_ARCHITECTURE.md` — product/domain/architecture (normative).
+4. `mount_panel/docs/ROADMAP.md` — global roadmap and current checkpoint.
+5. `mount_panel/docs/adr/README.md` + the applicable ADR records — current decisions.
+6. `mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md` and
+   `mount_firmware/docs/specifications/PROTO01_COMMON.md` — protocol and gateway-usage semantics.
+7. `mount_firmware/docs/VALIDATION.md` (firmware) and `mount_panel/docs/VALIDATION.md` (gateway) — current validation evidence.
+8. `mount_firmware/docs/audit/ASTRO01_AUDIT.md` — historical findings and implementation records.
+9. `mount_firmware/docs/analysis/` and `mount_panel/docs/analysis/` — the active investigation, when applicable.
+10. The actual source code — the single source of truth for implemented behaviour.
+
+## 16. Canonical documentation ownership
+
+`mount_panel` hosts the shared product documentation — this canonical workflow, the global roadmap,
+the product/architecture contract, the ADRs, and the gateway-owned PERF01 contract.
+`mount_firmware` hosts the firmware-owned documentation — the ASTRO01 audit and analysis records,
+the PROTO01 protocol specifications, the MA09 mechanical specification, and the mechanical/electronic
+technical references — plus firmware-specific development and validation procedures. Gateway-specific
+implementation documentation lives in `mount_panel`; firmware-specific implementation documentation
+lives in `mount_firmware`. When ownership is ambiguous, prefer the shared documentation in
+`mount_panel` for cross-component matters and the component repository for component-specific matters.
+
+## 17. Documentation directory responsibilities
+
+| Directory | Responsibility |
+|---|---|
+| `mount_panel/docs/` (root) | Shared product docs: canonical workflow, global roadmap, product/architecture, gateway dev/validation. |
+| `mount_panel/docs/adr/` | Approved architecture/engineering decisions (D01–D37). |
+| `mount_panel/docs/specifications/` | Gateway-owned normative contracts (PERF01). |
+| `mount_panel/docs/analysis/` | Gateway-specific active investigations and reports. |
+| `mount_firmware/docs/` (root) | Firmware dev/validation procedures and firmware-specific docs. |
+| `mount_firmware/docs/specifications/` | Firmware-owned normative contracts (PROTO01, MA09). |
+| `mount_firmware/docs/audit/` | Historical findings, investigations, implementation records, validation evidence. |
+| `mount_firmware/docs/analysis/` | Firmware-specific active investigations. |
+| `mount_firmware/docs/reference/` | External/component technical reference (TMC, motors). |
+
+## 18. Repository-specific additions (gateway `mount_panel`)
 
 - **Language:** Go. Package-level functions, no methods on structs unless there is
   real state to encapsulate. One file per use case.
@@ -31,17 +226,18 @@ reading order and directory responsibilities all apply to `mount_panel` unchange
   `127.0.0.1:11111`; all four serial devices auto-detect; the SQLite event log uses
   `events.DefaultDBPath()`; the JSON configuration uses `configPath()`.
 
-## Cross-repository documentation requirements
+## 19. Cross-repository documentation requirements
 
 - A requirement, decision, contract or investigation that affects both repositories
-  is authoritative in `mount_firmware`. When inspecting firmware behaviour is
-  mandatory (protocol messages, device identity, session semantics, authorization
-  renewal, reconciliation), read the `mount_firmware` central documentation, not a
-  local copy.
+  is authoritative in the shared documentation (`mount_panel` for the roadmap,
+  product/architecture, ADRs and PERF01; `mount_firmware` for the audit, PROTO01 and
+  mechanical references). When inspecting firmware behaviour is mandatory (protocol
+  messages, device identity, session semantics, authorization renewal,
+  reconciliation), read the `mount_firmware` central documentation, not a local copy.
 - The protocol snapshots under `docs/reference/proto01/` are read-only, byte-for-byte
   mirrors; the authoritative specs are in `mount_firmware/docs/specifications/`.
 
-## Conditions requiring inspection of the firmware repository
+## 20. Conditions requiring inspection of the firmware repository
 
 Inspect `mount_firmware` before implementing gateway changes to:
 
@@ -50,7 +246,7 @@ Inspect `mount_firmware` before implementing gateway changes to:
 - Required gateway usage semantics (request sequencing, reconciliation, safety).
 - Device identity, capabilities or state semantics.
 
-## Local execution restrictions
+## 21. Local execution restrictions
 
 The critical restrictions are stated directly in `CLAUDE.md` and are repeated for
 emphasis: never commit or push without explicit owner authorization; never run the

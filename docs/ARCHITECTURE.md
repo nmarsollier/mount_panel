@@ -3,7 +3,7 @@
 Repository-specific architecture of `mount_panel` (the Go desktop gateway + Wails
 UI). This documents only the gateway's internal structure; the **product**
 architecture and responsibility boundaries are authoritative in
-`mount_firmware/docs/PRODUCT_AND_ARCHITECTURE.md`.
+[`PRODUCT_AND_ARCHITECTURE.md`](PRODUCT_AND_ARCHITECTURE.md) (in this repository).
 
 ## Layers
 
@@ -38,7 +38,7 @@ The full package descriptions and the Alpaca/UI behaviour are in the repository
 root `README.md` ("Internal architecture (packages)"). The gateway state-cache
 design and its historical implementation record is [`audit/PERF01_DESIGN.md`](audit/PERF01_DESIGN.md)
 (the authoritative product-wide contract is
-`mount_firmware/docs/specifications/PERF01.md`); the accessory integration audit
+[`specifications/PERF01.md`](specifications/PERF01.md), in this repository); the accessory integration audit
 and implementation record are also under `docs/audit/`.
 
 ## Reference
@@ -46,4 +46,4 @@ and implementation record are also under `docs/audit/`.
 - `../README.md` — gateway overview and detailed package descriptions.
 - `WORKFLOW.md` — adopted canonical workflow.
 - `audit/PERF01_DESIGN.md` — gateway cache design and historical implementation record.
-- `mount_firmware/docs/PRODUCT_AND_ARCHITECTURE.md` — product architecture (central).
+- [`PRODUCT_AND_ARCHITECTURE.md`](PRODUCT_AND_ARCHITECTURE.md) — product architecture (in this repository).
