@@ -20,7 +20,11 @@ function mountApp() {
         slew: {degrees: 5},
         joySpeed: -1,        // index into moveSpeeds; set to fastest once fetched
         moveSpeeds: [],      // deg/s ladder, from capabilities
-        slewTarget: {ra: {h: 0, m: 0, s: 0}, dec: {d: 0, m: 0, s: 0}},
+        // The manual-speed ladder is the gateway-owned 2x/8x/32x/128x/256x sidereal
+        // preset (mount.capabilities.go moveAxisPresets), filtered to MaxManualDps, so
+        // ladder index i always maps to the i-th multiplier below (presentation only).
+        speedMultipliers: [2, 8, 32, 128, 256],
+        slewTarget: {ra: '', dec: ''},
         serverTracking: 'none',
         isParked: false,
         selectedTracking: null,
@@ -138,12 +142,6 @@ function mountApp() {
             this.run(app().Unpark());
         },
 
-        reset() {
-            if (confirm('Reboot the mount controller?')) {
-                this.run(app().Reset());
-            }
-        },
-
         setTracking() {
             this.run(app().SetTracking(this.trackingOptions[this.selectedTracking]));
         },
@@ -173,9 +171,27 @@ function mountApp() {
         },
 
         doSlewToCoordinates() {
-            const target = AppLogic.parseSlewTarget(this.slewTarget);
-            if (!target) return;
-            this.run(app().SlewTo(target.raHours, target.decDeg));
+            const raHours = AppLogic.parseRA(this.slewTarget.ra);
+            const decDeg = AppLogic.parseDEC(this.slewTarget.dec);
+            if (raHours == null || decDeg == null) return;
+            // Normalize both fields before slewing (same rules as blur).
+            this.normalizeSlewField('ra');
+            this.normalizeSlewField('dec');
+            this.run(app().SlewTo(raHours, decDeg));
+        },
+
+        /* SLEW is disabled while either coordinate field is invalid (or on error). */
+        slewCoordValid() {
+            return AppLogic.parseRA(this.slewTarget.ra) != null
+                && AppLogic.parseDEC(this.slewTarget.dec) != null;
+        },
+
+        /* Normalize a valid sexagesimal field to colon-separated notation on blur;
+         * decimal and invalid input are left as typed. */
+        normalizeSlewField(field) {
+            const normalize = field === 'ra' ? AppLogic.normalizeRA : AppLogic.normalizeDEC;
+            const norm = normalize(this.slewTarget[field]);
+            if (norm != null) this.slewTarget[field] = norm;
         },
 
         /* Read and validate the location draft; null when invalid. */
@@ -238,11 +254,17 @@ function mountApp() {
             });
         },
 
+        /* Sidereal-multiplier label for a MoveAxis ladder index (presentation only). */
+        speedLabel(i) {
+            const m = this.speedMultipliers[i];
+            return m ? m + '×' : '—';
+        },
+
         /* Move to the first visible tab when the active one's device disconnects,
          * or clear the tab entirely when nothing is connected so no section shows. */
         normalizeTab() {
             const visible = [];
-            if (this.mountConnected) visible.push('principal', 'movimiento', 'settings');
+            if (this.mountConnected) visible.push('principal', 'settings');
             if (this.eaf.detected) visible.push('enfoque');
             if (this.eaf.fan_detected) visible.push('fan');
             if (this.eaf.amb_detected) visible.push('ambiente', 'vibraciones');

@@ -65,8 +65,6 @@
     <nav class="tabs">
       <button x-show="mountConnected" :class="{ active: tab === 'principal' }"
         @click="tab = 'principal'">Mount</button>
-      <button x-show="mountConnected" :class="{ active: tab === 'movimiento' }"
-        @click="tab = 'movimiento'">Movement</button>
       <button x-show="mountConnected" :class="{ active: tab === 'settings' }"
         @click="tab = 'settings'">Settings</button>
       <button x-show="eaf.detected" :class="{ active: tab === 'enfoque' }" @click="tab = 'enfoque'">Focuser</button>
@@ -80,19 +78,32 @@
     <!-- ═══ Mount ═══ -->
     <section class="tab-content" x-show="tab === 'principal'">
 
-      <div class="panel">
-        <div class="panel-header"><strong>Status</strong><span class="hint" x-show="mountName" x-text="'· ' + mountName"></span></div>
-        <div class="status" :class="mountStatusClass()" x-text="mountStatusText()"></div>
+      <div class="panel mount-summary">
+        <span class="mount-name" x-text="mountName || 'Mount'"></span>
+        <span class="status" :class="mountStatusClass()" x-text="mountStatusText()"></span>
       </div>
 
-      <div class="panel">
-        <div class="panel-header"><strong>Actions</strong></div>
-        <div class="row">
-          <button class="danger" @click="stop()" :disabled="isError">STOP</button>
-          <button @click="home()" :disabled="isError">HOME</button>
-          <button @click="park()" x-show="!isParked" :disabled="isError">PARK</button>
-          <button @click="unpark()" x-show="isParked" :disabled="isError">UNPARK</button>
-          <button class="danger" @click="reset()">RESET</button>
+      <div class="panel-row">
+        <div class="panel">
+          <div class="panel-header"><strong>Actions</strong></div>
+          <div class="row">
+            <button @click="home()" :disabled="isError">HOME</button>
+            <button @click="park()" x-show="!isParked" :disabled="isError">PARK</button>
+            <button @click="unpark()" x-show="isParked" :disabled="isError">UNPARK</button>
+            <button class="danger" @click="stop()" :disabled="isError">STOP</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><strong>Tracking</strong></div>
+          <div class="row">
+            <select x-model.number="selectedTracking" class="grow">
+              <template x-for="(m, i) in trackingOptions" :key="i">
+                <option :value="i" x-text="m"></option>
+              </template>
+            </select>
+            <button class="primary" @click="setTracking()" :disabled="isError">Set</button>
+          </div>
         </div>
       </div>
 
@@ -104,7 +115,7 @@
               <label>Speed</label>
               <select x-model.number="joySpeed">
                 <template x-for="(s, i) in moveSpeeds" :key="i">
-                  <option :value="i" x-text="s + '°/s'"></option>
+                  <option :value="i" x-text="speedLabel(i)"></option>
                 </template>
               </select>
             </div>
@@ -128,42 +139,23 @@
         </div>
 
         <div class="panel">
-          <div class="panel-header"><strong>Tracking</strong></div>
-          <div class="row">
-            <select x-model.number="selectedTracking" class="grow">
-              <template x-for="(m, i) in trackingOptions" :key="i">
-                <option :value="i" x-text="m"></option>
-              </template>
-            </select>
-            <button class="primary" @click="setTracking()" :disabled="isError">Set</button>
-          </div>
-        </div>
-      </div>
-
-    </section>
-
-    <!-- ═══ Movement ═══ -->
-    <section class="tab-content" x-show="tab === 'movimiento'">
-
-      <div class="panel">
-        <div class="panel-header"><strong>Manual Slew</strong></div>
-        <div class="slew-layout">
-          <div class="slew-controls">
-            <div class="slew-field">
+          <div class="panel-header"><strong>Manual Slew</strong></div>
+          <div class="joy-layout">
+            <div class="joy-speed">
               <label>Degrees</label>
               <input type="text" inputmode="decimal" x-model.number="slew.degrees">
             </div>
-          </div>
-          <div class="axis-grid">
-            <div class="axis-row">
-              <button @click="doSlew('ra', -1)" :disabled="isError" title="RA −">◀</button>
-              <span class="axis-label">RA</span>
-              <button @click="doSlew('ra', 1)" :disabled="isError" title="RA +">▶</button>
-            </div>
-            <div class="axis-row">
-              <button @click="doSlew('dec', -1)" :disabled="isError" title="DEC −">◀</button>
-              <span class="axis-label">DEC</span>
-              <button @click="doSlew('dec', 1)" :disabled="isError" title="DEC +">▶</button>
+            <div class="axis-grid">
+              <div class="axis-row">
+                <button class="joy-btn" @click="doSlew('ra', -1)" :disabled="isError" title="RA −">◀</button>
+                <span class="axis-label">RA</span>
+                <button class="joy-btn" @click="doSlew('ra', 1)" :disabled="isError" title="RA +">▶</button>
+              </div>
+              <div class="axis-row">
+                <button class="joy-btn" @click="doSlew('dec', -1)" :disabled="isError" title="DEC −">◀</button>
+                <span class="axis-label">DEC</span>
+                <button class="joy-btn" @click="doSlew('dec', 1)" :disabled="isError" title="DEC +">▶</button>
+              </div>
             </div>
           </div>
         </div>
@@ -171,28 +163,17 @@
 
       <div class="panel">
         <div class="panel-header"><strong>Slew to Coordinates</strong></div>
-        <div class="slew-coords">
-          <div class="slew-field">
-            <label>RA</label>
-            <div class="coord-fields">
-              <input type="text" inputmode="numeric" placeholder="HH" x-model.number="slewTarget.ra.h">
-              <span class="coord-sep">:</span>
-              <input type="text" inputmode="numeric" placeholder="MM" x-model.number="slewTarget.ra.m">
-              <span class="coord-sep">:</span>
-              <input type="text" inputmode="decimal" placeholder="SS" x-model.number="slewTarget.ra.s">
-            </div>
-          </div>
-          <div class="slew-field">
-            <label>DEC</label>
-            <div class="coord-fields">
-              <input type="text" inputmode="decimal" placeholder="±DD" x-model.number="slewTarget.dec.d">
-              <span class="coord-sep">:</span>
-              <input type="text" inputmode="numeric" placeholder="MM" x-model.number="slewTarget.dec.m">
-              <span class="coord-sep">:</span>
-              <input type="text" inputmode="decimal" placeholder="SS" x-model.number="slewTarget.dec.s">
-            </div>
-          </div>
-          <button class="primary wide" @click="doSlewToCoordinates()" :disabled="isError">SLEW</button>
+        <div class="coord-row">
+          <label>RA</label>
+          <input type="text" placeholder="HH:MM:SS" x-model="slewTarget.ra"
+            @blur="normalizeSlewField('ra')"
+            title="RA hours — sexagesimal HH:MM[:SS] or decimal hours">
+          <label>DEC</label>
+          <input type="text" placeholder="±DD:MM:SS" x-model="slewTarget.dec"
+            @blur="normalizeSlewField('dec')"
+            title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
+          <button class="primary" @click="doSlewToCoordinates()"
+            :disabled="isError || !slewCoordValid()">SLEW</button>
         </div>
       </div>
 

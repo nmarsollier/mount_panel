@@ -55,32 +55,122 @@ test('parseLocation rejects a missing elevation field', () => {
 
 // ── slew target (GOTO input) validation ───────────────────────────────
 
-function target(over) {
-    return Object.assign(
-        { ra: { h: 6, m: 0, s: 0 }, dec: { d: -60, m: 0, s: 0 } }, over);
-}
+// The single-field grammar: decimal (a single number) or sexagesimal with
+// colon / period / whitespace separators (see the CP0 design grammar).
+const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≈ ${b}`);
 
-test('parseSlewTarget converts RA/DEC to hours/degrees', () => {
-    assert.deepStrictEqual(
-        AppLogic.parseSlewTarget(target({ ra: { h: 6, m: 30, s: 0 }, dec: { d: -60, m: 30, s: 0 } })),
-        { raHours: 6.5, decDeg: -60.5 });
+test('parseRA accepts decimal hours and colon sexagesimal', () => {
+    assert.strictEqual(AppLogic.parseRA('6.5'), 6.5);
+    assert.strictEqual(AppLogic.parseRA('6'), 6);
+    assert.strictEqual(AppLogic.parseRA('06:30:00'), 6.5);
+    assert.strictEqual(AppLogic.parseRA('06:30'), 6.5);
+    assert.strictEqual(AppLogic.parseRA('00:00:00'), 0);
+    close(AppLogic.parseRA('06:30:15'), 6 + 30 / 60 + 15 / 3600);
+    close(AppLogic.parseRA('23:59:59.999'), 23 + 59 / 60 + 59.999 / 3600);
 });
 
-test('parseSlewTarget handles a positive DEC with minutes/seconds', () => {
-    assert.deepStrictEqual(
-        AppLogic.parseSlewTarget(target({ dec: { d: 10, m: 15, s: 0 } })),
-        { raHours: 6, decDeg: 10.25 });
+test('parseRA accepts period and whitespace separators (period disambiguation)', () => {
+    close(AppLogic.parseRA('05.35.17'), 5 + 35 / 60 + 17 / 3600);
+    close(AppLogic.parseRA('05 35 17'), 5 + 35 / 60 + 17 / 3600);
+    close(AppLogic.parseRA('5  35  17'), 5 + 35 / 60 + 17 / 3600);
+    close(AppLogic.parseRA('05.35:17'), 5 + 35 / 60 + 17 / 3600);
+    assert.strictEqual(AppLogic.parseRA('5.5'), 5.5);   // single period → decimal
+    assert.strictEqual(AppLogic.parseRA('5.35'), 5.35); // single period → decimal, not 5h35m
+    close(AppLogic.parseRA('05.35.17.25'), 5 + 35 / 60 + 17.25 / 3600);
+    close(AppLogic.parseRA('05:35:17.25'), 5 + 35 / 60 + 17.25 / 3600);
 });
 
-test('parseSlewTarget rejects out-of-range RA', () => {
-    assert.strictEqual(AppLogic.parseSlewTarget(target({ ra: { h: 24, m: 0, s: 0 } })), null);
-    assert.strictEqual(AppLogic.parseSlewTarget(target({ ra: { h: 6, m: 60, s: 0 } })), null);
-    assert.strictEqual(AppLogic.parseSlewTarget(target({ ra: { h: 6, m: 0, s: 60 } })), null);
+test('parseRA rejects out-of-range, signed and malformed input', () => {
+    assert.strictEqual(AppLogic.parseRA('24'), null);
+    assert.strictEqual(AppLogic.parseRA('24:00:00'), null);
+    assert.strictEqual(AppLogic.parseRA('-6'), null);
+    assert.strictEqual(AppLogic.parseRA('-6:30'), null);
+    assert.strictEqual(AppLogic.parseRA('6:60'), null);
+    assert.strictEqual(AppLogic.parseRA('6:30:60'), null);
+    assert.strictEqual(AppLogic.parseRA('6:30:00:00'), null);
+    assert.strictEqual(AppLogic.parseRA('6.5.'), null);
+    assert.strictEqual(AppLogic.parseRA('1.2.3.4.5'), null);
+    assert.strictEqual(AppLogic.parseRA(''), null);
+    assert.strictEqual(AppLogic.parseRA('abc'), null);
 });
 
-test('parseSlewTarget rejects out-of-range DEC', () => {
-    assert.strictEqual(AppLogic.parseSlewTarget(target({ dec: { d: 181, m: 0, s: 0 } })), null);
-    assert.strictEqual(AppLogic.parseSlewTarget(target({ dec: { d: 0, m: 60, s: 0 } })), null);
+test('parseDEC accepts decimal degrees and signed sexagesimal', () => {
+    assert.strictEqual(AppLogic.parseDEC('-60.5'), -60.5);
+    assert.strictEqual(AppLogic.parseDEC('+10.25'), 10.25);
+    assert.strictEqual(AppLogic.parseDEC('0'), 0);
+    assert.strictEqual(AppLogic.parseDEC('-60:30:00'), -60.5);
+    assert.strictEqual(AppLogic.parseDEC('+10:15'), 10.25);
+    close(AppLogic.parseDEC('-0:30:00'), -0.5);
+    close(AppLogic.parseDEC('-60:30:15'), -(60 + 30 / 60 + 15 / 3600));
+});
+
+test('parseDEC accepts period/whitespace separators and fractional seconds', () => {
+    close(AppLogic.parseDEC('-05.23.28'), -(5 + 23 / 60 + 28 / 3600));
+    close(AppLogic.parseDEC('-00 23 28'), -(0 + 23 / 60 + 28 / 3600));
+    assert.strictEqual(AppLogic.parseDEC('5.5'), 5.5);  // single period → decimal
+    assert.strictEqual(AppLogic.parseDEC('-5.5'), -5.5);
+    close(AppLogic.parseDEC('-5.23.28.5'), -(5 + 23 / 60 + 28.5 / 3600));
+});
+
+test('coordinate parser rejects repeated/malformed punctuation separators', () => {
+    assert.strictEqual(AppLogic.parseRA('05::35:17'), null);
+    assert.strictEqual(AppLogic.parseRA('05..35.17'), null);
+    assert.strictEqual(AppLogic.parseRA('05:.:35:17'), null);
+    assert.strictEqual(AppLogic.parseRA('05 . . 35'), null);
+    assert.strictEqual(AppLogic.parseDEC('-05::23:28'), null);
+    assert.strictEqual(AppLogic.parseDEC('-05..23.28'), null);
+    assert.strictEqual(AppLogic.parseDEC('05:.:35:17'), null);
+});
+
+test('coordinate parser accepts optional whitespace around a single punctuation separator', () => {
+    close(AppLogic.parseRA('05 : 35 : 17'), 5 + 35 / 60 + 17 / 3600);
+    close(AppLogic.parseRA('05: 35: 17'), 5 + 35 / 60 + 17 / 3600);
+    close(AppLogic.parseDEC('-05 : 23 : 28'), -(5 + 23 / 60 + 28 / 3600));
+    assert.strictEqual(AppLogic.normalizeRA('05 : 35 : 17'), '05:35:17');
+});
+
+test('parseDEC enforces the ±90 range and zero min/sec at the poles', () => {
+    assert.strictEqual(AppLogic.parseDEC('90'), 90);
+    assert.strictEqual(AppLogic.parseDEC('-90'), -90);
+    assert.strictEqual(AppLogic.parseDEC('90:00:00'), 90);
+    assert.strictEqual(AppLogic.parseDEC('-90:00:00'), -90);
+    assert.strictEqual(AppLogic.parseDEC('90:00:01'), null); // seconds at the pole
+    assert.strictEqual(AppLogic.parseDEC('90:30:00'), null); // minutes at the pole
+    assert.strictEqual(AppLogic.parseDEC('91'), null);
+    assert.strictEqual(AppLogic.parseDEC('-91'), null);
+    assert.strictEqual(AppLogic.parseDEC('90.5'), null);
+    assert.strictEqual(AppLogic.parseDEC('180'), null);
+    assert.strictEqual(AppLogic.parseDEC('-180'), null);
+    assert.strictEqual(AppLogic.parseDEC('0:60'), null);
+    assert.strictEqual(AppLogic.parseDEC('0:30:60'), null);
+    assert.strictEqual(AppLogic.parseDEC(''), null);
+    assert.strictEqual(AppLogic.parseDEC('abc'), null);
+});
+
+// ── coordinate normalization ──────────────────────────────────────────
+
+test('normalizeRA canonicalizes valid sexagesimal to colon notation', () => {
+    assert.strictEqual(AppLogic.normalizeRA('5  35  17'), '05:35:17');
+    assert.strictEqual(AppLogic.normalizeRA('05.35.17'), '05:35:17');
+    assert.strictEqual(AppLogic.normalizeRA('05 35 17'), '05:35:17');
+    assert.strictEqual(AppLogic.normalizeRA('05.35:17'), '05:35:17');
+    assert.strictEqual(AppLogic.normalizeRA('05:35:17.25'), '05:35:17.25');
+    assert.strictEqual(AppLogic.normalizeRA('05.35.17.25'), '05:35:17.25');
+});
+
+test('normalizeDEC preserves the sign (incl. negative zero) and fractional seconds', () => {
+    assert.strictEqual(AppLogic.normalizeDEC('-05.23.28'), '-05:23:28');
+    assert.strictEqual(AppLogic.normalizeDEC('-00 23 28'), '-00:23:28');
+    assert.strictEqual(AppLogic.normalizeDEC('5 35 17'), '05:35:17');
+    assert.strictEqual(AppLogic.normalizeDEC('05:35:17.25'), '05:35:17.25');
+});
+
+test('normalize leaves decimal and invalid input untouched (returns null)', () => {
+    assert.strictEqual(AppLogic.normalizeRA('5.5'), null);       // decimal preserved
+    assert.strictEqual(AppLogic.normalizeDEC('-5.5'), null);     // decimal preserved
+    assert.strictEqual(AppLogic.normalizeRA('24:00:00'), null);  // out-of-range not repaired
+    assert.strictEqual(AppLogic.normalizeDEC('91:00:00'), null);
+    assert.strictEqual(AppLogic.normalizeRA(''), null);
 });
 
 // ── astronomical status presentation ──────────────────────────────────
@@ -251,6 +341,77 @@ test('E535 regression: a valid-zero draft must also parse and save', async () =>
     assert.strictEqual(h.calls.SetLocation.length, 1, 'E535: valid-zero SetLocation must be invoked');
     assert.deepStrictEqual(h.calls.SetLocation[0], [0, 0, 0], 'E535: valid-zero SetLocation arguments');
     assert.strictEqual(a.settingsDirty, false, 'E535: settingsDirty must clear after a save');
+});
+
+// ── Slew to Coordinates: single validation/movement path (UI04.1) ─────
+
+test('slewCoordValid is true only when both fields parse', () => {
+    const h = mountAppHarness({});
+    const a = h.mount;
+    a.slewTarget = { ra: '06:30:00', dec: '-60:30:00' };
+    assert.strictEqual(a.slewCoordValid(), true);
+    a.slewTarget = { ra: '24:00:00', dec: '0' };
+    assert.strictEqual(a.slewCoordValid(), false);
+    a.slewTarget = { ra: '6.5', dec: '181' };
+    assert.strictEqual(a.slewCoordValid(), false);
+});
+
+test('doSlewToCoordinates invokes SlewTo with RA hours and DEC degrees', async () => {
+    const h = mountAppHarness({
+        SlewTo: () => Promise.resolve(),
+        Status: () => Promise.resolve({}),
+        EAFStatus: () => Promise.resolve({}),
+    });
+    const a = h.mount;
+    a.slewTarget = { ra: '06:30:00', dec: '-60:30:00' };
+    a.doSlewToCoordinates();
+    await flush();
+    assert.strictEqual(h.calls.SlewTo.length, 1);
+    assert.deepStrictEqual(h.calls.SlewTo[0], [6.5, -60.5]);
+});
+
+test('doSlewToCoordinates does not slew on invalid coordinates', async () => {
+    const h = mountAppHarness({
+        SlewTo: () => Promise.resolve(),
+        Status: () => Promise.resolve({}),
+        EAFStatus: () => Promise.resolve({}),
+    });
+    const a = h.mount;
+    a.slewTarget = { ra: '24:00:00', dec: '0' };
+    a.doSlewToCoordinates();
+    await flush();
+    assert.strictEqual(h.calls.SlewTo.length, 0);
+});
+
+test('normalizeSlewField normalizes sexagesimal and leaves decimal/invalid', () => {
+    const h = mountAppHarness({});
+    const a = h.mount;
+    a.slewTarget = { ra: '5 35 17', dec: '-00 23 28' };
+    a.normalizeSlewField('ra');
+    a.normalizeSlewField('dec');
+    assert.strictEqual(a.slewTarget.ra, '05:35:17');
+    assert.strictEqual(a.slewTarget.dec, '-00:23:28');
+    a.slewTarget = { ra: '5.5', dec: '91:00:00' };
+    a.normalizeSlewField('ra');
+    a.normalizeSlewField('dec');
+    assert.strictEqual(a.slewTarget.ra, '5.5');        // decimal preserved
+    assert.strictEqual(a.slewTarget.dec, '91:00:00');  // out-of-range not repaired
+});
+
+test('doSlewToCoordinates normalizes both fields before slewing', async () => {
+    const h = mountAppHarness({
+        SlewTo: () => Promise.resolve(),
+        Status: () => Promise.resolve({}),
+        EAFStatus: () => Promise.resolve({}),
+    });
+    const a = h.mount;
+    a.slewTarget = { ra: '5 35 17', dec: '-60 30 00' };
+    a.doSlewToCoordinates();
+    await flush();
+    assert.strictEqual(h.calls.SlewTo.length, 1);
+    assert.deepStrictEqual(h.calls.SlewTo[0], [5 + 35 / 60 + 17 / 3600, -(60 + 30 / 60)]);
+    assert.strictEqual(a.slewTarget.ra, '05:35:17');
+    assert.strictEqual(a.slewTarget.dec, '-60:30:00');
 });
 
 // ── focuser / EAF event and error handling ────────────────────────────

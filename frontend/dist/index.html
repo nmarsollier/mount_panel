@@ -305,6 +305,26 @@ button.conn-chip {
     background: rgba(251, 191, 36, 0.10);
 }
 
+/* ═══ Mount summary (compact identity + status) ═══ */
+
+.mount-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.mount-name {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: .3px;
+    color: var(--text-title);
+}
+
+.mount-summary .status {
+    flex-shrink: 0;
+}
+
 .fan-head {
     display: flex;
     align-items: center;
@@ -503,37 +523,7 @@ button:disabled {
     box-shadow: 0 0 12px var(--accent-glow);
 }
 
-/* ═══ Manual Slew ═══ */
-
-.slew-layout {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-}
-
-.slew-controls {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    flex: 1;
-}
-
-.slew-field {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.slew-field label {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    color: var(--text-dim);
-    min-width: 58px;
-    text-align: right;
-}
-
-/* ═══ Joystick (Move Axis) ═══ */
+/* ═══ Joystick (Move Axis + Manual Slew) ═══ */
 
 .joy-layout {
     display: flex;
@@ -554,44 +544,30 @@ button:disabled {
     color: var(--text-dim);
 }
 
-/* ═══ Slew to Coordinates ═══ */
-
-.slew-coords {
-    display: flex;
-    align-items: flex-end;
-    gap: 12px;
-    flex-wrap: wrap;
+.joy-speed input {
+    width: 64px;
 }
 
-.slew-coords .slew-field {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-}
+/* ═══ Slew to Coordinates (single-row) ═══ */
 
-.slew-coords .slew-field label {
-    text-align: left;
-    min-width: 0;
-}
-
-.coord-fields {
+.coord-row {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 8px;
 }
 
-.coord-fields input {
-    width: 46px;
-    text-align: center;
-    padding: 6px 4px;
-    font-variant-numeric: tabular-nums;
-}
-
-.coord-sep {
+.coord-row label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
     color: var(--text-dim);
-    font-size: 13px;
-    font-weight: 600;
-    user-select: none;
+    flex-shrink: 0;
+}
+
+.coord-row input {
+    flex: 1;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
 }
 
 /* ═══ Settings ═══ */
@@ -965,8 +941,6 @@ input::placeholder {
     <nav class="tabs">
       <button x-show="mountConnected" :class="{ active: tab === 'principal' }"
         @click="tab = 'principal'">Mount</button>
-      <button x-show="mountConnected" :class="{ active: tab === 'movimiento' }"
-        @click="tab = 'movimiento'">Movement</button>
       <button x-show="mountConnected" :class="{ active: tab === 'settings' }"
         @click="tab = 'settings'">Settings</button>
       <button x-show="eaf.detected" :class="{ active: tab === 'enfoque' }" @click="tab = 'enfoque'">Focuser</button>
@@ -980,19 +954,32 @@ input::placeholder {
     <!-- ═══ Mount ═══ -->
     <section class="tab-content" x-show="tab === 'principal'">
 
-      <div class="panel">
-        <div class="panel-header"><strong>Status</strong><span class="hint" x-show="mountName" x-text="'· ' + mountName"></span></div>
-        <div class="status" :class="mountStatusClass()" x-text="mountStatusText()"></div>
+      <div class="panel mount-summary">
+        <span class="mount-name" x-text="mountName || 'Mount'"></span>
+        <span class="status" :class="mountStatusClass()" x-text="mountStatusText()"></span>
       </div>
 
-      <div class="panel">
-        <div class="panel-header"><strong>Actions</strong></div>
-        <div class="row">
-          <button class="danger" @click="stop()" :disabled="isError">STOP</button>
-          <button @click="home()" :disabled="isError">HOME</button>
-          <button @click="park()" x-show="!isParked" :disabled="isError">PARK</button>
-          <button @click="unpark()" x-show="isParked" :disabled="isError">UNPARK</button>
-          <button class="danger" @click="reset()">RESET</button>
+      <div class="panel-row">
+        <div class="panel">
+          <div class="panel-header"><strong>Actions</strong></div>
+          <div class="row">
+            <button @click="home()" :disabled="isError">HOME</button>
+            <button @click="park()" x-show="!isParked" :disabled="isError">PARK</button>
+            <button @click="unpark()" x-show="isParked" :disabled="isError">UNPARK</button>
+            <button class="danger" @click="stop()" :disabled="isError">STOP</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><strong>Tracking</strong></div>
+          <div class="row">
+            <select x-model.number="selectedTracking" class="grow">
+              <template x-for="(m, i) in trackingOptions" :key="i">
+                <option :value="i" x-text="m"></option>
+              </template>
+            </select>
+            <button class="primary" @click="setTracking()" :disabled="isError">Set</button>
+          </div>
         </div>
       </div>
 
@@ -1004,7 +991,7 @@ input::placeholder {
               <label>Speed</label>
               <select x-model.number="joySpeed">
                 <template x-for="(s, i) in moveSpeeds" :key="i">
-                  <option :value="i" x-text="s + '°/s'"></option>
+                  <option :value="i" x-text="speedLabel(i)"></option>
                 </template>
               </select>
             </div>
@@ -1028,42 +1015,23 @@ input::placeholder {
         </div>
 
         <div class="panel">
-          <div class="panel-header"><strong>Tracking</strong></div>
-          <div class="row">
-            <select x-model.number="selectedTracking" class="grow">
-              <template x-for="(m, i) in trackingOptions" :key="i">
-                <option :value="i" x-text="m"></option>
-              </template>
-            </select>
-            <button class="primary" @click="setTracking()" :disabled="isError">Set</button>
-          </div>
-        </div>
-      </div>
-
-    </section>
-
-    <!-- ═══ Movement ═══ -->
-    <section class="tab-content" x-show="tab === 'movimiento'">
-
-      <div class="panel">
-        <div class="panel-header"><strong>Manual Slew</strong></div>
-        <div class="slew-layout">
-          <div class="slew-controls">
-            <div class="slew-field">
+          <div class="panel-header"><strong>Manual Slew</strong></div>
+          <div class="joy-layout">
+            <div class="joy-speed">
               <label>Degrees</label>
               <input type="text" inputmode="decimal" x-model.number="slew.degrees">
             </div>
-          </div>
-          <div class="axis-grid">
-            <div class="axis-row">
-              <button @click="doSlew('ra', -1)" :disabled="isError" title="RA −">◀</button>
-              <span class="axis-label">RA</span>
-              <button @click="doSlew('ra', 1)" :disabled="isError" title="RA +">▶</button>
-            </div>
-            <div class="axis-row">
-              <button @click="doSlew('dec', -1)" :disabled="isError" title="DEC −">◀</button>
-              <span class="axis-label">DEC</span>
-              <button @click="doSlew('dec', 1)" :disabled="isError" title="DEC +">▶</button>
+            <div class="axis-grid">
+              <div class="axis-row">
+                <button class="joy-btn" @click="doSlew('ra', -1)" :disabled="isError" title="RA −">◀</button>
+                <span class="axis-label">RA</span>
+                <button class="joy-btn" @click="doSlew('ra', 1)" :disabled="isError" title="RA +">▶</button>
+              </div>
+              <div class="axis-row">
+                <button class="joy-btn" @click="doSlew('dec', -1)" :disabled="isError" title="DEC −">◀</button>
+                <span class="axis-label">DEC</span>
+                <button class="joy-btn" @click="doSlew('dec', 1)" :disabled="isError" title="DEC +">▶</button>
+              </div>
             </div>
           </div>
         </div>
@@ -1071,28 +1039,17 @@ input::placeholder {
 
       <div class="panel">
         <div class="panel-header"><strong>Slew to Coordinates</strong></div>
-        <div class="slew-coords">
-          <div class="slew-field">
-            <label>RA</label>
-            <div class="coord-fields">
-              <input type="text" inputmode="numeric" placeholder="HH" x-model.number="slewTarget.ra.h">
-              <span class="coord-sep">:</span>
-              <input type="text" inputmode="numeric" placeholder="MM" x-model.number="slewTarget.ra.m">
-              <span class="coord-sep">:</span>
-              <input type="text" inputmode="decimal" placeholder="SS" x-model.number="slewTarget.ra.s">
-            </div>
-          </div>
-          <div class="slew-field">
-            <label>DEC</label>
-            <div class="coord-fields">
-              <input type="text" inputmode="decimal" placeholder="±DD" x-model.number="slewTarget.dec.d">
-              <span class="coord-sep">:</span>
-              <input type="text" inputmode="numeric" placeholder="MM" x-model.number="slewTarget.dec.m">
-              <span class="coord-sep">:</span>
-              <input type="text" inputmode="decimal" placeholder="SS" x-model.number="slewTarget.dec.s">
-            </div>
-          </div>
-          <button class="primary wide" @click="doSlewToCoordinates()" :disabled="isError">SLEW</button>
+        <div class="coord-row">
+          <label>RA</label>
+          <input type="text" placeholder="HH:MM:SS" x-model="slewTarget.ra"
+            @blur="normalizeSlewField('ra')"
+            title="RA hours — sexagesimal HH:MM[:SS] or decimal hours">
+          <label>DEC</label>
+          <input type="text" placeholder="±DD:MM:SS" x-model="slewTarget.dec"
+            @blur="normalizeSlewField('dec')"
+            title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
+          <button class="primary" @click="doSlewToCoordinates()"
+            :disabled="isError || !slewCoordValid()">SLEW</button>
         </div>
       </div>
 
@@ -1444,24 +1401,89 @@ function parseLocation(d) {
     return { lat: lat, lon: lon, elev: elev };
 }
 
-/* Validate the RA/DEC slew target and convert to RA hours + DEC degrees; null when invalid. */
-function parseSlewTarget(t) {
-    const rh = t.ra.h, rm = t.ra.m, rs = t.ra.s;
-    const dd = t.dec.d, dm = t.dec.m, ds = t.dec.s;
+/* Tokenize a coordinate field into {sign, whole, min, sec, secFrac, decimal}
+ * or null. Accepts decimal (a single number) or sexagesimal — 2–3 components
+ * separated by a single colon, a single period, or one or more whitespace
+ * characters, with optional whitespace around a single punctuation separator.
+ * Repeated or malformed punctuation (`::`, `..`, `:.`) is rejected. A period is
+ * a decimal point only where a fractional-seconds component is expected. */
+function coordParts(text) {
+    if (typeof text !== 'string') return null;
+    const t = text.trim();
+    if (!t) return null;
 
-    if (isNaN(rh) || rh < 0 || rh > 23 || isNaN(rm) || rm < 0 || rm > 59 || isNaN(rs) || rs < 0 || rs >= 60) {
-        console.warn('Invalid RA — H: 0–23, M: 0–59, S: 0–59.999');
-        return null;
-    }
-    if (isNaN(dd) || dd < -180 || dd > 180 || isNaN(dm) || dm < 0 || dm > 59 || isNaN(ds) || ds < 0 || ds >= 60) {
-        console.warn('Invalid DEC — D: −180…+180, M: 0–59, S: 0–59.999');
-        return null;
+    // Decimal: a single number with at most one decimal point and no separators.
+    const dec = /^([+-]?)(\d+(?:\.\d+)?)$/.exec(t);
+    if (dec) {
+        return { sign: dec[1], whole: dec[2], decimal: true };
     }
 
-    const raHours = rh + rm / 60 + rs / 3600;
-    const absDec = Math.abs(dd) + dm / 60 + ds / 3600;
-    const decDeg = dd < 0 ? -absDec : absDec;
-    return { raHours: raHours, decDeg: decDeg };
+    // Sexagesimal: whole sep min [sep sec] [.frac], where sep is a single
+    // punctuation (with optional surrounding whitespace) or whitespace only.
+    const sex = /^([+-]?)(\d+)(?:\s*[:.]\s*|\s+)(\d+)(?:(?:\s*[:.]\s*|\s+)(\d+))?(?:\.(\d+))?$/.exec(t);
+    if (!sex) return null;
+    return {
+        sign: sex[1],
+        whole: sex[2],
+        min: sex[3],
+        sec: sex[4],
+        secFrac: sex[5],
+        decimal: false,
+    };
+}
+
+/* Parse a single RA text field (hours); null when empty, malformed or out of
+ * range. RA is in [0, 24) and is never silently wrapped (RA 24 is invalid). */
+function parseRA(s) {
+    const p = coordParts(s);
+    if (!p || p.sign === '-') return null;
+    if (p.decimal) {
+        const h = parseFloat(p.whole);
+        if (h >= 24) return null;
+        return h;
+    }
+    const h = parseInt(p.whole, 10);
+    const m = parseInt(p.min, 10);
+    const sec = p.sec == null ? 0 : parseFloat(p.sec + (p.secFrac ? '.' + p.secFrac : ''));
+    if (h >= 24 || m >= 60 || sec >= 60) return null;
+    return h + m / 60 + sec / 3600;
+}
+
+/* Parse a single DEC text field (degrees); null when empty, malformed or out of
+ * range. Signed; magnitude ≤ 90 (so minutes/seconds must be zero at the poles). */
+function parseDEC(s) {
+    const p = coordParts(s);
+    if (!p) return null;
+    if (p.decimal) {
+        const d = parseFloat(p.whole);
+        if (d > 90) return null;
+        return p.sign === '-' ? -d : d;
+    }
+    const d = parseInt(p.whole, 10);
+    const m = parseInt(p.min, 10);
+    const sec = p.sec == null ? 0 : parseFloat(p.sec + (p.secFrac ? '.' + p.secFrac : ''));
+    if (m >= 60 || sec >= 60) return null;
+    const abs = d + m / 60 + sec / 3600;
+    if (abs > 90) return null;
+    return p.sign === '-' ? -abs : abs;
+}
+
+/* Canonical colon-separated form of a valid sexagesimal field (whole/min/sec
+ * zero-padded to two digits, sign and fractional seconds preserved), or null
+ * when the field is not valid sexagesimal (decimal and invalid input are left
+ * untouched). */
+function normalizeRA(s) {
+    const p = coordParts(s);
+    if (!p || p.decimal || parseRA(s) == null) return null;
+    const sec = p.sec == null ? '00' : p.sec.padStart(2, '0') + (p.secFrac ? '.' + p.secFrac : '');
+    return p.whole.padStart(2, '0') + ':' + p.min.padStart(2, '0') + ':' + sec;
+}
+
+function normalizeDEC(s) {
+    const p = coordParts(s);
+    if (!p || p.decimal || parseDEC(s) == null) return null;
+    const sec = p.sec == null ? '00' : p.sec.padStart(2, '0') + (p.secFrac ? '.' + p.secFrac : '');
+    return p.sign + p.whole.padStart(2, '0') + ':' + p.min.padStart(2, '0') + ':' + sec;
 }
 
 /* Render a sensor reading with fixed decimals, or "—" when absent (null). */
@@ -1579,7 +1601,10 @@ function joyRate(dir, dps) {
 
 const AppLogic = {
     parseLocation: parseLocation,
-    parseSlewTarget: parseSlewTarget,
+    parseRA: parseRA,
+    parseDEC: parseDEC,
+    normalizeRA: normalizeRA,
+    normalizeDEC: normalizeDEC,
     fmt: fmt,
     fatalMessage: fatalMessage,
     disconnectedMessage: disconnectedMessage,
@@ -1627,7 +1652,11 @@ function mountApp() {
         slew: {degrees: 5},
         joySpeed: -1,        // index into moveSpeeds; set to fastest once fetched
         moveSpeeds: [],      // deg/s ladder, from capabilities
-        slewTarget: {ra: {h: 0, m: 0, s: 0}, dec: {d: 0, m: 0, s: 0}},
+        // The manual-speed ladder is the gateway-owned 2x/8x/32x/128x/256x sidereal
+        // preset (mount.capabilities.go moveAxisPresets), filtered to MaxManualDps, so
+        // ladder index i always maps to the i-th multiplier below (presentation only).
+        speedMultipliers: [2, 8, 32, 128, 256],
+        slewTarget: {ra: '', dec: ''},
         serverTracking: 'none',
         isParked: false,
         selectedTracking: null,
@@ -1745,12 +1774,6 @@ function mountApp() {
             this.run(app().Unpark());
         },
 
-        reset() {
-            if (confirm('Reboot the mount controller?')) {
-                this.run(app().Reset());
-            }
-        },
-
         setTracking() {
             this.run(app().SetTracking(this.trackingOptions[this.selectedTracking]));
         },
@@ -1780,9 +1803,27 @@ function mountApp() {
         },
 
         doSlewToCoordinates() {
-            const target = AppLogic.parseSlewTarget(this.slewTarget);
-            if (!target) return;
-            this.run(app().SlewTo(target.raHours, target.decDeg));
+            const raHours = AppLogic.parseRA(this.slewTarget.ra);
+            const decDeg = AppLogic.parseDEC(this.slewTarget.dec);
+            if (raHours == null || decDeg == null) return;
+            // Normalize both fields before slewing (same rules as blur).
+            this.normalizeSlewField('ra');
+            this.normalizeSlewField('dec');
+            this.run(app().SlewTo(raHours, decDeg));
+        },
+
+        /* SLEW is disabled while either coordinate field is invalid (or on error). */
+        slewCoordValid() {
+            return AppLogic.parseRA(this.slewTarget.ra) != null
+                && AppLogic.parseDEC(this.slewTarget.dec) != null;
+        },
+
+        /* Normalize a valid sexagesimal field to colon-separated notation on blur;
+         * decimal and invalid input are left as typed. */
+        normalizeSlewField(field) {
+            const normalize = field === 'ra' ? AppLogic.normalizeRA : AppLogic.normalizeDEC;
+            const norm = normalize(this.slewTarget[field]);
+            if (norm != null) this.slewTarget[field] = norm;
         },
 
         /* Read and validate the location draft; null when invalid. */
@@ -1845,11 +1886,17 @@ function mountApp() {
             });
         },
 
+        /* Sidereal-multiplier label for a MoveAxis ladder index (presentation only). */
+        speedLabel(i) {
+            const m = this.speedMultipliers[i];
+            return m ? m + '×' : '—';
+        },
+
         /* Move to the first visible tab when the active one's device disconnects,
          * or clear the tab entirely when nothing is connected so no section shows. */
         normalizeTab() {
             const visible = [];
-            if (this.mountConnected) visible.push('principal', 'movimiento', 'settings');
+            if (this.mountConnected) visible.push('principal', 'settings');
             if (this.eaf.detected) visible.push('enfoque');
             if (this.eaf.fan_detected) visible.push('fan');
             if (this.eaf.amb_detected) visible.push('ambiente', 'vibraciones');

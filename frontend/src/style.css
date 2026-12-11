@@ -296,6 +296,26 @@ button.conn-chip {
     background: rgba(251, 191, 36, 0.10);
 }
 
+/* ═══ Mount summary (compact identity + status) ═══ */
+
+.mount-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.mount-name {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: .3px;
+    color: var(--text-title);
+}
+
+.mount-summary .status {
+    flex-shrink: 0;
+}
+
 .fan-head {
     display: flex;
     align-items: center;
@@ -494,37 +514,7 @@ button:disabled {
     box-shadow: 0 0 12px var(--accent-glow);
 }
 
-/* ═══ Manual Slew ═══ */
-
-.slew-layout {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-}
-
-.slew-controls {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    flex: 1;
-}
-
-.slew-field {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.slew-field label {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    color: var(--text-dim);
-    min-width: 58px;
-    text-align: right;
-}
-
-/* ═══ Joystick (Move Axis) ═══ */
+/* ═══ Joystick (Move Axis + Manual Slew) ═══ */
 
 .joy-layout {
     display: flex;
@@ -545,44 +535,30 @@ button:disabled {
     color: var(--text-dim);
 }
 
-/* ═══ Slew to Coordinates ═══ */
-
-.slew-coords {
-    display: flex;
-    align-items: flex-end;
-    gap: 12px;
-    flex-wrap: wrap;
+.joy-speed input {
+    width: 64px;
 }
 
-.slew-coords .slew-field {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-}
+/* ═══ Slew to Coordinates (single-row) ═══ */
 
-.slew-coords .slew-field label {
-    text-align: left;
-    min-width: 0;
-}
-
-.coord-fields {
+.coord-row {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 8px;
 }
 
-.coord-fields input {
-    width: 46px;
-    text-align: center;
-    padding: 6px 4px;
-    font-variant-numeric: tabular-nums;
-}
-
-.coord-sep {
+.coord-row label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
     color: var(--text-dim);
-    font-size: 13px;
-    font-weight: 600;
-    user-select: none;
+    flex-shrink: 0;
+}
+
+.coord-row input {
+    flex: 1;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
 }
 
 /* ═══ Settings ═══ */

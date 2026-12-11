@@ -23,24 +23,89 @@ function parseLocation(d) {
     return { lat: lat, lon: lon, elev: elev };
 }
 
-/* Validate the RA/DEC slew target and convert to RA hours + DEC degrees; null when invalid. */
-function parseSlewTarget(t) {
-    const rh = t.ra.h, rm = t.ra.m, rs = t.ra.s;
-    const dd = t.dec.d, dm = t.dec.m, ds = t.dec.s;
+/* Tokenize a coordinate field into {sign, whole, min, sec, secFrac, decimal}
+ * or null. Accepts decimal (a single number) or sexagesimal — 2–3 components
+ * separated by a single colon, a single period, or one or more whitespace
+ * characters, with optional whitespace around a single punctuation separator.
+ * Repeated or malformed punctuation (`::`, `..`, `:.`) is rejected. A period is
+ * a decimal point only where a fractional-seconds component is expected. */
+function coordParts(text) {
+    if (typeof text !== 'string') return null;
+    const t = text.trim();
+    if (!t) return null;
 
-    if (isNaN(rh) || rh < 0 || rh > 23 || isNaN(rm) || rm < 0 || rm > 59 || isNaN(rs) || rs < 0 || rs >= 60) {
-        console.warn('Invalid RA — H: 0–23, M: 0–59, S: 0–59.999');
-        return null;
-    }
-    if (isNaN(dd) || dd < -180 || dd > 180 || isNaN(dm) || dm < 0 || dm > 59 || isNaN(ds) || ds < 0 || ds >= 60) {
-        console.warn('Invalid DEC — D: −180…+180, M: 0–59, S: 0–59.999');
-        return null;
+    // Decimal: a single number with at most one decimal point and no separators.
+    const dec = /^([+-]?)(\d+(?:\.\d+)?)$/.exec(t);
+    if (dec) {
+        return { sign: dec[1], whole: dec[2], decimal: true };
     }
 
-    const raHours = rh + rm / 60 + rs / 3600;
-    const absDec = Math.abs(dd) + dm / 60 + ds / 3600;
-    const decDeg = dd < 0 ? -absDec : absDec;
-    return { raHours: raHours, decDeg: decDeg };
+    // Sexagesimal: whole sep min [sep sec] [.frac], where sep is a single
+    // punctuation (with optional surrounding whitespace) or whitespace only.
+    const sex = /^([+-]?)(\d+)(?:\s*[:.]\s*|\s+)(\d+)(?:(?:\s*[:.]\s*|\s+)(\d+))?(?:\.(\d+))?$/.exec(t);
+    if (!sex) return null;
+    return {
+        sign: sex[1],
+        whole: sex[2],
+        min: sex[3],
+        sec: sex[4],
+        secFrac: sex[5],
+        decimal: false,
+    };
+}
+
+/* Parse a single RA text field (hours); null when empty, malformed or out of
+ * range. RA is in [0, 24) and is never silently wrapped (RA 24 is invalid). */
+function parseRA(s) {
+    const p = coordParts(s);
+    if (!p || p.sign === '-') return null;
+    if (p.decimal) {
+        const h = parseFloat(p.whole);
+        if (h >= 24) return null;
+        return h;
+    }
+    const h = parseInt(p.whole, 10);
+    const m = parseInt(p.min, 10);
+    const sec = p.sec == null ? 0 : parseFloat(p.sec + (p.secFrac ? '.' + p.secFrac : ''));
+    if (h >= 24 || m >= 60 || sec >= 60) return null;
+    return h + m / 60 + sec / 3600;
+}
+
+/* Parse a single DEC text field (degrees); null when empty, malformed or out of
+ * range. Signed; magnitude ≤ 90 (so minutes/seconds must be zero at the poles). */
+function parseDEC(s) {
+    const p = coordParts(s);
+    if (!p) return null;
+    if (p.decimal) {
+        const d = parseFloat(p.whole);
+        if (d > 90) return null;
+        return p.sign === '-' ? -d : d;
+    }
+    const d = parseInt(p.whole, 10);
+    const m = parseInt(p.min, 10);
+    const sec = p.sec == null ? 0 : parseFloat(p.sec + (p.secFrac ? '.' + p.secFrac : ''));
+    if (m >= 60 || sec >= 60) return null;
+    const abs = d + m / 60 + sec / 3600;
+    if (abs > 90) return null;
+    return p.sign === '-' ? -abs : abs;
+}
+
+/* Canonical colon-separated form of a valid sexagesimal field (whole/min/sec
+ * zero-padded to two digits, sign and fractional seconds preserved), or null
+ * when the field is not valid sexagesimal (decimal and invalid input are left
+ * untouched). */
+function normalizeRA(s) {
+    const p = coordParts(s);
+    if (!p || p.decimal || parseRA(s) == null) return null;
+    const sec = p.sec == null ? '00' : p.sec.padStart(2, '0') + (p.secFrac ? '.' + p.secFrac : '');
+    return p.whole.padStart(2, '0') + ':' + p.min.padStart(2, '0') + ':' + sec;
+}
+
+function normalizeDEC(s) {
+    const p = coordParts(s);
+    if (!p || p.decimal || parseDEC(s) == null) return null;
+    const sec = p.sec == null ? '00' : p.sec.padStart(2, '0') + (p.secFrac ? '.' + p.secFrac : '');
+    return p.sign + p.whole.padStart(2, '0') + ':' + p.min.padStart(2, '0') + ':' + sec;
 }
 
 /* Render a sensor reading with fixed decimals, or "—" when absent (null). */
@@ -158,7 +223,10 @@ function joyRate(dir, dps) {
 
 const AppLogic = {
     parseLocation: parseLocation,
-    parseSlewTarget: parseSlewTarget,
+    parseRA: parseRA,
+    parseDEC: parseDEC,
+    normalizeRA: normalizeRA,
+    normalizeDEC: normalizeDEC,
     fmt: fmt,
     fatalMessage: fatalMessage,
     disconnectedMessage: disconnectedMessage,
