@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/fanproto"
+	"github.com/nmarsollier/mount_panel/internal/ports"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
@@ -93,14 +94,25 @@ func NewForTest(conn *fanproto.Client, bootID, speedMin, speedMax, rpmMin, rpmMa
 func Init() {
 	once.Do(func() {
 		inst = &Fan{state: statecache.New[*fanproto.StateResponse]()}
-		go inst.Connect()
+		go inst.connectStartup()
 	})
 }
 
-// Connect makes a single attempt to open and verify the fan controller. It is a
-// no-op when the link is already up or a connection attempt is in flight, and
-// returns the error when the attempt fails.
+// Connect makes a single manual attempt to open and verify the fan controller. It
+// is a no-op when the link is already up or a connection attempt is in flight,
+// and returns the error when the attempt fails.
 func (f *Fan) Connect() error {
+	return f.connect("manual")
+}
+
+// connectStartup performs the automatic connection attempt made at Init.
+func (f *Fan) connectStartup() {
+	_ = f.connect("startup")
+}
+
+// connect makes a single attempt to open and verify the fan controller; source
+// labels the trigger (startup vs manual) for the discovery diagnostics.
+func (f *Fan) connect(source string) error {
 	f.mu.Lock()
 	if f.conn != nil || f.connecting {
 		f.mu.Unlock()
@@ -113,6 +125,8 @@ func (f *Fan) Connect() error {
 		f.connecting = false
 		f.mu.Unlock()
 	}()
+
+	log.Printf("[USB01] FAN: %s connection attempt", source)
 
 	c, err := f.tryConnect()
 	if err != nil {
@@ -150,7 +164,8 @@ func (f *Fan) watch(c *fanproto.Client) {
 // tryConnect opens the serial link (handshake) and completes the session
 // initialization (FAN05).
 func (f *Fan) tryConnect() (*fanproto.Client, error) {
-	c, err := fanproto.Detect()
+	preferred := ports.Remembered(ports.Fan)
+	c, err := fanproto.Detect(preferred)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +175,12 @@ func (f *Fan) tryConnect() (*fanproto.Client, error) {
 		return nil, err
 	}
 
-	log.Printf("INFO FAN: connected on %s boot=%s", c.PortName(), proto.BootIDHex(c.Identity().BootID))
+	via := "discovery"
+	if preferred != "" && c.PortName() == preferred {
+		via = "remembered port"
+	}
+	log.Printf("[USB01] FAN: connected on %s boot=%s via %s", c.PortName(), proto.BootIDHex(c.Identity().BootID), via)
+	ports.RememberConnected("FAN", ports.Fan, c.PortName(), preferred)
 	return c, nil
 }
 

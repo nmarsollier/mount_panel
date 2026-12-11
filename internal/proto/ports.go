@@ -18,14 +18,17 @@ var DetectMu sync.Mutex
 // if the probe does not match the expected device.
 var portOwners sync.Map // port name -> struct{}{}
 
-// ClaimPort marks a serial port as owned by a client. It reports false when
-// another client already owns it, so the other detector skips it.
+// ClaimPort marks a serial port as owned by a client, keyed by its canonical
+// physical identity. It reports false when another client already owns it, so
+// the other detector skips it.
 func ClaimPort(name string) bool {
+	name = canonicalPort(name)
 	_, loaded := portOwners.LoadOrStore(name, struct{}{})
 	return !loaded
 }
 
-// ReleasePort frees a serial port so it can be detected again.
+// ReleasePort frees a serial port, keyed by its canonical physical identity, so
+// it can be detected again.
 func ReleasePort(name string) {
-	portOwners.Delete(name)
+	portOwners.Delete(canonicalPort(name))
 }

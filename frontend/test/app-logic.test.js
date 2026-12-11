@@ -414,6 +414,41 @@ test('doSlewToCoordinates normalizes both fields before slewing', async () => {
     assert.strictEqual(a.slewTarget.dec, '-60:30:00');
 });
 
+// ── UI01: disconnect confirmation ─────────────────────────────────────
+
+test('UI01: disconnect requires confirmation; connect is immediate', () => {
+    const h = mountAppHarness({
+        ConnectMount: () => Promise.resolve(),
+        DisconnectMount: () => Promise.resolve(),
+        Status: () => Promise.resolve({}),
+        EAFStatus: () => Promise.resolve({}),
+    });
+    const a = h.mount;
+
+    // Connected: toggle opens the confirmation and does not disconnect yet.
+    a.mountConnected = true;
+    a.toggleMount();
+    assert.deepStrictEqual(a.pendingDisconnect, { device: 'mount', label: 'Mount' });
+    assert.strictEqual(h.calls.DisconnectMount.length, 0);
+
+    // Cancel clears the confirmation without disconnecting.
+    a.cancelDisconnect();
+    assert.strictEqual(a.pendingDisconnect, null);
+    assert.strictEqual(h.calls.DisconnectMount.length, 0);
+
+    // Confirm performs the disconnect and clears the confirmation.
+    a.toggleMount();
+    a.doDisconnect();
+    assert.strictEqual(a.pendingDisconnect, null);
+    assert.strictEqual(h.calls.DisconnectMount.length, 1);
+
+    // Disconnected: toggle connects immediately, no confirmation.
+    a.mountConnected = false;
+    a.toggleMount();
+    assert.strictEqual(a.pendingDisconnect, null);
+    assert.strictEqual(h.calls.ConnectMount.length, 1);
+});
+
 // ── focuser / EAF event and error handling ────────────────────────────
 
 test('eafStatusText reflects detection, fault, disabled and moving', () => {

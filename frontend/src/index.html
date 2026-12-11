@@ -498,6 +498,22 @@
 
     </section>
 
+    <!-- ═══ Disconnect confirmation (UI01) ═══ -->
+    <div class="modal-overlay" x-show="pendingDisconnect" @keydown.escape="cancelDisconnect()"
+      @click.self="cancelDisconnect()">
+      <div class="modal"
+        x-effect="if (pendingDisconnect) $nextTick(() => $refs.cancelBtn && $refs.cancelBtn.focus())">
+        <div class="modal-header"><strong>Disconnect device</strong></div>
+        <div class="modal-body">
+          Disconnect the <b x-text="pendingDisconnect ? pendingDisconnect.label : ''"></b> device?
+        </div>
+        <div class="modal-actions">
+          <button x-ref="cancelBtn" @click="cancelDisconnect()">Cancel</button>
+          <button class="danger" @click="doDisconnect()">Disconnect</button>
+        </div>
+      </div>
+    </div>
+
   </div>
 
   <!--INLINE_JS-->

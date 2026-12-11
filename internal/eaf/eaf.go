@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/eafproto"
+	"github.com/nmarsollier/mount_panel/internal/ports"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
@@ -94,14 +95,25 @@ func NewForTest(conn *eafproto.Client, bootID uint32, minCounter, maxCounter int
 func Init() {
 	once.Do(func() {
 		inst = &EAF{stateCache: statecache.New[*eafproto.StateResponse]()}
-		go inst.Connect()
+		go inst.connectStartup()
 	})
 }
 
-// Connect makes a single attempt to open and verify the focuser controller. It
-// is a no-op when the link is already up or a connection attempt is in flight,
+// Connect makes a single manual attempt to open and verify the focuser controller.
+// It is a no-op when the link is already up or a connection attempt is in flight,
 // and returns the error when the attempt fails.
 func (e *EAF) Connect() error {
+	return e.connect("manual")
+}
+
+// connectStartup performs the automatic connection attempt made at Init.
+func (e *EAF) connectStartup() {
+	_ = e.connect("startup")
+}
+
+// connect makes a single attempt to open and verify the focuser controller; source
+// labels the trigger (startup vs manual) for the discovery diagnostics.
+func (e *EAF) connect(source string) error {
 	e.mu.Lock()
 	if e.conn != nil || e.connecting {
 		e.mu.Unlock()
@@ -114,6 +126,8 @@ func (e *EAF) Connect() error {
 		e.connecting = false
 		e.mu.Unlock()
 	}()
+
+	log.Printf("[USB01] EAF: %s connection attempt", source)
 
 	c, err := e.tryConnect()
 	if err != nil {
@@ -151,7 +165,8 @@ func (e *EAF) watch(c *eafproto.Client) {
 // tryConnect opens the serial link (handshake) and completes the session
 // initialization (capabilities + state + boot identity).
 func (e *EAF) tryConnect() (*eafproto.Client, error) {
-	c, err := eafproto.Detect()
+	preferred := ports.Remembered(ports.EAF)
+	c, err := eafproto.Detect(preferred)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +176,12 @@ func (e *EAF) tryConnect() (*eafproto.Client, error) {
 		return nil, err
 	}
 
-	log.Printf("INFO EAF: connected on %s boot=%s", c.PortName(), proto.BootIDHex(c.Identity().BootID))
+	via := "discovery"
+	if preferred != "" && c.PortName() == preferred {
+		via = "remembered port"
+	}
+	log.Printf("[USB01] EAF: connected on %s boot=%s via %s", c.PortName(), proto.BootIDHex(c.Identity().BootID), via)
+	ports.RememberConnected("EAF", ports.EAF, c.PortName(), preferred)
 	return c, nil
 }
 

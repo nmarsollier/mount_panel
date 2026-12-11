@@ -64,12 +64,12 @@ initiative out of order.
 | AST02   | Multi-point alignment model | AST01 | Pending |
 | AST04   | Comet tracking | — | Pending |
 | AST05   | Satellites and ISS (incl. "Tracking ISS v2" dynamic satellite tracking) | MA08 | Pending |
-| USB01   | Persistent serial-port discovery optimization | — | Proposed (post-ASTRO01); not implemented |
-| UI01    | Device disconnection confirmation | — | Proposed (post-ASTRO01); not implemented |
-| UI02    | Sidereal multiplier speed labels | — | Proposed (post-ASTRO01); not implemented |
-| UI03    | Compact mount identity and status | — | Proposed (post-ASTRO01); not implemented |
-| UI04    | Merge Mount and Movement tabs | — | Proposed (post-ASTRO01); not implemented |
-| UI04.1  | Compact coordinate entry | UI04 | Proposed (post-ASTRO01); not implemented |
+| USB01   | Persistent serial-port discovery optimization | — | Implemented (CP0 + CP1 + final validation) — owner-reported functional validation; formal closure pending independent review (see `analysis/USB01_CP0_DESIGN.md`) |
+| UI01    | Device disconnection confirmation | — | Implemented — owner validation pending (not owner-accepted) |
+| UI02    | Sidereal multiplier speed labels | — | Implemented (presentation) — folded into UI04, owner-accepted |
+| UI03    | Compact mount identity and status | — | Implemented (presentation) — folded into UI04, owner-accepted |
+| UI04    | Merge Mount and Movement tabs | — | Implemented — owner functionally accepted (see `analysis/UI04_CP0_DESIGN.md`) |
+| UI04.1  | Compact coordinate entry | UI04 | Implemented — owner functionally accepted |
 | AST06   | Bright-star catalog (local ~20 stars) | — | Proposed (post-ASTRO01); identifier provisional — the requested `AST02` label conflicts with the existing "Multi-point alignment model" |
 
 ## Post-ASTRO01 backlog (owner-approved functional requirements, not implemented)
@@ -144,9 +144,10 @@ must not delay current roadmap commitments.
 (Stages A/B/C + qualitative Stage D) and ASTRO01.9 (documentation consolidation) are all accepted and
 closed, with final independent review and owner acceptance approved. The consolidated baseline is
 firmware commit `2fb709477886e291d1cf7d1149a7fb6a51dfcc44` and gateway commit
-`66e01f6e2b0621f6a844fd695f19040399fcacc5`. The post-ASTRO01 backlog is registered above and is not
-begun; the owner will commit the final documentation and merge `extract_maths` into `main` (not yet
-performed). See [`ASTRO01_CLOSURE_REPORT.md`](mount_firmware/docs/ASTRO01_CLOSURE_REPORT.md).
+`66e01f6e2b0621f6a844fd695f19040399fcacc5`. The post-ASTRO01 backlog is registered above and was
+not begun at closure; the final documentation commit and the `extract_maths` → `main` merge have
+since been completed and pushed by the owner. See
+[`ASTRO01_CLOSURE_REPORT.md`](mount_firmware/docs/ASTRO01_CLOSURE_REPORT.md).
 
 Historical checkpoint narrative (preserved):
 
@@ -233,11 +234,16 @@ authorization timing. Quantitative physical characterization (measurement method
 instrumentation, uncertainty and a reproducible baseline) is future work, not yet performed.
 
 **Next action.** **ASTRO01 is complete and formally closed** (ASTRO01.7.7, ASTRO01.8 and ASTRO01.9
-all accepted and closed). The owner will commit the final documentation changes in both repositories
-and merge the `extract_maths` branches into `main` (not yet performed). The post-ASTRO01 backlog
-(USB01, UI01–UI04/UI04.1, AST06) is registered but not begun; the coordinated operational release
-certification (ASTRO01.7.6) and the outstanding quantitative physical characterization remain
-deferred.
+all accepted and closed), and the final documentation commit plus the `extract_maths` → `main` merge
+have since been completed and pushed by the owner. **UI04/UI04.1 are implemented and owner
+functionally accepted**, with the UI02 sidereal-speed-label and UI03 compact-status presentations
+folded in — see [`analysis/UI04_CP0_DESIGN.md`](analysis/UI04_CP0_DESIGN.md). **USB01 is implemented
+(CP0 + CP1 + final validation) and owner-reported functionally valid; formal closure remains pending
+independent review.** **UI01 (device-disconnection confirmation) is implemented; owner validation is
+pending.** Neither is marked accepted or closed — see
+[`analysis/USB01_CP0_DESIGN.md`](analysis/USB01_CP0_DESIGN.md). The remaining post-ASTRO01 backlog
+(AST06) is registered but not begun. The coordinated operational release certification (ASTRO01.7.6)
+and the outstanding quantitative physical characterization remain deferred.
 
 ## Historical and normative references
 

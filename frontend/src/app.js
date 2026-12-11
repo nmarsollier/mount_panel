@@ -44,6 +44,7 @@ function mountApp() {
         mountMoving: false,
         vibHover: null,
         tempHover: null,
+        pendingDisconnect: null,  // { device, label } while a disconnect confirmation is open
 
         /* Run a binding promise and refresh status. */
         run(promise) {
@@ -106,33 +107,65 @@ function mountApp() {
             this.run(app().Home());
         },
 
-        /* Header chips toggle the connection: connect when down, disconnect when up. */
+        /* Header chips toggle the connection: connect when down (immediate),
+         * disconnect when up (requires confirmation identifying the device, UI01). */
         toggleMount() {
             if (this.mountConnected) {
-                this.run(app().DisconnectMount());
+                this.confirmDisconnect('mount', 'Mount');
             } else {
                 this.run(app().ConnectMount());
             }
         },
         toggleEAF() {
             if (this.eaf.detected) {
-                this.run(app().DisconnectEAF());
+                this.confirmDisconnect('eaf', 'EAF');
             } else {
                 this.run(app().ConnectEAF());
             }
         },
         toggleFan() {
             if (this.eaf.fan_detected) {
-                this.run(app().DisconnectFan());
+                this.confirmDisconnect('fan', 'Fan');
             } else {
                 this.run(app().ConnectFan());
             }
         },
         toggleAmb() {
             if (this.eaf.amb_detected) {
-                this.run(app().DisconnectAmb());
+                this.confirmDisconnect('amb', 'AMB');
             } else {
                 this.run(app().ConnectAmb());
+            }
+        },
+
+        /* Open the disconnect confirmation for a device. */
+        confirmDisconnect(device, label) {
+            this.pendingDisconnect = { device, label };
+        },
+
+        /* Dismiss the confirmation without disconnecting (safe default). */
+        cancelDisconnect() {
+            this.pendingDisconnect = null;
+        },
+
+        /* Confirm the pending disconnect. */
+        doDisconnect() {
+            const p = this.pendingDisconnect;
+            this.pendingDisconnect = null;
+            if (!p) return;
+            switch (p.device) {
+                case 'mount':
+                    this.run(app().DisconnectMount());
+                    break;
+                case 'eaf':
+                    this.run(app().DisconnectEAF());
+                    break;
+                case 'fan':
+                    this.run(app().DisconnectFan());
+                    break;
+                case 'amb':
+                    this.run(app().DisconnectAmb());
+                    break;
             }
         },
         park() {

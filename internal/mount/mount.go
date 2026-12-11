@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
+	"github.com/nmarsollier/mount_panel/internal/ports"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
 
@@ -156,7 +157,7 @@ func Init() {
 		if cfg.SiteElevation != nil {
 			inst.site.elevation = *cfg.SiteElevation
 		}
-		go inst.Connect()
+		go inst.connectStartup()
 	})
 }
 
@@ -175,9 +176,20 @@ func NewForTest(conn *mountproto.Client, bootID uint32, meridianFlip bool, caps 
 	}
 }
 
-// Connect makes a single attempt to open and verify the mount. The whole attempt
-// (handshake and capabilities) is one opMu-serialized operation boundary.
+// Connect makes a single manual attempt to open and verify the mount. The whole
+// attempt (handshake and capabilities) is one opMu-serialized operation boundary.
 func (m *Mount) Connect() error {
+	return m.connect("manual")
+}
+
+// connectStartup performs the automatic connection attempt made at Init.
+func (m *Mount) connectStartup() {
+	_ = m.connect("startup")
+}
+
+// connect makes a single attempt to open and verify the mount; source labels the
+// trigger (startup vs manual) for the discovery diagnostics.
+func (m *Mount) connect(source string) error {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
 
@@ -193,6 +205,8 @@ func (m *Mount) Connect() error {
 		m.connecting = false
 		m.mu.Unlock()
 	}()
+
+	log.Printf("[USB01] Mount: %s connection attempt", source)
 
 	c, err := m.tryConnect()
 	if err != nil {
@@ -229,7 +243,8 @@ func (m *Mount) watch(c *mountproto.Client) {
 
 // tryConnect opens and verifies the mount.
 func (m *Mount) tryConnect() (*mountproto.Client, error) {
-	c, err := mountproto.Detect()
+	preferred := ports.Remembered(ports.Mount)
+	c, err := mountproto.Detect(preferred)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +265,12 @@ func (m *Mount) tryConnect() (*mountproto.Client, error) {
 	m.caps = caps
 	m.mu.Unlock()
 
-	log.Printf("INFO Mount: connected on %s", c.PortName())
+	via := "discovery"
+	if preferred != "" && c.PortName() == preferred {
+		via = "remembered port"
+	}
+	log.Printf("[USB01] Mount: connected on %s via %s", c.PortName(), via)
+	ports.RememberConnected("Mount", ports.Mount, c.PortName(), preferred)
 	return c, nil
 }
 

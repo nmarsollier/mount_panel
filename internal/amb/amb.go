@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/ambproto"
+	"github.com/nmarsollier/mount_panel/internal/ports"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
@@ -100,14 +101,25 @@ func Init() {
 			stateVibration:   statecache.New[*ambproto.VibrationResponse](),
 			stateOrientation: statecache.New[*ambproto.OrientationResponse](),
 		}
-		go inst.Connect()
+		go inst.connectStartup()
 	})
 }
 
-// Connect makes a single attempt to open and verify the ambient module. It
+// Connect makes a single manual attempt to open and verify the ambient module. It
 // is a no-op when the link is already up or a connection attempt is in flight,
 // and returns the error when the attempt fails.
 func (t *Amb) Connect() error {
+	return t.connect("manual")
+}
+
+// connectStartup performs the automatic connection attempt made at Init.
+func (t *Amb) connectStartup() {
+	_ = t.connect("startup")
+}
+
+// connect makes a single attempt to open and verify the ambient module; source
+// labels the trigger (startup vs manual) for the discovery diagnostics.
+func (t *Amb) connect(source string) error {
 	t.mu.Lock()
 	if t.conn != nil || t.connecting {
 		t.mu.Unlock()
@@ -120,6 +132,8 @@ func (t *Amb) Connect() error {
 		t.connecting = false
 		t.mu.Unlock()
 	}()
+
+	log.Printf("[USB01] AMB: %s connection attempt", source)
 
 	c, err := t.tryConnect()
 	if err != nil {
@@ -158,7 +172,8 @@ func (t *Amb) watch(c *ambproto.Client) {
 // initialization (a non-destructive STATE_DEVICE read that confirms the boot
 // identity).
 func (t *Amb) tryConnect() (*ambproto.Client, error) {
-	c, err := ambproto.Detect()
+	preferred := ports.Remembered(ports.Amb)
+	c, err := ambproto.Detect(preferred)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +183,12 @@ func (t *Amb) tryConnect() (*ambproto.Client, error) {
 		return nil, err
 	}
 
-	log.Printf("INFO AMB: connected on %s boot=%s", c.PortName(), proto.BootIDHex(c.Identity().BootID))
+	via := "discovery"
+	if preferred != "" && c.PortName() == preferred {
+		via = "remembered port"
+	}
+	log.Printf("[USB01] AMB: connected on %s boot=%s via %s", c.PortName(), proto.BootIDHex(c.Identity().BootID), via)
+	ports.RememberConnected("AMB", ports.Amb, c.PortName(), preferred)
 	return c, nil
 }
 
