@@ -1,8 +1,7 @@
 # USB01 — Persistent serial-port discovery optimization: CP0 design
 
-**Status:** CP0 design (approved) → **CP1 implemented** → **final validation complete**. The owner
-has reported successful functional validation ("everything appears to work correctly"). Formal
-closure remains pending independent review of this delivery. Not marked accepted or closed.
+**Status:** CP0 design (approved) → **CP1 implemented** → **final validation complete** →
+**owner-accepted and closed.**
 
 **Authorization:** the owner has approved USB01. Scope is strictly a discovery-order optimization
 plus a persistent per-device port preference. No firmware, protocol, backend motion logic or
@@ -201,7 +200,7 @@ does not touch `ports`) and is not unit-testable via the `NewForTest` seam, whic
 `tryConnect`.
 
 **R05 — documentation.** ROADMAP now records the completed `extract_maths` → `main` merge/push and
-the USB01 status (implemented, pending review and owner hardware acceptance; not accepted/closed).
+the USB01 status as implemented (owner acceptance and closure were recorded later — §12).
 
 ## 11. R06/R07 discovery simplification (testing deferred to final validation)
 
@@ -241,10 +240,10 @@ evidence.
 
 ## 12. Final validation and closure record
 
-**Owner-reported validation.** The owner completed functional validation and reports the
-implementation appears to work correctly. The independent static review accepts the essential
-implementation (direct remembered-port probing, shared `tryCandidate`, persistent preferences, and
-canonical serial-port ownership). Formal closure remains pending independent review of this delivery.
+**Owner acceptance and closure.** The owner completed functional validation, reports the
+implementation appears to work correctly, and has accepted and closed the initiative. The independent
+static review accepts the essential implementation (direct remembered-port probing, shared
+`tryCandidate`, persistent preferences, and canonical serial-port ownership).
 
 **Observed EAF startup incident (preserved).** During validation, re-plugging the EAF produced a
 transient USB identity: at startup the EAF's normal port `/dev/cu.usbmodem4` was absent and a
@@ -267,5 +266,4 @@ persisted dial-in alias opens that same endpoint. `preferredFirst` and its test 
 `go test -race ./...` all pass; frontend `node --test` passes 41/41.
 
 **UI01 (distinct scope).** The cumulative patch also includes UI01 device-disconnection confirmation
-(frontend only). Its ROADMAP status is "implemented, owner validation pending"; it is not
-owner-accepted.
+(frontend only). It is implemented and owner-accepted.

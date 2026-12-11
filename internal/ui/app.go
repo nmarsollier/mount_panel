@@ -28,6 +28,12 @@ func (a *App) Status() mount.Status {
 	return mount.Get().Status()
 }
 
+// BrightStars returns the AST06 bright-star catalog filtered and ordered for the
+// configured observation site, for the focusing target selector.
+func (a *App) BrightStars() ([]mount.BrightStar, error) {
+	return mount.Get().BrightStars()
+}
+
 // ConnectMount makes a single manual connection attempt to the mount.
 func (a *App) ConnectMount() error {
 	return mount.Get().Connect()

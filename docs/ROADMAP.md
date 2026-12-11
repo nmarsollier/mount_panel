@@ -64,19 +64,21 @@ initiative out of order.
 | AST02   | Multi-point alignment model | AST01 | Pending |
 | AST04   | Comet tracking | — | Pending |
 | AST05   | Satellites and ISS (incl. "Tracking ISS v2" dynamic satellite tracking) | MA08 | Pending |
-| USB01   | Persistent serial-port discovery optimization | — | Implemented (CP0 + CP1 + final validation) — owner-reported functional validation; formal closure pending independent review (see `analysis/USB01_CP0_DESIGN.md`) |
-| UI01    | Device disconnection confirmation | — | Implemented — owner validation pending (not owner-accepted) |
+| USB01   | Persistent serial-port discovery optimization | — | Implemented — owner-accepted and closed (see `analysis/USB01_CP0_DESIGN.md`) |
+| UI01    | Device disconnection confirmation | — | Implemented — owner-accepted and closed |
 | UI02    | Sidereal multiplier speed labels | — | Implemented (presentation) — folded into UI04, owner-accepted |
 | UI03    | Compact mount identity and status | — | Implemented (presentation) — folded into UI04, owner-accepted |
 | UI04    | Merge Mount and Movement tabs | — | Implemented — owner functionally accepted (see `analysis/UI04_CP0_DESIGN.md`) |
 | UI04.1  | Compact coordinate entry | UI04 | Implemented — owner functionally accepted |
-| AST06   | Bright-star catalog (local ~20 stars) | — | Proposed (post-ASTRO01); identifier provisional — the requested `AST02` label conflicts with the existing "Multi-point alignment model" |
+| AST06   | Bright-star catalog (38 stars, focusing) | — | Implemented — owner-accepted and closed (see `analysis/AST06_DESIGN.md`) |
 
-## Post-ASTRO01 backlog (owner-approved functional requirements, not implemented)
+## Post-ASTRO01 initiatives
 
-The following requirements are preserved for future implementation. None is part of ASTRO01 and none
-may be implemented during ASTRO01.9. `AST06` remains a proposed non-conflicting identifier until the
-owner confirms it (the existing `AST02` is the multi-point alignment model).
+The requirements below were the post-ASTRO01 backlog. USB01, UI01, UI02, UI03, UI04, UI04.1 and
+AST06 are implemented, owner-accepted and closed. None is part of ASTRO01 and none was implemented
+during ASTRO01.9. `AST06` is the owner-approved identifier for the bright-star catalog (the existing
+`AST02`
+is the multi-point alignment model).
 
 ### USB01 — Persistent serial-port discovery optimization
 
@@ -128,15 +130,15 @@ initiate unintended movement; disable SLEW while coordinates are invalid. Reuse 
 coordinate-validation and movement path; finalize the accepted input grammar during the future
 implementation design review.
 
-### AST06 — Bright-star catalog (longer-term)
+### AST06 — Bright-star catalog (focusing)
 
-Provide a small local catalog of approximately twenty bright reference stars, integrated into Slew to
-Coordinates. Selecting a star fills the existing RA/DEC fields but never initiates movement (movement
-requires an explicit SLEW action). Evaluate ordering by hour angle and visibility from the configured
-observation site, and account for coordinate epoch, reference system and applicable astronomical
-transformations. Avoid large catalogs and external dependencies. Future extensions may evaluate Sync
-and N.I.N.A. integration (exploratory, not an approved implementation commitment). Lower priority;
-must not delay current roadmap commitments.
+A fixed local catalog of 38 named bright stars (20 southern, 18 northern) for focusing-target
+selection, integrated into Slew to Coordinates. Selecting a star fills the existing RA/DEC fields but
+never initiates movement (movement requires an explicit SLEW action). Catalog coordinates are ICRS
+J2000.0 (SIMBAD / Yale Bright Star Catalogue), precessed to mean-of-date with proper motion for the
+nearby high-proper-motion stars; filtering (≥30° altitude) and ordering (hemisphere/meridian
+preference, then brightness, then altitude) run in the gateway. Implemented independently of MA09,
+AST01 and AST02; no Sync, alignment, autofocus or new Alpaca commands.
 
 ## Current checkpoint
 
@@ -237,13 +239,13 @@ instrumentation, uncertainty and a reproducible baseline) is future work, not ye
 all accepted and closed), and the final documentation commit plus the `extract_maths` → `main` merge
 have since been completed and pushed by the owner. **UI04/UI04.1 are implemented and owner
 functionally accepted**, with the UI02 sidereal-speed-label and UI03 compact-status presentations
-folded in — see [`analysis/UI04_CP0_DESIGN.md`](analysis/UI04_CP0_DESIGN.md). **USB01 is implemented
-(CP0 + CP1 + final validation) and owner-reported functionally valid; formal closure remains pending
-independent review.** **UI01 (device-disconnection confirmation) is implemented; owner validation is
-pending.** Neither is marked accepted or closed — see
-[`analysis/USB01_CP0_DESIGN.md`](analysis/USB01_CP0_DESIGN.md). The remaining post-ASTRO01 backlog
-(AST06) is registered but not begun. The coordinated operational release certification (ASTRO01.7.6)
-and the outstanding quantitative physical characterization remain deferred.
+folded in — see [`analysis/UI04_CP0_DESIGN.md`](analysis/UI04_CP0_DESIGN.md). **USB01 and UI01 are
+implemented, owner-accepted and closed** — see
+[`analysis/USB01_CP0_DESIGN.md`](analysis/USB01_CP0_DESIGN.md). **AST06 (bright-star catalog) is
+implemented, owner-accepted and closed** — see
+[`analysis/AST06_DESIGN.md`](analysis/AST06_DESIGN.md). The coordinated operational release
+certification (ASTRO01.7.6) and the outstanding quantitative physical characterization remain
+deferred.
 
 ## Historical and normative references
 

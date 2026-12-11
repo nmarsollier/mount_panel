@@ -561,6 +561,26 @@ button:disabled {
     font-variant-numeric: tabular-nums;
 }
 
+.star-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.star-row label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-dim);
+    flex-shrink: 0;
+}
+
+.star-row select {
+    flex: 1;
+    min-width: 0;
+}
+
 /* ═══ Settings ═══ */
 
 .settings-row {

@@ -175,6 +175,16 @@
           <button class="primary" @click="doSlewToCoordinates()"
             :disabled="isError || !slewCoordValid()">SLEW</button>
         </div>
+        <div class="star-row">
+          <label>Star</label>
+          <select x-model="selectedStar" @change="selectStar()" @click="fetchBrightStars()">
+            <option value="">Select a bright star</option>
+            <template x-for="s in brightStars" :key="s.name">
+              <option :value="s.name"
+                x-text="s.name + ' — Alt ' + Math.round(s.alt) + '° — ' + s.side"></option>
+            </template>
+          </select>
+        </div>
       </div>
 
     </section>

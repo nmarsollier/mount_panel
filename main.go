@@ -48,8 +48,8 @@ func main() {
 
 	err := wails.Run(&options.App{
 		Title:  "Mount Panel",
-		Width:  600,
-		Height: 500,
+		Width:  700,
+		Height: 600,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

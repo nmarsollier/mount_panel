@@ -45,6 +45,8 @@ function mountApp() {
         vibHover: null,
         tempHover: null,
         pendingDisconnect: null,  // { device, label } while a disconnect confirmation is open
+        brightStars: [],          // AST06 focusing-target recommendations
+        selectedStar: '',
 
         /* Run a binding promise and refresh status. */
         run(promise) {
@@ -227,6 +229,16 @@ function mountApp() {
             if (norm != null) this.slewTarget[field] = norm;
         },
 
+        /* Populate the RA/DEC inputs from the selected bright star. Selecting a
+         * star only fills coordinates; motion stays with the SLEW button. */
+        selectStar() {
+            const s = this.brightStars.find(x => x.name === this.selectedStar);
+            if (s) {
+                this.slewTarget.ra = s.ra;
+                this.slewTarget.dec = s.dec;
+            }
+        },
+
         /* Read and validate the location draft; null when invalid. */
         locationDraft() {
             return AppLogic.parseLocation(this.settingsDraft);
@@ -284,6 +296,16 @@ function mountApp() {
                     }
                 }
             }).catch(() => {
+            });
+        },
+
+        /* Load the AST06 bright-star recommendations. Refreshing the list never
+         * touches slewTarget or selectedStar, so manual coordinates are preserved. */
+        fetchBrightStars() {
+            app().BrightStars().then(list => {
+                this.brightStars = list || [];
+            }).catch(() => {
+                this.brightStars = [];
             });
         },
 
@@ -524,6 +546,7 @@ function mountApp() {
             this.fetchVibrationHistory();
             this.fetchMovementHistory();
             this.fetchTemperatureHistory();
+            this.fetchBrightStars();
             setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); }, 1000);
         }
     }

@@ -449,6 +449,43 @@ test('UI01: disconnect requires confirmation; connect is immediate', () => {
     assert.strictEqual(h.calls.ConnectMount.length, 1);
 });
 
+// ── AST06: bright-star selector ───────────────────────────────────────
+
+const sirius = { name: 'Sirius', ra: '06:45:08.92', dec: '-16:42:58.00', mag: -1.46, alt: 62.4, side: 'W' };
+
+test('AST06: selecting a star populates coordinates without initiating motion', () => {
+    const h = mountAppHarness({
+        SlewTo: () => Promise.resolve(),
+        Status: () => Promise.resolve({}),
+        EAFStatus: () => Promise.resolve({}),
+    });
+    const a = h.mount;
+    a.brightStars = [sirius];
+    a.selectedStar = 'Sirius';
+
+    a.selectStar();
+    assert.strictEqual(a.slewTarget.ra, '06:45:08.92');
+    assert.strictEqual(a.slewTarget.dec, '-16:42:58.00');
+    assert.strictEqual(h.calls.SlewTo.length, 0); // selecting never moves
+});
+
+test('AST06: refreshing the list preserves manually entered coordinates', async () => {
+    const h = mountAppHarness({
+        BrightStars: () => Promise.resolve([sirius]),
+        Status: () => Promise.resolve({}),
+        EAFStatus: () => Promise.resolve({}),
+    });
+    const a = h.mount;
+    a.slewTarget = { ra: '05:00:00', dec: '-20:00:00' }; // manually entered
+
+    a.fetchBrightStars();
+    await flush();
+    assert.strictEqual(a.brightStars.length, 1);
+    assert.strictEqual(a.slewTarget.ra, '05:00:00');  // preserved
+    assert.strictEqual(a.slewTarget.dec, '-20:00:00');
+    assert.strictEqual(a.selectedStar, '');           // no auto-selection
+});
+
 // ── focuser / EAF event and error handling ────────────────────────────
 
 test('eafStatusText reflects detection, fault, disabled and moving', () => {
