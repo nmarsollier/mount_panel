@@ -196,12 +196,22 @@ func getSlewSettleTime(c *gin.Context) {
 
 func getTargetDeclination(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
-	alpaca.WriteFloat(c, mount.Get().TargetDec(), cid, stx)
+	v, err := mount.Get().TargetDec()
+	if err != nil {
+		alpaca.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
+		return
+	}
+	alpaca.WriteFloat(c, v, cid, stx)
 }
 
 func getTargetRightAscension(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
-	alpaca.WriteFloat(c, mount.Get().TargetRA(), cid, stx)
+	v, err := mount.Get().TargetRA()
+	if err != nil {
+		alpaca.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
+		return
+	}
+	alpaca.WriteFloat(c, v, cid, stx)
 }
 
 func getTracking(c *gin.Context) {

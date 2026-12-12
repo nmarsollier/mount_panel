@@ -10,6 +10,10 @@ func (m *Mount) SetSite(lat, lon float64, elevation int) error {
 	if !isFinite(lon) || lon < -180 || lon > 180 {
 		return invalidValue("SiteLongitude out of range [-180,180]")
 	}
+	// Serialize the site change with opMu so the astronomical reference invalidation
+	// is atomic with respect to GOTO planning/admission and Sync (R20).
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
 	next := m.currentConfig()
@@ -26,6 +30,8 @@ func (m *Mount) SetSiteLatitude(lat float64) error {
 	if !isFinite(lat) || lat < -90 || lat > 90 {
 		return invalidValue("SiteLatitude out of range [-90,90]")
 	}
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
 	next := m.currentConfig()
@@ -38,6 +44,8 @@ func (m *Mount) SetSiteLongitude(lon float64) error {
 	if !isFinite(lon) || lon < -180 || lon > 180 {
 		return invalidValue("SiteLongitude out of range [-180,180]")
 	}
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
 	next := m.currentConfig()

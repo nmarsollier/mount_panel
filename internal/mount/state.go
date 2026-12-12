@@ -52,8 +52,22 @@ type siteTime struct {
 	unixSec float64
 }
 
-// captureSiteTime reads the site and the advancing manual-time offset in one pass.
-func (m *Mount) captureSiteTime() (siteTime, bool) {
+// astroContext is one coherent, mu-guarded snapshot of the gateway-owned
+// astronomical context: the site/time, the single-point correction, its revision and
+// the session identity (R14/R16). A single RLock acquisition makes the site, the
+// manual-time offset, the correction, the revision and the session mutually
+// consistent.
+type astroContext struct {
+	site    siteTime
+	siteSet bool
+	sync    *syncRotation
+	rev     uint64
+	conn    *mountproto.Client
+}
+
+// captureAstro reads the site, the advancing manual-time offset, the sync correction,
+// its revision and the session identity in one pass.
+func (m *Mount) captureAstro() astroContext {
 	m.mu.RLock()
 	var lat, lon float64
 	if m.site.lat != nil {
@@ -64,19 +78,30 @@ func (m *Mount) captureSiteTime() (siteTime, bool) {
 	}
 	offset := m.manualUTCOffset
 	set := m.site.lat != nil && m.site.lon != nil
+	sync := m.sync
+	rev := m.astroRev
+	conn := m.conn
 	m.mu.RUnlock()
 	now := time.Now().UTC().Add(offset)
-	return siteTime{lat: lat, lon: lon, unixSec: float64(now.UnixNano()) / 1e9}, set
+	return astroContext{
+		site:    siteTime{lat: lat, lon: lon, unixSec: float64(now.UnixNano()) / 1e9},
+		siteSet: set,
+		sync:    sync,
+		rev:     rev,
+		conn:    conn,
+	}
 }
 
 // observation is a coherent logical observation: the session STATE, its caps, the
-// gateway-owned site/time and the meridian flip, all bound to one session (E280).
+// gateway-owned site/time, the meridian flip and the single-point astronomical
+// correction, all bound to one session (E280).
 type observation struct {
 	state        *mountproto.StateResponse
 	caps         *mountproto.CapabilitiesResponse
 	site         siteTime
 	siteSet      bool
 	meridianFlip bool
+	sync         *syncRotation
 }
 
 // observe captures one coherent observation of the mount.
@@ -89,23 +114,33 @@ func (m *Mount) observe(maxAge time.Duration) (observation, error) {
 	if err != nil {
 		return observation{}, err
 	}
-	site, set := m.captureSiteTime()
-	return observation{state: s, caps: cap.caps, site: site, siteSet: set, meridianFlip: cap.meridianFlip}, nil
+	astro := m.captureAstro()
+	if astro.conn != cap.c {
+		// The session changed between the STATE read and the astro capture; the
+		// mechanical observation and the astronomical reference no longer belong to
+		// the same session (R16).
+		return observation{}, errNotConnected
+	}
+	return observation{state: s, caps: cap.caps, site: astro.site, siteSet: astro.siteSet, meridianFlip: cap.meridianFlip, sync: astro.sync}, nil
 }
 
 // equatorial reconstructs the astronomical coordinates from the mechanical axis
-// position via the Go geometry, using one coherent (caps, site/time) context.
-func equatorial(caps *mountproto.CapabilitiesResponse, site siteTime, s *mountproto.StateResponse) EquatorialCoordinates {
-	geometry := GeometryFork
-	if caps.Caps.Geometry == "german" {
-		geometry = GeometryGerman
-	}
+// position via the Go geometry, using one coherent (caps, site/time) context, and
+// applies the single-point astronomical correction when one is established (nil
+// sync = uncorrected, the ASTRO01 behaviour).
+func equatorial(caps *mountproto.CapabilitiesResponse, site siteTime, s *mountproto.StateResponse, sync *syncRotation) EquatorialCoordinates {
 	ctx := GeometryContext{LatDeg: site.lat, LonDeg: site.lon, UnixSeconds: site.unixSec}
 	axis := AxisCoordinates{RaAxisDeg: s.RaDeg, DecAxisDeg: s.DecDeg}
-	if geometry == GeometryGerman {
-		return germanAxisToEquatorial(ctx, caps.Caps.RaReferenceOffsetDeg, axis)
+	var eq EquatorialCoordinates
+	if caps.Caps.Geometry == "german" {
+		eq = germanAxisToEquatorial(ctx, caps.Caps.RaReferenceOffsetDeg, axis)
+	} else {
+		eq = forkAxisToEquatorial(ctx, axis)
 	}
-	return forkAxisToEquatorial(ctx, axis)
+	if sync != nil {
+		eq = applySyncForward(eq, sync, lstHours(site.lon, site.unixSec))
+	}
+	return eq
 }
 
 // requireSite reports an error when the site is unconfigured (D08: an unconfigured
@@ -126,7 +161,7 @@ func (m *Mount) RightAscension() (float64, error) {
 	if err := o.requireSite(); err != nil {
 		return 0, err
 	}
-	return equatorial(o.caps, o.site, o.state).RaHours, nil
+	return equatorial(o.caps, o.site, o.state, o.sync).RaHours, nil
 }
 
 // Declination returns the current declination in degrees (reconstructed).
@@ -138,7 +173,7 @@ func (m *Mount) Declination() (float64, error) {
 	if err := o.requireSite(); err != nil {
 		return 0, err
 	}
-	return equatorial(o.caps, o.site, o.state).DecDeg, nil
+	return equatorial(o.caps, o.site, o.state, o.sync).DecDeg, nil
 }
 
 // SideOfPier returns pierUnknown (-1) for a fork or an uncertain reference,
@@ -173,8 +208,11 @@ func (m *Mount) DestinationSideOfPier(raHours, decDeg float64) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	site, _ := m.captureSiteTime()
-	axis, ok := planDestination(cap.caps, s, cfg, site, raHours, decDeg)
+	astro := m.captureAstro()
+	if astro.conn != cap.c {
+		return 0, errNotConnected
+	}
+	axis, ok := planDestination(cap.caps, s, cfg, astro.site, raHours, decDeg, astro.sync)
 	if !ok {
 		return 0, &mountproto.Error{Code: mountproto.ResultOutOfRange, Name: "target unreachable"}
 	}

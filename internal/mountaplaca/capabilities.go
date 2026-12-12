@@ -83,7 +83,7 @@ func getCanSlewAsync(c *gin.Context) {
 
 func getCanSync(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
-	alpaca.WriteBool(c, false, cid, stx)
+	alpaca.WriteBool(c, notError(), cid, stx)
 }
 
 func getCanSyncAltAz(c *gin.Context) {

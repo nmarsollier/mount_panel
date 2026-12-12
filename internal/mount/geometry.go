@@ -58,11 +58,13 @@ type GeometryLimits struct {
 }
 
 // GeometryContext is the immutable input of one conversion: observer site, the
-// fractional instant and a snapshot of the mechanical limits.
+// fractional instant, a snapshot of the mechanical limits and, optionally, the
+// single-point astronomical correction (nil = none).
 type GeometryContext struct {
 	LatDeg, LonDeg float64
 	UnixSeconds    float64
 	Limits         GeometryLimits
+	Sync           *syncRotation
 }
 
 // normalizeDeg maps a circular angle to [-180, +180). +180 -> -180.
@@ -145,7 +147,11 @@ func germanEquatorialToAxis(ctx GeometryContext, refOffsetDeg float64, eq Equato
 		haH += 24.0
 	}
 	haDeg := haH * 15.0
-	decBase := eq.DecDeg + 90.0
+	decDeg := eq.DecDeg
+	if ctx.Sync != nil {
+		haDeg, decDeg = rotateHADec(ctx.Sync, haDeg, decDeg, true)
+	}
+	decBase := decDeg + 90.0
 
 	// pierEast: scope east of pier, pointing west (ra = HA − offset).
 	// pierWest: scope west of pier, pointing east (ra = HA + offset).
@@ -321,8 +327,23 @@ func forkEquatorialToAxis(ctx GeometryContext, eq EquatorialCoordinates, current
 	if ctx.LatDeg <= 0 {
 		p = -1.0
 	}
-	dec := eq.DecDeg
+	decRaw := eq.DecDeg
 	limits := ctx.Limits
+
+	alpha := math.Mod(eq.RaHours, 24.0)
+	if alpha < 0 {
+		alpha += 24.0
+	}
+	lst := lstHours(ctx.LonDeg, ctx.UnixSeconds)
+	HRaw := 15.0 * (lst - alpha) // degrees
+
+	// Corrected direction at the request instant, used to enumerate the candidate
+	// solution space. The arrival-compensated direction is re-corrected inside the
+	// candidate loop (R13).
+	H, dec := HRaw, decRaw
+	if ctx.Sync != nil {
+		H, dec = rotateHADec(ctx.Sync, H, dec, true)
+	}
 
 	// Celestial-pole target: RA is arbitrary, so keep the current R and pick the
 	// representation of the requested pole with the least DEC travel.
@@ -346,6 +367,13 @@ func forkEquatorialToAxis(ctx GeometryContext, eq EquatorialCoordinates, current
 		if math.IsNaN(bestD) {
 			return AxisCoordinates{}, false
 		}
+		// The exact mechanical pole is RA-degenerate: moving the RA axis while the DEC
+		// axis stays at the pole does not change the represented pointing direction.
+		// For a nontrivial correction the true target R(pole) is a fixed hour-angle
+		// direction that cannot be "led" by an RA-only advance; the residual
+		// arrival-time drift (sidereal × DEC-slew duration) is a documented, bounded
+		// second-order approximation for this measure-zero target (R27). The RA axis
+		// is therefore kept.
 		if current.RaAxisDeg < limits.RaMin || current.RaAxisDeg > limits.RaMax {
 			return AxisCoordinates{}, false
 		}
@@ -353,12 +381,6 @@ func forkEquatorialToAxis(ctx GeometryContext, eq EquatorialCoordinates, current
 	}
 
 	c := 90.0 - p*dec
-	alpha := math.Mod(eq.RaHours, 24.0)
-	if alpha < 0 {
-		alpha += 24.0
-	}
-	lst := lstHours(ctx.LonDeg, ctx.UnixSeconds)
-	H := 15.0 * (lst - alpha) // degrees
 
 	found := false
 	bestCost, bestDr, bestDd := math.Inf(1), math.Inf(1), math.Inf(1)
@@ -388,15 +410,38 @@ func forkEquatorialToAxis(ctx GeometryContext, eq EquatorialCoordinates, current
 					continue
 				}
 				duration := math.Max(raDur, decDur)
-				Rarr := R + siderealDps*duration
-				if !isFinite(Rarr) || !isFinite(D) {
+
+				// Arrival compensation: evaluate the corrected direction at the
+				// estimated arrival hour angle, accounting for both axes (R13). A nil
+				// correction reduces exactly to the existing "advance RA by the
+				// sidereal rate" (decArr == decRaw, so Darr == D).
+				Harr, decArr := HRaw+siderealDps*duration, decRaw
+				if ctx.Sync != nil {
+					Harr, decArr = rotateHADec(ctx.Sync, Harr, decArr, true)
+					// Preserve angular continuity: unwrap the arrival hour angle onto
+					// the same branch as the request-instant corrected hour angle H, so
+					// a candidate crossing the ±180° representation boundary advances
+					// continuously instead of jumping by ±360° (R17).
+					Harr = H + normalizeDeg(Harr-H)
+				}
+				cArr := 90.0 - p*decArr
+				Rarr := Harr + 180.0*float64(b) + 360.0*float64(k)
+				Darr := cArr + 360.0*float64(m)
+				if b == 1 {
+					Darr = -cArr + 360.0*float64(m)
+				}
+				if !isFinite(Rarr) || !isFinite(Darr) {
 					continue
 				}
 				if Rarr < limits.RaMin || Rarr > limits.RaMax {
 					continue
 				}
+				if Darr < limits.DecMin || Darr > limits.DecMax {
+					continue
+				}
 				drArr := math.Abs(Rarr - current.RaAxisDeg)
-				cost := drArr + dd
+				ddArr := math.Abs(Darr - current.DecAxisDeg)
+				cost := drArr + ddArr
 				// Minimum-travel selection with the firmware's three-level tie-break:
 				// (1) least total displacement, (2) least RA displacement, (3) least DEC
 				// displacement, (4) deterministic enumeration order when otherwise equal.
@@ -411,12 +456,12 @@ func forkEquatorialToAxis(ctx GeometryContext, eq EquatorialCoordinates, current
 					better = cost < bestCost
 				} else if math.Abs(drArr-bestDr) > tieEpsDeg {
 					better = drArr < bestDr
-				} else if math.Abs(dd-bestDd) > tieEpsDeg {
-					better = dd < bestDd
+				} else if math.Abs(ddArr-bestDd) > tieEpsDeg {
+					better = ddArr < bestDd
 				}
 				if better {
-					bestCost, bestDr, bestDd = cost, drArr, dd
-					bestRa, bestDec = Rarr, D
+					bestCost, bestDr, bestDd = cost, drArr, ddArr
+					bestRa, bestDec = Rarr, Darr
 					found = true
 				}
 			}

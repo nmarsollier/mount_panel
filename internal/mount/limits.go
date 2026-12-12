@@ -21,6 +21,7 @@ func (m *Mount) SetLimits(param string) error {
 			return err
 		}
 		m.invalidateStateAndConfig(c)
+		m.invalidateSync()
 		return nil
 	case "clear_limits":
 		return m.clearLimitsToDefault(c)

@@ -103,11 +103,11 @@ func preferenceGroup(dec, meridian bool) int {
 // motion; the list is read-only and derives from the gateway-owned site and
 // time authority.
 func (m *Mount) BrightStars() ([]BrightStar, error) {
-	site, set := m.captureSiteTime()
-	if !set {
+	astro := m.captureAstro()
+	if !astro.siteSet {
 		return nil, errSiteNotConfigured
 	}
-	return recommendBrightStars(site.lat, site.lon, site.unixSec), nil
+	return recommendBrightStars(astro.site.lat, astro.site.lon, astro.site.unixSec), nil
 }
 
 // recommendBrightStars computes the AST06 recommendations for a site latitude,

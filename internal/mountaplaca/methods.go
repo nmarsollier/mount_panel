@@ -75,10 +75,22 @@ func putSlewToAltAzAsync(c *gin.Context) {
 	alpaca.WriteError(c, alpaca.ErrNotImplemented, "Alt/Az slew not implemented (EQ mount)", cid, stx)
 }
 
-// putSyncToCoordinates is not supported by this mount.
+// putSyncToCoordinates establishes (or replaces) the single-point astronomical
+// reference at the supplied true-sky coordinates (AST01/CP3).
 func putSyncToCoordinates(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
-	alpaca.WriteError(c, alpaca.ErrNotImplemented, "Sync not supported by this mount", cid, stx)
+
+	ra, okRa := alpaca.ParamFloat(c, "RightAscension")
+	dec, okDec := alpaca.ParamFloat(c, "Declination")
+	if !okRa || !okDec {
+		alpaca.WriteError(c, alpaca.ErrInvalidValue, "Missing RightAscension or Declination", cid, stx)
+		return
+	}
+	if err := mount.Get().SyncToCoordinates(ra, dec); err != nil {
+		alpaca.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
+		return
+	}
+	alpaca.WriteOK(c, cid, stx)
 }
 
 // putSyncToAltAz is not supported by this mount.
@@ -97,10 +109,14 @@ func putSlewToTargetAsync(c *gin.Context) {
 	alpaca.WriteOK(c, cid, stx)
 }
 
-// putSyncToTarget is not supported by this mount.
+// putSyncToTarget synchronizes to the previously configured target coordinates.
 func putSyncToTarget(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
-	alpaca.WriteError(c, alpaca.ErrNotImplemented, "Sync not supported by this mount", cid, stx)
+	if err := mount.Get().SyncToTarget(); err != nil {
+		alpaca.WriteError(c, mountErrorNumber(err), err.Error(), cid, stx)
+		return
+	}
+	alpaca.WriteOK(c, cid, stx)
 }
 
 // putPulseGuide executes a guide pulse. Direction is an integer (0-3).

@@ -67,7 +67,7 @@ func (m *Mount) Altitude() (float64, error) {
 	if err := o.requireSite(); err != nil {
 		return 0, err
 	}
-	eq := equatorial(o.caps, o.site, o.state)
+	eq := equatorial(o.caps, o.site, o.state, o.sync)
 	lst := lstHours(o.site.lon, o.site.unixSec)
 	alt, _ := horizontal(eq.RaHours, eq.DecDeg, o.site.lat, lst)
 	return alt, nil
@@ -82,7 +82,7 @@ func (m *Mount) Azimuth() (float64, error) {
 	if err := o.requireSite(); err != nil {
 		return 0, err
 	}
-	eq := equatorial(o.caps, o.site, o.state)
+	eq := equatorial(o.caps, o.site, o.state, o.sync)
 	lst := lstHours(o.site.lon, o.site.unixSec)
 	_, az := horizontal(eq.RaHours, eq.DecDeg, o.site.lat, lst)
 	return az, nil

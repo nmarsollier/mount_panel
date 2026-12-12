@@ -45,8 +45,8 @@ func TestIdentityVersionCapabilities(t *testing.T) {
 	if mustBool(t, c, "canslewaltaz") {
 		t.Error("canslewaltaz should be false")
 	}
-	if mustBool(t, c, "cansync") {
-		t.Error("cansync should be false")
+	if !mustBool(t, c, "cansync") {
+		t.Error("cansync should be true")
 	}
 	if mustBool(t, c, "cansetpark") {
 		t.Error("cansetpark should be false")

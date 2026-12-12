@@ -38,7 +38,7 @@ const safeMarginDeg = 2.0
 // the run when the connected device_id does not match.
 func detectMount(t *testing.T) *mountproto.Client {
 	t.Helper()
-	c, err := mountproto.Detect()
+	c, err := mountproto.Detect("")
 	if err != nil {
 		if os.Getenv("CDC_REQUIRE") == "1" {
 			t.Fatalf("CDC_REQUIRE=1 but no mount detected: %v", err)

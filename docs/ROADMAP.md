@@ -45,32 +45,32 @@ initiative out of order.
 
 ## Initiative registry
 
-| ID      | Scope | Dependency / exit criterion | Status |
-|---------|---|-----------------------------|--------|
-| BASE01  | Pre-REF01 reproducible reference | — | Historical reference; not physically certified |
-| REF01   | Common RMT executor | — | Implemented; suspended by a ramp-smoothness regression; retained as the BASE02 recovery point |
-| BASE02  | REF01 checkpoint | user commit/tag | Pending user commit/tag |
-| REF02   | Mathematical generator (GPTimer + dynamic microstepping) | BASE02 | Implemented, host-validated, CDC-functional-validated; **integral physical validation pending** (3 mounts) |
-| MA04    | CDC safety diagnosis + physical drift | — | **Physical validation pending** (Monturita ~10° RA / ~8° DEC drift unresolved) |
-| MA05    | MoveAxis normalization + HOME unification with Slew | — | Functionally approved (CDC); mechanical validation under load pending |
-| MA06    | Telemetry and velocity contract | MA05 | Pending |
-| MA07    | mount_panel / Alpaca integration | — | Implemented (gateway + Alpaca integration, owner-validated via GO-CP1…GO-CP5); physical validation remains outstanding. The original MA06 dependency is removed — telemetry is a separate pending initiative, not a prerequisite of the delivered integration |
-| MA08    | External Tracking | MA07 | Documented, not implemented |
+| ID | Scope | Dependency / exit criterion | Status |
+| --------- | --- | ----------------------------- | -------- |
+| BASE01 | Pre-REF01 reproducible reference | — | Historical reference; not physically certified |
+| REF01 | Common RMT executor | — | Implemented; suspended by a ramp-smoothness regression; retained as the BASE02 recovery point |
+| BASE02 | REF01 checkpoint | user commit/tag | Pending user commit/tag |
+| REF02 | Mathematical generator (GPTimer + dynamic microstepping) | BASE02 | Implemented, host-validated, CDC-functional-validated; **integral physical validation pending** (3 mounts) |
+| MA04 | CDC safety diagnosis + physical drift | — | **Physical validation pending** (Monturita ~10° RA / ~8° DEC drift unresolved) |
+| MA05 | MoveAxis normalization + HOME unification with Slew | — | Functionally approved (CDC); mechanical validation under load pending |
+| MA06 | Telemetry and velocity contract | MA05 | Pending |
+| MA07 | mount_panel / Alpaca integration | — | Implemented (gateway + Alpaca integration, owner-validated via GO-CP1…GO-CP5); physical validation remains outstanding. The original MA06 dependency is removed — telemetry is a separate pending initiative, not a prerequisite of the delivered integration |
+| MA08 | External Tracking | MA07 | Documented, not implemented |
 | PROTO01 | Internal USB-CDC protocol simplification | — | Implemented and validated — CDC and Alpaca across all three mount profiles (owner-validated) |
-| PERF01  | Shared state cache (all devices) | after PROTO01, before MA06 | Contract in [`specifications/PERF01.md`](specifications/PERF01.md) (this repository); implemented in the gateway |
+| PERF01 | Shared state cache (all devices) | after PROTO01, before MA06 | Contract in [`specifications/PERF01.md`](specifications/PERF01.md) (this repository); implemented in the gateway |
 | ASTRO01 | Astronomical/mechanical decoupling | — | **Completed and formally closed.** Implemented and owner-validated (MOUNT v4 CP1–CP6, GO-CP1–GO-CP5, ASTRO01.7.7 CLEAN-CP0…CP5.3); **ASTRO01.8 Stages A/B/C + qualitative Stage D accepted and closed**; **ASTRO01.9 documentation consolidation accepted and closed** (final independent review approved, owner acceptance approved) |
-| MA09    | Fixed Motion Configurations | ASTRO01 | Planned / Experimental — `mount_firmware` [`specifications/MA09_SPECIFICATION.md`](mount_firmware/docs/specifications/MA09_SPECIFICATION.md) (supersedes earlier MA09 proposals); not implemented during ASTRO01 cleanup |
-| AST01   | Sync and astronomical reference | geometry contracts | Pending |
-| AST02   | Multi-point alignment model | AST01 | Pending |
-| AST04   | Comet tracking | — | Pending |
-| AST05   | Satellites and ISS (incl. "Tracking ISS v2" dynamic satellite tracking) | MA08 | Pending |
-| USB01   | Persistent serial-port discovery optimization | — | Implemented — owner-accepted and closed (see `analysis/USB01_CP0_DESIGN.md`) |
-| UI01    | Device disconnection confirmation | — | Implemented — owner-accepted and closed |
-| UI02    | Sidereal multiplier speed labels | — | Implemented (presentation) — folded into UI04, owner-accepted |
-| UI03    | Compact mount identity and status | — | Implemented (presentation) — folded into UI04, owner-accepted |
-| UI04    | Merge Mount and Movement tabs | — | Implemented — owner functionally accepted (see `analysis/UI04_CP0_DESIGN.md`) |
-| UI04.1  | Compact coordinate entry | UI04 | Implemented — owner functionally accepted |
-| AST06   | Bright-star catalog (38 stars, focusing) | — | Implemented — owner-accepted and closed (see `analysis/AST06_DESIGN.md`) |
+| MA09 | Fixed Motion Configurations | ASTRO01 | **Implemented (owner-confirmed)** — `mount_firmware` [`specifications/MA09_SPECIFICATION.md`](mount_firmware/docs/specifications/MA09_SPECIFICATION.md) |
+| USB01 | Persistent serial-port discovery optimization | — | Implemented — owner-accepted and closed (see `analysis/USB01_CP0_DESIGN.md`) |
+| UI01 | Device disconnection confirmation | — | Implemented — owner-accepted and closed |
+| UI02 | Sidereal multiplier speed labels | — | Implemented (presentation) — folded into UI04, owner-accepted |
+| UI03 | Compact mount identity and status | — | Implemented (presentation) — folded into UI04, owner-accepted |
+| UI04 | Merge Mount and Movement tabs | — | Implemented — owner functionally accepted (see `analysis/UI04_CP0_DESIGN.md`) |
+| UI04.1 | Compact coordinate entry | UI04 | Implemented — owner functionally accepted |
+| AST06 | Bright-star catalog (38 stars, focusing) | — | Implemented — owner-accepted and closed (see `analysis/AST06_DESIGN.md`) |
+| AST01 | Sync and astronomical reference | geometry contracts | **Technically closed (owner decision)** — production implementation complete; host regression + race passed; automated physical integration passed on H300/BFT/Monturita (owner-confirmed); NINA interoperability deferred (not failed). See [`analysis/AST01_CP0_DESIGN.md`](analysis/AST01_CP0_DESIGN.md) and [`analysis/AST01_VALIDATION_MATRIX.md`](analysis/AST01_VALIDATION_MATRIX.md) |
+| AST02 | Multi-point alignment model | AST01 | Pending |
+| AST04 | Comet tracking | — | Pending |
+| AST05 | Satellites and ISS (incl. "Tracking ISS v2" dynamic satellite tracking) | MA08 | Pending |
 
 ## Post-ASTRO01 initiatives
 
@@ -243,9 +243,17 @@ folded in — see [`analysis/UI04_CP0_DESIGN.md`](analysis/UI04_CP0_DESIGN.md). 
 implemented, owner-accepted and closed** — see
 [`analysis/USB01_CP0_DESIGN.md`](analysis/USB01_CP0_DESIGN.md). **AST06 (bright-star catalog) is
 implemented, owner-accepted and closed** — see
-[`analysis/AST06_DESIGN.md`](analysis/AST06_DESIGN.md). The coordinated operational release
-certification (ASTRO01.7.6) and the outstanding quantitative physical characterization remain
-deferred.
+[`analysis/AST06_DESIGN.md`](analysis/AST06_DESIGN.md). **AST01 (Sync and astronomical reference) is
+technically closed by owner decision.** Production implementation is complete (CP0–CP5); the host
+regression and race detector passed (`go build`/`go vet`/`go test`/`go test -race`); and automated
+physical integration passed on all three profiles (H300, BFT, Monturita) as confirmed by the owner. The
+coverage matrix is [`analysis/AST01_VALIDATION_MATRIX.md`](analysis/AST01_VALIDATION_MATRIX.md); the
+design is [`analysis/AST01_CP0_DESIGN.md`](analysis/AST01_CP0_DESIGN.md); the hardware procedures are
+[`analysis/AST01_HARDWARE_VALIDATION.md`](analysis/AST01_HARDWARE_VALIDATION.md). **NINA
+interoperability validation is deferred, not failed**; it will be performed separately and does not
+block subsequent roadmap initiatives. Any unexecuted operator-assisted procedures remain recorded as
+**NOT RUN**. The coordinated operational release certification (ASTRO01.7.6) and the outstanding
+quantitative physical characterization remain deferred.
 
 ## Historical and normative references
 

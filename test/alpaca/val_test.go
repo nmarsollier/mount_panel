@@ -103,13 +103,13 @@ func TestClientIDDistinctFromTransactionID(t *testing.T) {
 func TestUnimplementedCapabilityHonest(t *testing.T) {
 	c := newTestClient(t)
 
-	r, err := c.put("synctocoordinates",
-		url.Values{"RightAscension": {"1.0"}, "Declination": {"0.0"}}, nil)
+	r, err := c.put("synctoaltaz",
+		url.Values{"Azimuth": {"0.0"}, "Altitude": {"0.0"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.ErrorNumber == 0 {
-		t.Error("Sync declared absent but returned success")
+	if r.ErrorNumber != 1024 {
+		t.Errorf("SyncToAltAz should return NotImplemented (1024), got %d", r.ErrorNumber)
 	}
 
 	r, err = c.put("setpark", nil, nil)
@@ -136,12 +136,12 @@ func TestWrongMethodAndRoute(t *testing.T) {
 
 func TestErrorThenRecover(t *testing.T) {
 	c := newTestClient(t)
-	r, err := c.put("synctocoordinates", url.Values{"RightAscension": {"1"}, "Declination": {"0"}}, nil)
+	r, err := c.put("synctoaltaz", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.ErrorNumber == 0 {
-		t.Fatal("sync should fail")
+		t.Fatal("synctoaltaz should fail")
 	}
 	if mustString(t, c, "description") == "" {
 		t.Error("channel not healthy after the error")

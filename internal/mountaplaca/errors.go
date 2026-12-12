@@ -35,6 +35,12 @@ func readErrorNumber(err error) int {
 //   - HANDSHAKE_REQUIRED is not-connected; a plain error (disconnect sentinel or
 //     transport failure) is not-connected.
 func mountErrorNumber(err error) int {
+	if errors.Is(err, mount.ErrParked) {
+		return alpaca.ErrInvalidWhileParked
+	}
+	if errors.Is(err, mount.ErrTargetNotSet) {
+		return alpaca.ErrValueNotSet
+	}
 	var pe *mountproto.Error
 	if errors.As(err, &pe) {
 		switch pe.Code {

@@ -17,6 +17,13 @@ import (
 // to the mount is down.
 var errNotConnected = errors.New("mount not connected")
 
+// ErrParked is returned by Sync when the mount is parked (Alpaca InvalidWhileParked).
+var ErrParked = errors.New("mount is parked")
+
+// ErrTargetNotSet is returned when SlewToTarget or SyncToTarget is requested before
+// both target coordinates are configured (Alpaca ValueNotSet).
+var ErrTargetNotSet = errors.New("target not set")
+
 // Snapshot freshnesses (PERF01). STATE serves the UI at 800 ms, the Alpaca
 // operational properties at 100 ms and IsPulseGuiding at 50 ms; CONFIG_GET serves
 // informational consumers at 1000 ms.
@@ -32,6 +39,13 @@ const (
 // not-connected (E212).
 func invalidValue(msg string) error {
 	return &mountproto.Error{Code: mountproto.ResultInvalidRequest, Name: msg}
+}
+
+// invalidOperation reports a local operational rejection (moving, error, uncertain
+// or an invalidated astronomical context). It maps to the Alpaca invalid-operation
+// error (R19).
+func invalidOperation(msg string) error {
+	return &mountproto.Error{Code: mountproto.ResultInvalidState, Name: msg}
 }
 
 // ErrSnapshotInvalidated is returned when a cached STATE or CONFIG_GET snapshot is
@@ -80,7 +94,11 @@ type Mount struct {
 	guideRateDec         float64
 	targetRa             float64
 	targetDec            float64
-	selectedTrackingRate int // ASCOM DriveRates: 0 sidereal, 1 lunar, 2 solar
+	targetRaSet          bool
+	targetDecSet         bool
+	sync                 *syncRotation // single-point astronomical correction (AST01); nil = none
+	astroRev             uint64        // monotonic astronomical-context revision (R12)
+	selectedTrackingRate int           // ASCOM DriveRates: 0 sidereal, 1 lunar, 2 solar
 	connected            bool
 	name                 string // mount identity name from the capabilities handshake
 	meridianFlip         bool   // true = German equatorial (flips); false = fork
@@ -174,6 +192,15 @@ func NewForTest(conn *mountproto.Client, bootID uint32, meridianFlip bool, caps 
 		stateCache:   statecache.New[*mountproto.StateResponse](),
 		configCache:  statecache.New[*mountproto.ConfigResponse](),
 	}
+}
+
+// NewForTestConnected builds a Mount over the given client with caps and a confirmed
+// astronomical site, for integration tests that drive the full synchronization path
+// from the Alpaca layer (which cannot reach the unexported site field).
+func NewForTestConnected(conn *mountproto.Client, bootID uint32, meridianFlip bool, caps *mountproto.CapabilitiesResponse, lat, lon float64) *Mount {
+	m := NewForTest(conn, bootID, meridianFlip, caps)
+	m.site = siteLocation{lat: &lat, lon: &lon, elevation: 750}
+	return m
 }
 
 // Connect makes a single manual attempt to open and verify the mount. The whole
@@ -295,6 +322,9 @@ func (m *Mount) disconnectLocked(c *mountproto.Client) {
 		m.conn = nil
 		m.connected = false
 		m.targetRa, m.targetDec = 0, 0
+		m.targetRaSet, m.targetDecSet = false, false
+		m.sync = nil
+		m.astroRev++
 		m.movement = nil
 		m.caps = nil
 		m.authID[0], m.authID[1] = 0, 0
@@ -377,6 +407,16 @@ func (m *Mount) MeridianFlip() bool {
 	return m.meridianFlip
 }
 
+// invalidateSync clears the session-scoped single-point astronomical correction and
+// bumps the astronomical-context revision (R11/R12). It acquires mu; callers that
+// already hold mu clear m.sync and bump m.astroRev directly.
+func (m *Mount) invalidateSync() {
+	m.mu.Lock()
+	m.sync = nil
+	m.astroRev++
+	m.mu.Unlock()
+}
+
 // fetchState returns a fresh state snapshot (bypassing the cache), for critical
 // prerequisites. It is an opMu-serialized fresh acquisition.
 func (m *Mount) fetchState() (*mountproto.StateResponse, error) {
@@ -410,6 +450,10 @@ func (m *Mount) loadStateLocked(c *mountproto.Client) (*mountproto.StateResponse
 		m.bootID = s.BootID
 	}
 	m.bootIDSet = true
+	if s.PositionUncertain && m.sync != nil {
+		m.sync = nil
+		m.astroRev++
+	}
 	m.mu.Unlock()
 
 	if restarted {

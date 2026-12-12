@@ -26,7 +26,7 @@ func (m *Mount) DeviceState() (DeviceState, error) {
 	if err := o.requireSite(); err != nil {
 		return DeviceState{}, err
 	}
-	eq := equatorial(o.caps, o.site, o.state)
+	eq := equatorial(o.caps, o.site, o.state, o.sync)
 	lst := lstHours(o.site.lon, o.site.unixSec)
 	alt, az := horizontal(eq.RaHours, eq.DecDeg, o.site.lat, lst)
 

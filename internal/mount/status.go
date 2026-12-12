@@ -103,12 +103,12 @@ func (m *Mount) Status() Status {
 		// One coherent site/time/geometry context for the reconstructed equatorial
 		// position (E280). An unconfigured site leaves the astronomical fields as
 		// their placeholder, never a fabricated zero-site reading.
-		site, siteSet := m.captureSiteTime()
-		if cap.caps != nil && siteSet {
-			eq := equatorial(cap.caps, site, s)
+		astro := m.captureAstro()
+		if astro.conn == c && cap.caps != nil && astro.siteSet {
+			eq := equatorial(cap.caps, astro.site, s, astro.sync)
 			st.Ra = formatHours(eq.RaHours)
 			st.Dec = formatDec(eq.DecDeg)
-			st.Lst = formatHours(lstHours(site.lon, site.unixSec))
+			st.Lst = formatHours(lstHours(astro.site.lon, astro.site.unixSec))
 		}
 		switch sideOfPier(s, cap.meridianFlip) {
 		case 1:

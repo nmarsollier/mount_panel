@@ -154,6 +154,8 @@ func (m *Mount) updateConfig(next config) error {
 		return err
 	}
 	m.mu.Lock()
+	latChanged := next.SiteLat != nil && (m.site.lat == nil || *m.site.lat != *next.SiteLat)
+	lonChanged := next.SiteLon != nil && (m.site.lon == nil || *m.site.lon != *next.SiteLon)
 	if next.SiteLat != nil {
 		m.site.lat = next.SiteLat
 	}
@@ -168,6 +170,10 @@ func (m *Mount) updateConfig(next config) error {
 	}
 	if next.GuideRateDec != nil {
 		m.guideRateDec = *next.GuideRateDec
+	}
+	if latChanged || lonChanged {
+		m.sync = nil
+		m.astroRev++
 	}
 	m.mu.Unlock()
 	return nil

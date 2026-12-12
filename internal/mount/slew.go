@@ -12,7 +12,7 @@ func (m *Mount) SlewToCoordinates(ra, dec float64) error {
 // planDestination is the single astronomical GOTO planner (ASTRO01.6): it computes
 // the mechanical destination for a target from one coherent observation — caps,
 // position, limits, site and time. Pure: no session or gateway reads.
-func planDestination(caps *mountproto.CapabilitiesResponse, s *mountproto.StateResponse, cfg *mountproto.ConfigResponse, site siteTime, raHours, decDeg float64) (AxisCoordinates, bool) {
+func planDestination(caps *mountproto.CapabilitiesResponse, s *mountproto.StateResponse, cfg *mountproto.ConfigResponse, site siteTime, raHours, decDeg float64, sync *syncRotation) (AxisCoordinates, bool) {
 	if caps == nil {
 		return AxisCoordinates{}, false
 	}
@@ -25,6 +25,7 @@ func planDestination(caps *mountproto.CapabilitiesResponse, s *mountproto.StateR
 		LonDeg:      site.lon,
 		UnixSeconds: site.unixSec,
 		Limits:      GeometryLimits{RaMin: cfg.RaMin, RaMax: cfg.RaMax, DecMin: cfg.DecMin, DecMax: cfg.DecMax},
+		Sync:        sync,
 	}
 	current := AxisCoordinates{RaAxisDeg: s.RaDeg, DecAxisDeg: s.DecDeg}
 	eq := EquatorialCoordinates{RaHours: raHours, DecDeg: decDeg}
@@ -36,13 +37,20 @@ func planDestination(caps *mountproto.CapabilitiesResponse, s *mountproto.StateR
 }
 
 // SlewTo starts an asynchronous slew to the given equatorial coordinates (RA in
-// hours, DEC in degrees). The firmware owns mechanical positioning speed and uses
+// hours, DEC in degrees), serialized under opMu.
+func (m *Mount) SlewTo(ra, dec float64) error {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	return m.slewToLocked(ra, dec)
+}
+
+// slewToLocked starts an asynchronous slew to the given equatorial coordinates.
+// Caller holds opMu. The firmware owns mechanical positioning speed and uses
 // max_slew_dps (D14). The firmware owns mechanical admission: SLEW_TO and
 // SLEW_AND_TRACK are admitted directly from REST or TRACKING, so no preliminary
 // TRACKING_STOP is issued. Maintained tracking is preserved via SLEW_AND_TRACK when
-// the maintained intent is active. The single plan and the motion command are
-// serialized under opMu.
-func (m *Mount) SlewTo(ra, dec float64) error {
+// the maintained intent is active.
+func (m *Mount) slewToLocked(ra, dec float64) error {
 	if !isFinite(ra) || ra < 0 || ra >= 24 {
 		return invalidValue("RightAscension out of range [0,24)")
 	}
@@ -54,8 +62,6 @@ func (m *Mount) SlewTo(ra, dec float64) error {
 		return errSiteNotConfigured
 	}
 
-	m.opMu.Lock()
-	defer m.opMu.Unlock()
 	cap := m.captureSession()
 	if cap.c == nil {
 		return errNotConnected
@@ -68,13 +74,23 @@ func (m *Mount) SlewTo(ra, dec float64) error {
 	if err != nil {
 		return err
 	}
-	site, _ := m.captureSiteTime()
+	astro := m.captureAstro()
 
-	dest, ok := planDestination(cap.caps, s, cfg, site, ra, dec)
+	dest, ok := planDestination(cap.caps, s, cfg, astro.site, ra, dec, astro.sync)
 	if !ok {
 		// A rejected GOTO issues no command, so a valid maintained session is
 		// left intact.
 		return &mountproto.Error{Code: mountproto.ResultOutOfRange, Name: "target unreachable"}
+	}
+
+	// The astronomical context cannot change during planning or admission: the site
+	// and UTC setters now take opMu (R20), which this caller holds. This re-check is
+	// a defensive invariant assertion.
+	m.mu.RLock()
+	revChanged := m.astroRev != astro.rev
+	m.mu.RUnlock()
+	if revChanged {
+		return invalidOperation("astronomical context changed during planning")
 	}
 
 	if trackingState(s) {
@@ -95,16 +111,22 @@ func (m *Mount) SlewTo(ra, dec float64) error {
 	return err
 }
 
-// SlewToTarget slews to the previously stored target coordinates.
+// SlewToTarget slews to the previously stored target coordinates. The target is read
+// under the same opMu hold as the slew, so it cannot apply an old session's target to
+// a replacement session (R22).
 func (m *Mount) SlewToTarget() error {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
 	m.mu.RLock()
 	ra, dec := m.targetRa, m.targetDec
+	raSet, decSet := m.targetRaSet, m.targetDecSet
 	m.mu.RUnlock()
 
-	if ra == 0 && dec == 0 {
-		return invalidValue("Target not set")
+	if !raSet || !decSet {
+		return ErrTargetNotSet
 	}
-	return m.SlewTo(ra, dec)
+	return m.slewToLocked(ra, dec)
 }
 
 // AbortSlew aborts an in-progress finite slew while preserving maintained
@@ -223,18 +245,26 @@ func (m *Mount) abortPreservingTracking(cap sessionCapture, s *mountproto.StateR
 	return nil
 }
 
-// TargetRA returns the stored target right ascension in hours.
-func (m *Mount) TargetRA() float64 {
+// TargetRA returns the stored target right ascension in hours, or an
+// InvalidOperation error when the coordinate has not been configured (ASCOM).
+func (m *Mount) TargetRA() (float64, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.targetRa
+	if !m.targetRaSet {
+		return 0, invalidOperation("target not set")
+	}
+	return m.targetRa, nil
 }
 
-// TargetDec returns the stored target declination in degrees.
-func (m *Mount) TargetDec() float64 {
+// TargetDec returns the stored target declination in degrees, or an InvalidOperation
+// error when the coordinate has not been configured (ASCOM).
+func (m *Mount) TargetDec() (float64, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.targetDec
+	if !m.targetDecSet {
+		return 0, invalidOperation("target not set")
+	}
+	return m.targetDec, nil
 }
 
 // SetTargetRA stores the target right ascension (hours).
@@ -244,6 +274,7 @@ func (m *Mount) SetTargetRA(ra float64) error {
 	}
 	m.mu.Lock()
 	m.targetRa = ra
+	m.targetRaSet = true
 	m.mu.Unlock()
 	return nil
 }
@@ -255,6 +286,7 @@ func (m *Mount) SetTargetDec(dec float64) error {
 	}
 	m.mu.Lock()
 	m.targetDec = dec
+	m.targetDecSet = true
 	m.mu.Unlock()
 	return nil
 }

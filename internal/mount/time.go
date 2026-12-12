@@ -20,8 +20,14 @@ func (m *Mount) SetUTCDate(iso string) error {
 	if err != nil {
 		return invalidValue("invalid UTC " + iso)
 	}
+	// Serialize the UTC reference change with opMu so the astronomical reference
+	// invalidation is atomic with respect to GOTO planning/admission and Sync (R20).
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	m.mu.Lock()
 	m.manualUTCOffset = t.Sub(time.Now().UTC())
+	m.sync = nil
+	m.astroRev++
 	m.mu.Unlock()
 	return nil
 }
