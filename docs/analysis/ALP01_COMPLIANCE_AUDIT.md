@@ -246,7 +246,7 @@ interoperability · `—` no code checkpoint (policy/verification only).
 | ALP27 | Switch errors indiscriminately map hardware faults or unavailable sensor readings to InvalidValue or NotConnected | `internal/alpacaswitch/switch.go` | Normative — ISwitchV3 | per-channel error mapping | CP4.7 | RESOLVED |
 | ALP28 | CanAsync does not validate the requested switch identifier | `internal/alpacaswitch/switch.go` | Normative — ISwitchV3 | CanAsync Id validation | CP3 | RESOLVED |
 | ALP29 | Published switch ranges and increments require verification against actual firmware capabilities and readback values | `internal/alpacaswitch/switch.go` | Verification | FAN/EAF/AMB firmware CAPABILITIES | CP4.6 | NOT VERIFIED (manual-speed static 1..100; RPM max capability-derived with NotConnected when unknown; physical readback deferred to CP6) |
-| ALP30 | Per-switch availability, independent provider failures, recovery and NINA presentation require verification | `internal/alpacaswitch` | Verification | ISwitchV3 + NINA client behavior | CP3/CP7 | NOT VERIFIED (gateway-side done; NINA unverified) |
+| ALP30 | Per-switch availability, independent provider failures, recovery and NINA presentation require verification | `internal/alpacaswitch` | Verification | ISwitchV3 + NINA client behavior | CP8 | RESOLVED (gateway-side host-tested; NINA interoperability owner-confirmed) |
 
 > **CP3-R01/R04/R05 note.** `setSwitchValue` validates each channel's discrete set or declared range
 > before any `int` conversion (no overflow/truncation), `switchErrorNumber` distinguishes EAF/FAN
@@ -452,11 +452,11 @@ New identifiers (genuinely new, no renumbering of ALP01–ALP35):
 - Additional source-derived findings: ALP36–ALP40 (**5**).
 - CP2 reviewer findings: ALP41–ALP42 (**2**).
 - Cross-referenced CP0 findings (no new id): C-2, C-5, C-6, C-7, C-8, C-9, C-10, C-11, C-12.
-- Current status: **34** RESOLVED (ALP38 CP1; ALP07, ALP08, ALP36, ALP37 CP2; ALP24–ALP26, ALP28 CP3;
+- Current status: **35** RESOLVED (ALP38 CP1; ALP07, ALP08, ALP36, ALP37 CP2; ALP24–ALP26, ALP28 CP3;
   ALP01–ALP03, ALP05 CP4.1; ALP04, ALP06, ALP41, ALP42 CP4.2; ALP39, ALP40 CP4.3; ALP13,
   ALP14, ALP17 CP4.4; ALP22, ALP23 CP4.5; ALP27 CP4.7; ALP31, ALP33–ALP35 CP4.7/CP4.8-R01; ALP16 CP4.8;
-  ALP12, ALP15, ALP18, ALP20 CP4.8-owner); **4** ACCEPTED (ALP09, ALP10, ALP11, ALP21);
-  **3** NOT VERIFIED (ALP19, ALP29, ALP30); **1** PENDING (ALP32, partial).
+  ALP12, ALP15, ALP18, ALP20 CP4.8-owner; ALP30 CP8); **4** ACCEPTED (ALP09, ALP10, ALP11, ALP21);
+  **2** NOT VERIFIED (ALP19, ALP29); **1** PENDING (ALP32, partial).
 
 ### CP2 resolution evidence
 
@@ -826,15 +826,32 @@ changes are mount-independent Alpaca gateway changes):
 - No test counts, execution durations or logs for the successful rerun are recorded; the original
   failure and CP6-R01 correction remain preserved above.
 
+### CP8 — final initiative closure (owner-accepted)
+
+The owner confirms that NINA interoperability works correctly and authorizes the complete closure of
+ALP01. Final validation disposition (as recorded, no invented results):
+
+- Host `go build`/`go vet`/`go test`/`go test -race`: **PASS** (as previously reported).
+- Frontend `node --test`: **PASS** (as previously reported).
+- Monturita CDC integration: **PASS** (owner-confirmed).
+- Monturita Alpaca integration: **PASS** (owner-confirmed).
+- H300 / BFT ALP01-specific campaigns: **not repeated** (owner decision).
+- **NINA interoperability: PASS** (owner-confirmed).
+- **ConformU: NOT RUN** (deferred by the owner closure decision).
+- Native-platform socket-sharing runtime verification: **retains its actual (unverified) status** —
+  cross-compilation is not runtime evidence.
+
+No formal ASCOM/Alpaca certification is claimed. ALP30 is reclassified RESOLVED on the owner-confirmed
+NINA acceptance. The accepted deviations (ALP09 loopback, ALP10 identifiers, ALP11 `CanSlew`
+interoperability exception, ALP21 temperature aggregation) and the unresolved normative limitations
+(ALP19 EquatorialSystem — NOT VERIFIED; ALP29 physical capability readback — NOT VERIFIED; ALP32
+measurement age — PENDING partial; ALP42 native-platform runtime — deferred) are preserved and
+distinguished from implementation defects.
+
 ### Deferred validation requirements (grouped by checkpoint)
 
-- **CP6** — ConformU; ALP29 physical capability readback; physical EAF operation failure/recovery;
-  physical environmental acquisition verification.
-- **CP7** — ALP30 NINA interoperability (partially validated; full campaign pending).
-- **CP5** — Telescope real HTTP PUT admission coverage gap.
-- **CP4.8 backlog** — ALP42 native-platform socket-sharing runtime verification (cross-compilation does
-  not establish it).
-
-Implementation evidence is host-side (mocked providers) except the owner-executed Monturita CDC and
-Alpaca integration campaigns recorded above; no native-platform runtime claim is made from
-cross-compilation.
+- **ConformU** — NOT RUN, deferred by the owner closure decision.
+- **ALP29** — physical capability readback (NOT VERIFIED; Monturita Alpaca integration does not by
+  itself certify the declared RPM/speed readback).
+- **ALP42** — native-platform socket-sharing runtime verification.
+- **ALP19** — EquatorialSystem enumeration choice (NOT VERIFIED).

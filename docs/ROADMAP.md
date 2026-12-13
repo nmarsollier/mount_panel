@@ -68,13 +68,13 @@ initiative out of order.
 | UI04.1 | Compact coordinate entry | UI04 | Implemented — owner functionally accepted |
 | AST06 | Bright-star catalog (38 stars, focusing) | — | Implemented — owner-accepted and closed (see `analysis/AST06_DESIGN.md`) |
 | AST01 | Sync and astronomical reference | geometry contracts | **Technically closed (owner decision)** — production implementation complete; host regression + race passed; automated physical integration passed on H300/BFT/Monturita (owner-confirmed); NINA interoperability deferred (not failed). See [`analysis/AST01_CP0_DESIGN.md`](analysis/AST01_CP0_DESIGN.md) and [`analysis/AST01_VALIDATION_MATRIX.md`](analysis/AST01_VALIDATION_MATRIX.md) |
+| SW01/SW02 | Unified Alpaca Switch Device | — | Consolidated into ALP01 (below) |
+| ALP01 | Logical Alpaca device architecture (package rename + common-infrastructure independence + unified Switch) | CP0 design approved | **CLOSED — owner-accepted** (CP0–CP8 complete; Monturita CDC + Alpaca + NINA owner-confirmed; ConformU NOT RUN, deferred) |
 
 ## Pending Initiatives
 
 | ID | Scope | Dependency / exit criterion | Status |
 | --------- | --- | ----------------------------- | -------- |
-| SW01/SW02 | Unified Alpaca Switch Device | — | Consolidated into ALP01 (below) |
-| ALP01 | Logical Alpaca device architecture (package rename + common-infrastructure independence + unified Switch) | CP0 design approved | **Active** — CP0 accepted; CP1 + CP2 + CP3 + CP4.1 + CP4.2 + CP4.3 + CP4.4 + CP4.5 + CP4.6 + CP4.7 + CP4.8 (+R01/R02) + CP5 + CP6-R01 complete; CP6 physical integration accepted (Monturita); CP4.8 owner decisions (ALP10/15/18/20) resolved and implemented; ConformU + NINA full campaign deferred |
 | STOW01 | Configurable storage position (mechanical stow) | — | Planned — documented, not implemented |
 | AST02 | Multi-point alignment model | AST01 | Pending |
 | AST04 | Comet tracking | — | Pending |
@@ -216,7 +216,7 @@ The following belong to a future STOW01 design checkpoint and must not be decide
 
 ## ALP01 — Logical Alpaca Device Architecture
 
-**Status:** Active initiative. CP0 (inventory + architectural design) was accepted; **CP1
+**Status:** **CLOSED — owner-accepted.** CP0 (inventory + architectural design) was accepted; **CP1
 (structural package migration), CP2 (common-infrastructure independence) and CP3 (unified logical
 Switch) are complete**, and **CP4.1 (common Alpaca HTTP protocol compliance), CP4.2 (discovery,
 management and server lifecycle compliance), CP4.3 (common device interface compliance), CP4.4
@@ -238,19 +238,21 @@ was a correct firmware rejection of an unestablished reference, and corrected th
 presentation to surface mechanical-reference uncertainty (status + coordinate gating + Alpaca
 `ErrPositionUncertain` → 1035) without any movement/firmware change. **CP5-R03-R01** confirmed the
 startup uncertainty is correct firmware safety behavior (USB power without motor power, then motor
-power restored, reference remaining uncertain) — no firmware defect, no investigation item. NINA
-interoperability is unconfirmed until the owner reconnects NINA 3.2 and verifies Manual Control.
-Remaining for independent review: the ALP19 EquatorialSystem enumeration choice and the NOT-VERIFIED
-deferred items (ALP29 physical readback → CP6, ALP30 NINA → CP7, ALP42 native platform). The
+power restored, reference remaining uncertain) — no firmware defect, no investigation item.
+**CP6-R01** corrected the stale `TestConnectDisconnect` (test-only, reflecting the approved
+effective-connection contract; original failure preserved). The owner then confirmed that all
+applicable CDC and Alpaca integration tests pass on Monturita (accepted as the representative physical
+platform), and **CP8 closes ALP01**: the owner confirms NINA interoperability works correctly and
+authorizes complete closure. Final validation disposition — host build/vet/test/race and frontend PASS;
+Monturita CDC and Alpaca PASS (owner-confirmed); H300/BFT not repeated (owner decision); NINA PASS
+(owner-confirmed); **ConformU NOT RUN** (deferred by the owner closure decision). No formal
+ASCOM/Alpaca certification is claimed. The accepted deviations (loopback ALP09, identifiers ALP10, the
+`CanSlew` interoperability exception ALP11, temperature aggregation ALP21) and the unresolved normative
+limitations (ALP19 EquatorialSystem — NOT VERIFIED; ALP29 physical capability readback — NOT VERIFIED;
+ALP32 measurement age — PENDING partial; ALP42 native-platform runtime — deferred) are preserved. The
 CP0 design is
 [`analysis/ALP01_CP0_DESIGN.md`](analysis/ALP01_CP0_DESIGN.md); the
 persistent compliance register is [`analysis/ALP01_COMPLIANCE_AUDIT.md`](analysis/ALP01_COMPLIANCE_AUDIT.md).
-**CP6 physical integration validation is accepted by the owner.** After the CP6-R01 test correction
-(the stale `TestConnectDisconnect`, recorded with its original failure), the owner confirms all
-applicable CDC and Alpaca integration tests pass on Monturita, and accepts Monturita as the
-representative physical validation platform (the ALP01 changes are mount-independent Alpaca gateway
-changes). H300 and BFT ALP01-specific campaigns are not repeated (owner decision). **ConformU remains
-pending**; **NINA interoperability remains partially validated** (full campaign → CP7).
 
 The previously registered **SW01/SW02 "Unified Alpaca Switch Device"** initiative is consolidated
 into ALP01: the unified logical Switch device is ALP01's CP3, and its full scope (firmware
@@ -417,11 +419,13 @@ block subsequent roadmap initiatives. Any unexecuted operator-assisted procedure
 **NOT RUN**. The coordinated operational release certification (ASTRO01.7.6) and the outstanding
 quantitative physical characterization remain deferred.
 
-**ALP01 is the active initiative.** CP4.1 through CP4.8 (and CP4.8-R01/R02), CP5 and CP6-R01 are
-complete; CP6 physical integration is accepted on Monturita (owner-confirmed). The four CP4.8 owner
-decisions are resolved and implemented (see the ALP01 section below). Remaining for review: the ALP19
-EquatorialSystem enumeration choice, ConformU, full NINA interoperability (partially validated) and the
-deferred native-platform verification.
+**ALP01 is CLOSED — owner-accepted.** CP0 through CP8 are complete; the owner confirmed NINA
+interoperability works correctly and authorized closure. Monturita CDC and Alpaca integration PASS
+(owner-confirmed); ConformU is NOT RUN (deferred by the owner closure decision). The four CP4.8 owner
+decisions are resolved and implemented (see the ALP01 section below). Preserved unresolved normative
+limitations (not implementation defects): ALP19 EquatorialSystem (NOT VERIFIED), ALP29 physical
+capability readback (NOT VERIFIED), ALP32 measurement age (PENDING partial), ALP42 native-platform
+runtime verification (deferred).
 
 ## Historical and normative references
 
