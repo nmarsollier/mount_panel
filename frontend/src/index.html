@@ -47,6 +47,7 @@
       </div>
       <div class="header-info">
         <span>Tracking <b x-text="serverTracking"></b></span>
+        <span>State <b x-text="mountState"></b></span>
         <span>Power <b x-text="hasPower ? 'ON' : 'OFF'" :class="{ 'power-off': !hasPower }"></b></span>
         <span>Pier <b x-text="pierSide"></b></span>
         <span>Lat <b x-text="serverSettings.lat"></b></span>
@@ -88,11 +89,11 @@
         <div class="panel">
           <div class="panel-header"><strong>Actions</strong></div>
           <div class="row">
-            <button @click="home()" :disabled="isError || isPositionUncertain">HOME</button>
-            <button @click="goToStow()" :disabled="isError || isPositionUncertain">STOW</button>
-            <button @click="park()" x-show="!isParked" :disabled="isError">PARK</button>
-            <button @click="unpark()" x-show="isParked" :disabled="isError">UNPARK</button>
-            <button class="danger" @click="stop()" :disabled="isError">STOP</button>
+            <button @click="home()" :disabled="homeDisabled()">HOME</button>
+            <button @click="goToStow()" :disabled="stowDisabled()">STOW</button>
+            <button @click="park()" x-show="!isParked" :disabled="parkDisabled()">PARK</button>
+            <button @click="unpark()" x-show="isParked" :disabled="unparkDisabled()">UNPARK</button>
+            <button class="danger" @click="stop()" :disabled="stopDisabled()">STOP</button>
           </div>
         </div>
 
@@ -123,17 +124,17 @@
             </div>
             <div class="axis-grid">
               <div class="axis-row">
-                <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('ra', -1)" @pointerup="joyStop('ra')"
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('ra', -1)" @pointerup="joyStop('ra')"
                   @pointerleave="joyStop('ra')" title="RA −">◀</button>
                 <span class="axis-label">RA</span>
-                <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('ra', 1)" @pointerup="joyStop('ra')"
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('ra', 1)" @pointerup="joyStop('ra')"
                   @pointerleave="joyStop('ra')" title="RA +">▶</button>
               </div>
               <div class="axis-row">
-                <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('dec', -1)" @pointerup="joyStop('dec')"
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('dec', -1)" @pointerup="joyStop('dec')"
                   @pointerleave="joyStop('dec')" title="DEC −">◀</button>
                 <span class="axis-label">DEC</span>
-                <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('dec', 1)" @pointerup="joyStop('dec')"
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('dec', 1)" @pointerup="joyStop('dec')"
                   @pointerleave="joyStop('dec')" title="DEC +">▶</button>
               </div>
             </div>
@@ -149,14 +150,14 @@
             </div>
             <div class="axis-grid">
               <div class="axis-row">
-                <button class="joy-btn" @click="doSlew('ra', -1)" :disabled="isError" title="RA −">◀</button>
+                <button class="joy-btn" @click="doSlew('ra', -1)" :disabled="slewDisabled()" title="RA −">◀</button>
                 <span class="axis-label">RA</span>
-                <button class="joy-btn" @click="doSlew('ra', 1)" :disabled="isError" title="RA +">▶</button>
+                <button class="joy-btn" @click="doSlew('ra', 1)" :disabled="slewDisabled()" title="RA +">▶</button>
               </div>
               <div class="axis-row">
-                <button class="joy-btn" @click="doSlew('dec', -1)" :disabled="isError" title="DEC −">◀</button>
+                <button class="joy-btn" @click="doSlew('dec', -1)" :disabled="slewDisabled()" title="DEC −">◀</button>
                 <span class="axis-label">DEC</span>
-                <button class="joy-btn" @click="doSlew('dec', 1)" :disabled="isError" title="DEC +">▶</button>
+                <button class="joy-btn" @click="doSlew('dec', 1)" :disabled="slewDisabled()" title="DEC +">▶</button>
               </div>
             </div>
           </div>
@@ -175,7 +176,7 @@
             @blur="normalizeSlewField('dec')"
             title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
           <button class="primary" @click="doSlewToCoordinates()"
-            :disabled="isError || isPositionUncertain || !slewCoordValid()">SLEW</button>
+            :disabled="gotoDisabled()">SLEW</button>
         </div>
         <div class="star-row">
           <label>Star</label>
@@ -240,13 +241,13 @@
       <div class="panel">
         <div class="panel-header"><strong>Set current position as</strong></div>
         <div class="row">
-          <button @click="setLimit('set_home')" :disabled="isError">HOME</button>
-          <button @click="setStow()" :disabled="isError">STOW</button>
-          <button @click="setLimit('set_ra_left')" :disabled="isError">RA Left</button>
-          <button @click="setLimit('set_ra_right')" :disabled="isError">RA Right</button>
-          <button @click="setLimit('set_dec_left')" :disabled="isError">DEC Left</button>
-          <button @click="setLimit('set_dec_right')" :disabled="isError">DEC Right</button>
-          <button class="danger" @click="setLimit('clear_limits')" :disabled="isError">Clear</button>
+          <button @click="setLimit('set_home')" :disabled="setHomeDisabled()">HOME</button>
+          <button @click="setStow()" :disabled="setStowDisabled()">STOW</button>
+          <button @click="setLimit('set_ra_left')" :disabled="limitsDisabled()">RA Left</button>
+          <button @click="setLimit('set_ra_right')" :disabled="limitsDisabled()">RA Right</button>
+          <button @click="setLimit('set_dec_left')" :disabled="limitsDisabled()">DEC Left</button>
+          <button @click="setLimit('set_dec_right')" :disabled="limitsDisabled()">DEC Right</button>
+          <button class="danger" @click="setLimit('clear_limits')" :disabled="limitsDisabled()">Clear</button>
         </div>
       </div>
 

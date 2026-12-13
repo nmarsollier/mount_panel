@@ -11,6 +11,8 @@ function mountApp() {
         isError: false,
         isDisconnected: false,
         isPositionUncertain: false,
+        mountState: '--',
+        flags: {},
         mountConnected: false,
         hasPower: true,
         debug: {},
@@ -67,6 +69,8 @@ function mountApp() {
                 this.mountTime = j.time || '--';
                 this.serverTracking = j.tracking || 'none';
                 const flags = AppLogic.statusFlags(j);
+                this.mountState = j.status || '--';
+                this.flags = flags;
                 this.isParked = flags.isParked;
                 this.isError = flags.isError;
                 this.isDisconnected = flags.isDisconnected;
@@ -417,7 +421,52 @@ function mountApp() {
         },
 
         trackingSetDisabled() {
-            return AppLogic.trackingSetDisabled(this.isError, this.isPositionUncertain, this.selectedTracking);
+            return AppLogic.trackingSetDisabled(this.flags, this.selectedTracking);
+        },
+
+        /* State-dependent mount-action enablement (see AppLogic predicates). */
+        homeDisabled() {
+            return AppLogic.homeDisabled(this.flags);
+        },
+
+        stowDisabled() {
+            return AppLogic.goToStowDisabled(this.flags);
+        },
+
+        parkDisabled() {
+            return AppLogic.parkDisabled(this.flags);
+        },
+
+        unparkDisabled() {
+            return AppLogic.unparkDisabled(this.flags);
+        },
+
+        stopDisabled() {
+            return AppLogic.stopDisabled(this.flags);
+        },
+
+        joystickDisabled() {
+            return AppLogic.moveAxisDisabled(this.flags);
+        },
+
+        slewDisabled() {
+            return AppLogic.slewRelativeDisabled(this.flags);
+        },
+
+        gotoDisabled() {
+            return AppLogic.gotoDisabled(this.flags, this.slewCoordValid());
+        },
+
+        setHomeDisabled() {
+            return AppLogic.setHomeDisabled(this.flags);
+        },
+
+        setStowDisabled() {
+            return AppLogic.setStowDisabled(this.flags);
+        },
+
+        limitsDisabled() {
+            return AppLogic.limitsDisabled(this.flags);
         },
 
         eafStatusText() {

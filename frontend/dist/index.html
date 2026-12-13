@@ -1002,6 +1002,7 @@ input::placeholder {
       </div>
       <div class="header-info">
         <span>Tracking <b x-text="serverTracking"></b></span>
+        <span>State <b x-text="mountState"></b></span>
         <span>Power <b x-text="hasPower ? 'ON' : 'OFF'" :class="{ 'power-off': !hasPower }"></b></span>
         <span>Pier <b x-text="pierSide"></b></span>
         <span>Lat <b x-text="serverSettings.lat"></b></span>
@@ -1043,11 +1044,11 @@ input::placeholder {
         <div class="panel">
           <div class="panel-header"><strong>Actions</strong></div>
           <div class="row">
-            <button @click="home()" :disabled="isError || isPositionUncertain">HOME</button>
-            <button @click="goToStow()" :disabled="isError || isPositionUncertain">STOW</button>
-            <button @click="park()" x-show="!isParked" :disabled="isError">PARK</button>
-            <button @click="unpark()" x-show="isParked" :disabled="isError">UNPARK</button>
-            <button class="danger" @click="stop()" :disabled="isError">STOP</button>
+            <button @click="home()" :disabled="homeDisabled()">HOME</button>
+            <button @click="goToStow()" :disabled="stowDisabled()">STOW</button>
+            <button @click="park()" x-show="!isParked" :disabled="parkDisabled()">PARK</button>
+            <button @click="unpark()" x-show="isParked" :disabled="unparkDisabled()">UNPARK</button>
+            <button class="danger" @click="stop()" :disabled="stopDisabled()">STOP</button>
           </div>
         </div>
 
@@ -1078,17 +1079,17 @@ input::placeholder {
             </div>
             <div class="axis-grid">
               <div class="axis-row">
-                <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('ra', -1)" @pointerup="joyStop('ra')"
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('ra', -1)" @pointerup="joyStop('ra')"
                   @pointerleave="joyStop('ra')" title="RA −">◀</button>
                 <span class="axis-label">RA</span>
-                <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('ra', 1)" @pointerup="joyStop('ra')"
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('ra', 1)" @pointerup="joyStop('ra')"
                   @pointerleave="joyStop('ra')" title="RA +">▶</button>
               </div>
               <div class="axis-row">
-                <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('dec', -1)" @pointerup="joyStop('dec')"
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('dec', -1)" @pointerup="joyStop('dec')"
                   @pointerleave="joyStop('dec')" title="DEC −">◀</button>
                 <span class="axis-label">DEC</span>
-                <button class="joy-btn" :disabled="isError" @pointerdown="joyStart('dec', 1)" @pointerup="joyStop('dec')"
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('dec', 1)" @pointerup="joyStop('dec')"
                   @pointerleave="joyStop('dec')" title="DEC +">▶</button>
               </div>
             </div>
@@ -1104,14 +1105,14 @@ input::placeholder {
             </div>
             <div class="axis-grid">
               <div class="axis-row">
-                <button class="joy-btn" @click="doSlew('ra', -1)" :disabled="isError" title="RA −">◀</button>
+                <button class="joy-btn" @click="doSlew('ra', -1)" :disabled="slewDisabled()" title="RA −">◀</button>
                 <span class="axis-label">RA</span>
-                <button class="joy-btn" @click="doSlew('ra', 1)" :disabled="isError" title="RA +">▶</button>
+                <button class="joy-btn" @click="doSlew('ra', 1)" :disabled="slewDisabled()" title="RA +">▶</button>
               </div>
               <div class="axis-row">
-                <button class="joy-btn" @click="doSlew('dec', -1)" :disabled="isError" title="DEC −">◀</button>
+                <button class="joy-btn" @click="doSlew('dec', -1)" :disabled="slewDisabled()" title="DEC −">◀</button>
                 <span class="axis-label">DEC</span>
-                <button class="joy-btn" @click="doSlew('dec', 1)" :disabled="isError" title="DEC +">▶</button>
+                <button class="joy-btn" @click="doSlew('dec', 1)" :disabled="slewDisabled()" title="DEC +">▶</button>
               </div>
             </div>
           </div>
@@ -1130,7 +1131,7 @@ input::placeholder {
             @blur="normalizeSlewField('dec')"
             title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
           <button class="primary" @click="doSlewToCoordinates()"
-            :disabled="isError || isPositionUncertain || !slewCoordValid()">SLEW</button>
+            :disabled="gotoDisabled()">SLEW</button>
         </div>
         <div class="star-row">
           <label>Star</label>
@@ -1195,13 +1196,13 @@ input::placeholder {
       <div class="panel">
         <div class="panel-header"><strong>Set current position as</strong></div>
         <div class="row">
-          <button @click="setLimit('set_home')" :disabled="isError">HOME</button>
-          <button @click="setStow()" :disabled="isError">STOW</button>
-          <button @click="setLimit('set_ra_left')" :disabled="isError">RA Left</button>
-          <button @click="setLimit('set_ra_right')" :disabled="isError">RA Right</button>
-          <button @click="setLimit('set_dec_left')" :disabled="isError">DEC Left</button>
-          <button @click="setLimit('set_dec_right')" :disabled="isError">DEC Right</button>
-          <button class="danger" @click="setLimit('clear_limits')" :disabled="isError">Clear</button>
+          <button @click="setLimit('set_home')" :disabled="setHomeDisabled()">HOME</button>
+          <button @click="setStow()" :disabled="setStowDisabled()">STOW</button>
+          <button @click="setLimit('set_ra_left')" :disabled="limitsDisabled()">RA Left</button>
+          <button @click="setLimit('set_ra_right')" :disabled="limitsDisabled()">RA Right</button>
+          <button @click="setLimit('set_dec_left')" :disabled="limitsDisabled()">DEC Left</button>
+          <button @click="setLimit('set_dec_right')" :disabled="limitsDisabled()">DEC Right</button>
+          <button class="danger" @click="setLimit('clear_limits')" :disabled="limitsDisabled()">Clear</button>
         </div>
       </div>
 
@@ -1650,27 +1651,105 @@ function mountStatusClass(state) {
     return 'status-ok';
 }
 
-/* Whether the Tracking "Set" control is disabled. Stopping tracking (index 0 = "none")
- * is a permitted safety operation even while the reference is uncertain; starting
- * tracking (a SLEW_AND_TRACK) is not (CP5-R03-R01/R03). */
-function trackingSetDisabled(isError, isPositionUncertain, selectedTracking) {
-    if (isError) return true;
-    return isPositionUncertain && selectedTracking !== 0;
+/* Movement-control eligibility flags derived from the Status payload. `state` is the raw
+ * firmware state (or "disconnected", the gateway-synthesized absent value); the per-state
+ * booleans, the reference validity, the pulse-guide and manual-motion component flags are the
+ * inputs the admission predicates below consume. Existing consumers keep reading isParked /
+ * isError / isDisconnected / isPositionUncertain / mountConnected / hasPower / mountMoving. */
+function statusFlags(j) {
+    const state = j.status || 'disconnected';
+    return {
+        state: state,
+        isReady: state === 'ready',
+        isSlewing: state === 'slewing',
+        isTracking: state === 'tracking',
+        isParked: state === 'parked',
+        isError: state === 'error',
+        isDisconnected: state === 'disconnected',
+        isPositionUncertain: j.position_uncertain === true,
+        mountConnected: state !== 'disconnected',
+        hasPower: j.power !== false,
+        mountMoving: state === 'slewing',
+        isGuiding: !!(j.debug && j.debug.guiding),
+        isMoveAxisActive: j.move_axis_active === true,
+    };
 }
 
-/* Movement-control eligibility flags derived from the Status payload. The joystick, slew,
- * HOME/PARK/UNPARK and limit buttons are `:disabled="isError"`, so they remain enabled during
- * TRACKING (a valid MoveAxis admission state, D28) and are disabled only on error. */
-function statusFlags(j) {
-    return {
-        isParked: j.status === 'parked',
-        isError: j.status === 'error',
-        isDisconnected: j.status === 'disconnected',
-        isPositionUncertain: j.position_uncertain === true,
-        mountConnected: j.status !== 'disconnected',
-        hasPower: j.power !== false,
-        mountMoving: j.status === 'slewing',
-    };
+/* Whether the Tracking "Set" control is disabled. Stopping tracking (index 0 = "none") is a
+ * safety operation: it is a no-op in REST/PARKED and is refused only during SLEWING/ERROR.
+ * Starting/updating tracking (a TRACKING command) requires REST or TRACKING with a valid
+ * reference, so PARKED, SLEWING and an uncertain reference disable it (CP5-R03-R01/R03). */
+function trackingSetDisabled(flags, selectedTracking) {
+    if (flags.isError || flags.isSlewing) return true;
+    if (selectedTracking !== 0) return flags.isParked || flags.isPositionUncertain;
+    return false;
+}
+
+/* ── State-dependent mount-action admission ─────────────────────────────
+ * Each predicate returns true when the button must be DISABLED. They mirror the
+ * firmware/gateway admission rules (motors_motion_task.c, motors_reference.c,
+ * motors_park.c, motors_unpark.c, ASTRO01_AUDIT §C.4/C.6). The backend and firmware
+ * stay the final authority: these only stop the UI offering an operation the mount
+ * will reject, and never redefine the operation itself. */
+
+/* HOME (SLEW_TO to the origin): REST or TRACKING with a valid reference. */
+function homeDisabled(flags) {
+    return !((flags.isReady || flags.isTracking) && !flags.isPositionUncertain);
+}
+
+/* GO TO STOW (stow.go): ready/tracking/parked, not moving (finite or manual), not
+ * guiding, valid reference. Maintained tracking at rest is admitted. */
+function goToStowDisabled(flags) {
+    if (flags.isError || flags.isPositionUncertain) return true;
+    if (flags.isSlewing || flags.isMoveAxisActive || flags.isGuiding) return true;
+    return false;
+}
+
+/* PARK: REST / SLEWING / TRACKING (already-parked is hidden in the UI). */
+function parkDisabled(flags) {
+    return !(flags.isReady || flags.isSlewing || flags.isTracking);
+}
+
+/* UNPARK: PARKED only. */
+function unparkDisabled(flags) {
+    return !flags.isParked;
+}
+
+/* STOP: any state including ERROR (the fault-recovery control). */
+function stopDisabled(flags) {
+    return flags.isDisconnected;
+}
+
+/* Joystick (MOVE_AXIS): REST or TRACKING. Manual jog needs no mechanical reference,
+ * so position uncertainty does not gate it (unlike finite positioning). */
+function moveAxisDisabled(flags) {
+    return !(flags.isReady || flags.isTracking);
+}
+
+/* Manual slew (MoveAxisBy → SLEW_TO/SLEW_AND_TRACK): REST or TRACKING + reference. */
+function slewRelativeDisabled(flags) {
+    return !((flags.isReady || flags.isTracking) && !flags.isPositionUncertain);
+}
+
+/* GOTO (SlewToCoordinates): REST or TRACKING + reference + valid coordinates. */
+function gotoDisabled(flags, coordsValid) {
+    return !((flags.isReady || flags.isTracking) && !flags.isPositionUncertain && coordsValid);
+}
+
+/* SET HOME (SET_HOME): REST only, no active fault. It clears the reference, so an
+ * uncertain reference does not gate it. */
+function setHomeDisabled(flags) {
+    return !flags.isReady;
+}
+
+/* SET STOW: identical to SET HOME (both require confirmed rest). */
+function setStowDisabled(flags) {
+    return !flags.isReady;
+}
+
+/* CONFIG_LIMITS (set-from-current and clear): REST only. */
+function limitsDisabled(flags) {
+    return !flags.isReady;
 }
 
 /* RA/DEC/LST header display with the "--:--:--" absent-value fallback. */
@@ -1811,6 +1890,17 @@ const AppLogic = {
     statusFlags: statusFlags,
     statusHeader: statusHeader,
     trackingSetDisabled: trackingSetDisabled,
+    homeDisabled: homeDisabled,
+    goToStowDisabled: goToStowDisabled,
+    parkDisabled: parkDisabled,
+    unparkDisabled: unparkDisabled,
+    stopDisabled: stopDisabled,
+    moveAxisDisabled: moveAxisDisabled,
+    slewRelativeDisabled: slewRelativeDisabled,
+    gotoDisabled: gotoDisabled,
+    setHomeDisabled: setHomeDisabled,
+    setStowDisabled: setStowDisabled,
+    limitsDisabled: limitsDisabled,
     eafStatusText: eafStatusText,
     eafStatusClass: eafStatusClass,
     focuserState: focuserState,
@@ -1844,6 +1934,8 @@ function mountApp() {
         isError: false,
         isDisconnected: false,
         isPositionUncertain: false,
+        mountState: '--',
+        flags: {},
         mountConnected: false,
         hasPower: true,
         debug: {},
@@ -1900,6 +1992,8 @@ function mountApp() {
                 this.mountTime = j.time || '--';
                 this.serverTracking = j.tracking || 'none';
                 const flags = AppLogic.statusFlags(j);
+                this.mountState = j.status || '--';
+                this.flags = flags;
                 this.isParked = flags.isParked;
                 this.isError = flags.isError;
                 this.isDisconnected = flags.isDisconnected;
@@ -2250,7 +2344,52 @@ function mountApp() {
         },
 
         trackingSetDisabled() {
-            return AppLogic.trackingSetDisabled(this.isError, this.isPositionUncertain, this.selectedTracking);
+            return AppLogic.trackingSetDisabled(this.flags, this.selectedTracking);
+        },
+
+        /* State-dependent mount-action enablement (see AppLogic predicates). */
+        homeDisabled() {
+            return AppLogic.homeDisabled(this.flags);
+        },
+
+        stowDisabled() {
+            return AppLogic.goToStowDisabled(this.flags);
+        },
+
+        parkDisabled() {
+            return AppLogic.parkDisabled(this.flags);
+        },
+
+        unparkDisabled() {
+            return AppLogic.unparkDisabled(this.flags);
+        },
+
+        stopDisabled() {
+            return AppLogic.stopDisabled(this.flags);
+        },
+
+        joystickDisabled() {
+            return AppLogic.moveAxisDisabled(this.flags);
+        },
+
+        slewDisabled() {
+            return AppLogic.slewRelativeDisabled(this.flags);
+        },
+
+        gotoDisabled() {
+            return AppLogic.gotoDisabled(this.flags, this.slewCoordValid());
+        },
+
+        setHomeDisabled() {
+            return AppLogic.setHomeDisabled(this.flags);
+        },
+
+        setStowDisabled() {
+            return AppLogic.setStowDisabled(this.flags);
+        },
+
+        limitsDisabled() {
+            return AppLogic.limitsDisabled(this.flags);
         },
 
         eafStatusText() {

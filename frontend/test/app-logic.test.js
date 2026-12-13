@@ -198,9 +198,9 @@ test('fmt renders fixed decimals with a suffix', () => {
 
 // ── movement control eligibility (TRACKING must not disable movement) ─
 
-test('movement controls stay enabled during TRACKING (isError is the disable flag)', () => {
-    // The joystick, slew, HOME/PARK/UNPARK and limit buttons are `:disabled="isError"`.
-    // status "tracking" is a valid MoveAxis admission state (D28), so isError must be false.
+test('movement controls stay enabled during TRACKING (a valid MoveAxis/SLEW admission state)', () => {
+    // TRACKING admits MoveAxis and finite positioning, so it must not read as error or as
+    // "slewing" (the finite-positioning flag); the joystick/slew/HOME remain enabled there.
     assert.strictEqual(AppLogic.statusFlags({ status: 'tracking', power: true }).isError, false);
     assert.strictEqual(AppLogic.statusFlags({ status: 'tracking', power: true }).mountMoving, false);
 });
@@ -286,15 +286,101 @@ test('mount status keeps the error outranking the reference warning but shows bo
         'Motors unpowered — turn on the 12V switch. Movement is disabled. Position uncertain.');
 });
 
-test('tracking set control is gated only on starting tracking with an uncertain reference', () => {
-    // Error blocks regardless.
-    assert.strictEqual(AppLogic.trackingSetDisabled(true, false, 1), true);
-    // Uncertain reference blocks starting tracking (selectedTracking != 0), but not stopping (0).
-    assert.strictEqual(AppLogic.trackingSetDisabled(false, true, 1), true);
-    assert.strictEqual(AppLogic.trackingSetDisabled(false, true, 0), false);
-    // Valid reference and Ok allow both.
-    assert.strictEqual(AppLogic.trackingSetDisabled(false, false, 1), false);
-    assert.strictEqual(AppLogic.trackingSetDisabled(false, false, 0), false);
+test('tracking set control is gated on error/slewing and, for start, on parked/uncertain', () => {
+    // Error blocks regardless of mode.
+    assert.strictEqual(AppLogic.trackingSetDisabled(mflags({ status: 'error' }), 1), true);
+    assert.strictEqual(AppLogic.trackingSetDisabled(mflags({ status: 'error' }), 0), true);
+    // SLEWING rejects both start and stop.
+    assert.strictEqual(AppLogic.trackingSetDisabled(mflags({ status: 'slewing' }), 1), true);
+    assert.strictEqual(AppLogic.trackingSetDisabled(mflags({ status: 'slewing' }), 0), true);
+    // Starting tracking (index != 0) needs a valid reference and a non-parked state.
+    assert.strictEqual(AppLogic.trackingSetDisabled(mflags({ status: 'ready', position_uncertain: true }), 1), true);
+    assert.strictEqual(AppLogic.trackingSetDisabled(mflags({ status: 'parked' }), 1), true);
+    // Stopping (0) is a safety no-op: allowed while uncertain and while parked.
+    assert.strictEqual(AppLogic.trackingSetDisabled(mflags({ status: 'ready', position_uncertain: true }), 0), false);
+    assert.strictEqual(AppLogic.trackingSetDisabled(mflags({ status: 'parked' }), 0), false);
+    // Valid reference and Ok allow both; TRACKING allows start (an update).
+    assert.strictEqual(AppLogic.trackingSetDisabled(mflags({ status: 'ready' }), 1), false);
+    assert.strictEqual(AppLogic.trackingSetDisabled(mflags({ status: 'ready' }), 0), false);
+    assert.strictEqual(AppLogic.trackingSetDisabled(mflags({ status: 'tracking' }), 1), false);
+});
+
+// ── State-dependent mount-action admission ────────────────────────────
+
+/* A mount Status-derived flags fixture (defaults: ready, powered, referenced, idle). */
+function mflags(overrides) {
+    return AppLogic.statusFlags(Object.assign({
+        status: 'ready',
+        power: true,
+        position_uncertain: false,
+        debug: { guiding: false },
+        move_axis_active: false,
+    }, overrides));
+}
+
+test('statusFlags derives the raw state and the movement component flags', () => {
+    const f = AppLogic.statusFlags({
+        status: 'tracking', power: true, position_uncertain: false,
+        debug: { guiding: true }, move_axis_active: true,
+    });
+    assert.strictEqual(f.state, 'tracking');
+    assert.strictEqual(f.isTracking, true);
+    assert.strictEqual(f.isReady, false);
+    assert.strictEqual(f.isGuiding, true);
+    assert.strictEqual(f.isMoveAxisActive, true);
+    assert.strictEqual(f.mountConnected, true);
+    assert.strictEqual(f.isDisconnected, false);
+});
+
+test('per-state admission matrix matches the firmware rules', () => {
+    // predicate -> { ready, slewing, tracking, parked, error } disabled values.
+    const matrix = {
+        homeDisabled: [false, true, false, true, true],
+        goToStowDisabled: [false, true, false, false, true],
+        parkDisabled: [false, false, false, true, true],
+        unparkDisabled: [true, true, true, false, true],
+        stopDisabled: [false, false, false, false, false],
+        moveAxisDisabled: [false, true, false, true, true],
+        slewRelativeDisabled: [false, true, false, true, true],
+        setHomeDisabled: [false, true, true, true, true],
+        setStowDisabled: [false, true, true, true, true],
+        limitsDisabled: [false, true, true, true, true],
+    };
+    const states = ['ready', 'slewing', 'tracking', 'parked', 'error'];
+    for (const [pred, expected] of Object.entries(matrix)) {
+        states.forEach((state, i) => {
+            assert.strictEqual(AppLogic[pred](mflags({ status: state })), expected[i],
+                `${pred} in ${state} must be ${expected[i] ? 'disabled' : 'enabled'}`);
+        });
+    }
+});
+
+test('HOME and relative slew are gated on position uncertainty; manual jog is not', () => {
+    const uncertain = mflags({ status: 'ready', position_uncertain: true });
+    assert.strictEqual(AppLogic.homeDisabled(uncertain), true);
+    assert.strictEqual(AppLogic.slewRelativeDisabled(uncertain), true);
+    // Manual continuous motion needs no mechanical reference.
+    assert.strictEqual(AppLogic.moveAxisDisabled(uncertain), false);
+});
+
+test('GO TO STOW blocks active manual motion and pulse guide', () => {
+    assert.strictEqual(AppLogic.goToStowDisabled(mflags({ status: 'ready', debug: { guiding: true } })), true);
+    assert.strictEqual(AppLogic.goToStowDisabled(mflags({ status: 'tracking', move_axis_active: true })), true);
+    // Maintained tracking at rest is admitted.
+    assert.strictEqual(AppLogic.goToStowDisabled(mflags({ status: 'tracking' })), false);
+});
+
+test('STOP stays enabled during ERROR and disabled only when disconnected', () => {
+    assert.strictEqual(AppLogic.stopDisabled(mflags({ status: 'error' })), false);
+    assert.strictEqual(AppLogic.stopDisabled(mflags({ status: 'slewing' })), false);
+    assert.strictEqual(AppLogic.stopDisabled(AppLogic.statusFlags({ status: 'disconnected' })), true);
+});
+
+test('GOTO additionally requires valid coordinates', () => {
+    const f = mflags({ status: 'ready' });
+    assert.strictEqual(AppLogic.gotoDisabled(f, true), false);
+    assert.strictEqual(AppLogic.gotoDisabled(f, false), true);
+    assert.strictEqual(AppLogic.gotoDisabled(mflags({ status: 'slewing' }), true), true);
 });
 
 // ── joystick handling ─────────────────────────────────────────────────

@@ -21,6 +21,7 @@ type Status struct {
 	Time              string `json:"time"`
 	IsHome            bool   `json:"is_home"`
 	PositionUncertain bool   `json:"position_uncertain"`
+	MoveAxisActive    bool   `json:"move_axis_active"`
 	Settings          struct {
 		Lat       float64 `json:"lat"`
 		Lon       float64 `json:"lon"`
@@ -99,6 +100,7 @@ func (m *Mount) Status() Status {
 		st.Power = s.Power
 		st.IsHome = s.AtHome
 		st.PositionUncertain = s.PositionUncertain
+		st.MoveAxisActive = s.MoveAxisRaActive || s.MoveAxisDecActive
 		if trackingState(s) {
 			st.Tracking = trackingModeName(m.SelectedTrackingRate())
 		}
