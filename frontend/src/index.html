@@ -88,7 +88,7 @@
         <div class="panel">
           <div class="panel-header"><strong>Actions</strong></div>
           <div class="row">
-            <button @click="home()" :disabled="isError">HOME</button>
+            <button @click="home()" :disabled="isError || isPositionUncertain">HOME</button>
             <button @click="park()" x-show="!isParked" :disabled="isError">PARK</button>
             <button @click="unpark()" x-show="isParked" :disabled="isError">UNPARK</button>
             <button class="danger" @click="stop()" :disabled="isError">STOP</button>
@@ -103,7 +103,7 @@
                 <option :value="i" x-text="m"></option>
               </template>
             </select>
-            <button class="primary" @click="setTracking()" :disabled="isError">Set</button>
+            <button class="primary" @click="setTracking()" :disabled="trackingSetDisabled()">Set</button>
           </div>
         </div>
       </div>
@@ -174,7 +174,7 @@
             @blur="normalizeSlewField('dec')"
             title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
           <button class="primary" @click="doSlewToCoordinates()"
-            :disabled="isError || !slewCoordValid()">SLEW</button>
+            :disabled="isError || isPositionUncertain || !slewCoordValid()">SLEW</button>
         </div>
         <div class="star-row">
           <label>Star</label>

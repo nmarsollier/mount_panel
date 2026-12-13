@@ -3,12 +3,15 @@ package mount
 // SetSite updates the gateway-owned site location (D08) and persists it atomically
 // with the in-memory publication. Setting both coordinates establishes a confirmed
 // astronomical site.
-func (m *Mount) SetSite(lat, lon float64, elevation int) error {
+func (m *Mount) SetSite(lat, lon, elevation float64) error {
 	if !isFinite(lat) || lat < -90 || lat > 90 {
 		return invalidValue("SiteLatitude out of range [-90,90]")
 	}
 	if !isFinite(lon) || lon < -180 || lon > 180 {
 		return invalidValue("SiteLongitude out of range [-180,180]")
+	}
+	if !isFinite(elevation) || elevation < minSiteElevation || elevation > maxSiteElevation {
+		return invalidValue("SiteElevation out of range [-300,10000]")
 	}
 	// Serialize the site change with opMu so the astronomical reference invalidation
 	// is atomic with respect to GOTO planning/admission and Sync (R20).
@@ -19,8 +22,7 @@ func (m *Mount) SetSite(lat, lon float64, elevation int) error {
 	next := m.currentConfig()
 	next.SiteLat = &lat
 	next.SiteLon = &lon
-	e := elevation
-	next.SiteElevation = &e
+	next.SiteElevation = &elevation
 	return m.updateConfig(next)
 }
 
@@ -55,12 +57,14 @@ func (m *Mount) SetSiteLongitude(lon float64) error {
 
 // SetSiteElevation updates the site elevation (metres) and persists it. Elevation
 // alone does not establish a configured site.
-func (m *Mount) SetSiteElevation(elev int) error {
+func (m *Mount) SetSiteElevation(elev float64) error {
+	if !isFinite(elev) || elev < minSiteElevation || elev > maxSiteElevation {
+		return invalidValue("SiteElevation out of range [-300,10000]")
+	}
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
 	next := m.currentConfig()
-	e := elev
-	next.SiteElevation = &e
+	next.SiteElevation = &elev
 	return m.updateConfig(next)
 }
 

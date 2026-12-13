@@ -159,9 +159,9 @@ that case Go could run its own SNTP, but normally `time.Now().UTC()` is enough.
 | What | Status |
 | --- | --- |
 | Time (gateway-owned) | ✅ implemented (host clock + manual UTC offset, `internal/mount/time.go`) |
-| Alpaca (ITelescopeV4) | ✅ implemented in `internal/mountaplaca` |
+| Alpaca (ITelescopeV4) | ✅ implemented in `internal/alpacatelescope` |
 | Desktop UI | ✅ implemented in `internal/ui` (Wails) |
-| UDP discovery (32227) | ✅ implemented in `internal/mountaplaca` |
+| UDP discovery (32227) | ✅ implemented in `internal/alpaca` |
 | Serial detection (manual reconnect) | ✅ implemented in `internal/proto` + `internal/mount` |
 | **Reset/reboot** the ESP | ✅ `RESET` |
 | **Set current position as** (home/limits) | ✅ `SET_HOME` / `CONFIG_LIMITS` |
@@ -186,12 +186,12 @@ internal/
   fan/                      # fan + mirror-temperature model (+ snapshot cache)
   amb/                      # ambient/humidity/vibration model (+ snapshot caches)
   statecache/               # demand-driven snapshot cache (maxAge freshness, coalescing, invalidation)
-  events/                   # persistent SQLite audit log
-  alpaca/                    # shared Alpaca HTTP framework (GIN engine, envelope, params, middleware)
-  mountaplaca/               # Alpaca REST server (GIN): ITelescopeV4 + management + discovery
-  eafaplaca/                 # Alpaca REST server (GIN): Focuser V4
-  ambaplaca/                 # Alpaca REST server (GIN): ObservingConditions V2
-  fanaplaca/                 # Alpaca REST server (GIN): Switch V3
+  database/                   # persistent SQLite audit log
+  alpaca/                    # shared Alpaca infrastructure (GIN engine, envelope, params, management, discovery, inventory)
+  alpacatelescope/               # Alpaca REST server (GIN): ITelescopeV4
+  alpacafocuser/                 # Alpaca REST server (GIN): Focuser V4
+  alpacaweather/                 # Alpaca REST server (GIN): ObservingConditions V2
+  alpacaswitch/                 # Alpaca REST server (GIN): Switch V3
   ui/                       # Wails binding (App) → mount/eaf/fan/amb
 test/alpaca/                # Alpaca integration tests (build tag `integration`)
 ```
@@ -303,7 +303,7 @@ Fixed runtime configuration (no environment overrides):
 - The Alpaca HTTP server binds to `127.0.0.1` (loopback only) on port `11111`.
 - All four serial devices (mount, EAF, fan, ambient) are auto-detected.
 - The SQLite event log lives at the platform default path
-  (`events.DefaultDBPath()`: the user config directory, falling back to
+  (`database.DefaultDBPath()`: the user config directory, falling back to
   `mount_panel.db`).
 
 For development with hot-reload you can use `wails dev` (requires installing the
@@ -314,12 +314,12 @@ CLI: `go install github.com/wailsapp/wails/v2/cmd/wails@latest`).
 The gateway exposes a single **logical telescope** to Alpaca clients, independent of the
 connected physical mount profile (H300, BFT or Monturita):
 
-- `Name`: `NRM - MOUNT`
-- `UniqueID`: `nrm-telescope-001`
+- `Name`: `NRM TELESCOPE`
+- `UniqueID`: `nrm-telescope`
 
 The physical mount identity (profile name and mechanical capabilities) is reported
 separately via the mount's `CAPS`/`STATE`. The logical `UniqueID` changed from the former
-`bft-telescope-001` to `nrm-telescope-001`, so existing Alpaca clients (N.I.N.A., PHD2) may
+`bft-telescope-001` to `nrm-telescope`, so existing Alpaca clients (N.I.N.A., PHD2) may
 need to rediscover and reselect the telescope device once.
 
 ## Configurar ASCOM para que la tome

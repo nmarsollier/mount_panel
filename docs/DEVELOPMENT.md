@@ -25,9 +25,9 @@ internal/
   eafproto/ fanproto/ ambproto/   accessory contracts
   mount/ eaf/ fan/ amb/   device models (connection, operations, snapshot caches)
   statecache/   demand-driven snapshot cache (PERF01)
-  events/       persistent SQLite audit log
+  database/       persistent SQLite audit log
   alpaca/       shared Alpaca HTTP framework (GIN)
-  mountaplaca/ eafaplaca/ ambaplaca/ fanaplaca/   Alpaca REST servers
+  alpacatelescope/ alpacafocuser/ alpacaweather/ alpacaswitch/   Alpaca REST servers
   ui/           Wails bindings
 test/alpaca/    Alpaca integration tests (build tag `integration`)
 ```
@@ -36,7 +36,7 @@ test/alpaca/    Alpaca integration tests (build tag `integration`)
 
 Fixed at build time (no runtime environment overrides): Alpaca binds
 `127.0.0.1:11111`; all four serial devices auto-detect; the SQLite event log uses
-`events.DefaultDBPath()`; the gateway-owned JSON configuration uses `configPath()`
+`database.DefaultDBPath()`; the gateway-owned JSON configuration uses `configPath()`
 (`$(os.UserConfigDir)/mount_panel/config.json`).
 
 ## Build
@@ -69,8 +69,8 @@ manual.
 ```sh
 go test ./internal/mountproto/...
 go test ./internal/mount/...
-go test ./internal/events/...
-go test ./internal/mountaplaca/...
+go test ./internal/database/...
+go test ./internal/alpacatelescope/...
 go test ./internal/...             # all packages
 ```
 
@@ -289,7 +289,7 @@ cd ~/Dev/mount_firmware && make -C test/host test
   reshapes tables drops and rebuilds the event tables (audit trail, not durable
   state); the v3→v4 transition (EAF DS18B20 temperature columns) is an
   **additive** migration that preserves all existing rows — see
-  `internal/events/schema.go` `migrateV3toV4`.
+  `internal/database/schema.go` `migrateV3toV4`.
 
 ## Diagnostic procedures
 

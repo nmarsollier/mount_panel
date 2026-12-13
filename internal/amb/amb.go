@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/ambproto"
-	"github.com/nmarsollier/mount_panel/internal/ports"
+	"github.com/nmarsollier/mount_panel/internal/deviceconn"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
@@ -39,10 +39,6 @@ type Amb struct {
 
 	// history holds the rolling vibration window for the UI chart (history.go).
 	history []VibrationSample
-
-	// averagePeriod is the ObservingConditions averaging window, in hours
-	// (0 = instantaneous). Stored in Go; it does not change the sensor period.
-	averagePeriod float64
 
 	connected bool // logical client link (Alpaca Connected)
 
@@ -76,12 +72,15 @@ func SetInstance(a *Amb) {
 	inst = a
 }
 
-// NewForTest builds a connected Amb over the given client with the given boot
-// identity, for integration tests. All values are provided explicitly, so it
-// cannot introduce invalid production state.
+// NewForTest builds an Amb over the given client with the given boot identity, for
+// integration tests. A non-nil client is a physically-connected module and is also
+// treated as logically connected (ALP20), so a test that provides a transport gets
+// an effectively connected model; a nil client is disconnected. All values are
+// provided explicitly, so it cannot introduce invalid production state.
 func NewForTest(conn *ambproto.Client, bootID uint32) *Amb {
 	return &Amb{
 		conn:             conn,
+		connected:        conn != nil,
 		bootID:           bootID,
 		bootIDSet:        true,
 		stateDevice:      statecache.New[*ambproto.DeviceResponse](),
@@ -172,7 +171,7 @@ func (t *Amb) watch(c *ambproto.Client) {
 // initialization (a non-destructive STATE_DEVICE read that confirms the boot
 // identity).
 func (t *Amb) tryConnect() (*ambproto.Client, error) {
-	preferred := ports.Remembered(ports.Amb)
+	preferred := deviceconn.Remembered(deviceconn.Amb)
 	c, err := ambproto.Detect(preferred)
 	if err != nil {
 		return nil, err
@@ -188,7 +187,7 @@ func (t *Amb) tryConnect() (*ambproto.Client, error) {
 		via = "remembered port"
 	}
 	log.Printf("[USB01] AMB: connected on %s boot=%s via %s", c.PortName(), proto.BootIDHex(c.Identity().BootID), via)
-	ports.RememberConnected("AMB", ports.Amb, c.PortName(), preferred)
+	deviceconn.RememberConnected("AMB", deviceconn.Amb, c.PortName(), preferred)
 	return c, nil
 }
 
@@ -263,10 +262,11 @@ func (t *Amb) current(c *ambproto.Client) bool {
 	return t.conn == c
 }
 
-// fetchEnvironment returns an environment snapshot through the shared cache with
-// the fixed 800 ms freshness. It never reads vibration, so the Alpaca environment
-// handlers cannot consume an accumulation window (AUD04, PERF01).
-func (t *Amb) fetchEnvironment() (*ambproto.EnvironmentResponse, error) {
+// fetchEnvironment returns an environment snapshot (value + acquisition time)
+// through the shared cache at the given freshness. It never reads vibration, so
+// the Alpaca environment handlers cannot consume an accumulation window (AUD04,
+// PERF01). maxAge <= 0 forces a fresh acquisition (the Refresh trigger).
+func (t *Amb) fetchEnvironment(maxAge time.Duration) (statecache.Snapshot[*ambproto.EnvironmentResponse], error) {
 	// Capture the session and its cache instance together under t.mu, so an
 	// obsolete consumer is isolated from a replacement session (E266/E268).
 	t.mu.RLock()
@@ -274,23 +274,52 @@ func (t *Amb) fetchEnvironment() (*ambproto.EnvironmentResponse, error) {
 	cache := t.stateEnvironment
 	t.mu.RUnlock()
 	if c == nil {
-		return nil, errNotConnected
+		return statecache.Snapshot[*ambproto.EnvironmentResponse]{}, errNotConnected
 	}
-	snap, err := cache.Get(context.Background(), fixedFreshness, func(_ context.Context) (*ambproto.EnvironmentResponse, error) {
+	snap, err := cache.Get(context.Background(), maxAge, func(_ context.Context) (*ambproto.EnvironmentResponse, error) {
 		return t.loadEnvironment(c)
 	})
 	if err != nil {
 		// A session-loss invalidation at the cache is the device-level "not
 		// connected" condition (E270).
 		if errors.Is(err, statecache.ErrInvalidated) {
-			return nil, errNotConnected
+			return statecache.Snapshot[*ambproto.EnvironmentResponse]{}, errNotConnected
 		}
-		return nil, err
+		return statecache.Snapshot[*ambproto.EnvironmentResponse]{}, err
 	}
 	if !t.current(c) { // a cached result must also belong to the captured session (E266)
-		return nil, errNotConnected
+		return statecache.Snapshot[*ambproto.EnvironmentResponse]{}, errNotConnected
 	}
-	return snap.Value, nil
+	return snap, nil
+}
+
+// EnvironmentAge is the elapsed time since the shared environment snapshot was
+// last acquired, plus the validity of each ambient reading it carries. The three
+// readings share one STATE_ENVIRONMENT acquisition; the firmware exposes no finer
+// per-sensor timestamp, so the gateway's acquisition time is the best available
+// "last update" proxy (ALP32).
+type EnvironmentAge struct {
+	Age              time.Duration
+	TemperatureValid bool
+	HumidityValid    bool
+	DewPointValid    bool
+}
+
+// EnvironmentAge returns the age of the shared environment snapshot and the
+// per-reading validity flags, or an error when disconnected / no snapshot has
+// ever been acquired.
+func (t *Amb) EnvironmentAge() (EnvironmentAge, error) {
+	snap, err := t.fetchEnvironment(fixedFreshness)
+	if err != nil {
+		return EnvironmentAge{}, err
+	}
+	valid := snap.Value.Error == nil
+	return EnvironmentAge{
+		Age:              time.Since(snap.AcquiredAt),
+		TemperatureValid: valid,
+		HumidityValid:    valid,
+		DewPointValid:    snap.Value.DewValid,
+	}, nil
 }
 
 // loadDevice performs a fresh STATE_DEVICE acquisition under opMu, including the
@@ -451,30 +480,27 @@ func (t *Amb) IsConnected() bool {
 	return t.conn != nil
 }
 
-// Connected reports the logical client link (Alpaca Connected).
+// Connected reports the effective Alpaca connection (ALP20): the logical client
+// intent AND the physical ambient-module communication being available. A physical
+// loss reads as disconnected even though the logical intent is preserved.
 func (t *Amb) Connected() bool {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	return t.connected
+	return t.connected && t.conn != nil
 }
 
-// SetConnected sets the logical client link. It never touches the sensors.
-func (t *Amb) SetConnected(connected bool) {
+// SetConnected sets the logical connection intent. Connecting requires the
+// physical provider to be available: a connect while the module is not reachable
+// returns NotConnected (the intent is still recorded, so the effective connection
+// restores automatically when the provider recovers). Disconnecting clears the
+// intent and never touches the physical link (ALP20).
+func (t *Amb) SetConnected(connected bool) error {
 	t.mu.Lock()
 	t.connected = connected
+	up := t.conn != nil
 	t.mu.Unlock()
-}
-
-// AveragePeriod returns the ObservingConditions averaging window, in hours.
-func (t *Amb) AveragePeriod() float64 {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	return t.averagePeriod
-}
-
-// SetAveragePeriod stores the ObservingConditions averaging window, in hours.
-func (t *Amb) SetAveragePeriod(hours float64) {
-	t.mu.Lock()
-	t.averagePeriod = hours
-	t.mu.Unlock()
+	if connected && !up {
+		return errNotConnected
+	}
+	return nil
 }

@@ -58,7 +58,8 @@ func horizontal(raHours, decDeg, latDeg, lst float64) (alt, az float64) {
 }
 
 // Altitude returns the current telescope altitude in degrees, reconstructed from
-// the mechanical axis position via the Go geometry.
+// the mechanical axis position via the Go geometry. An uncertain mechanical
+// reference yields ErrPositionUncertain (CP5-R03/R04).
 func (m *Mount) Altitude() (float64, error) {
 	o, err := m.observe(alpacaFreshness)
 	if err != nil {
@@ -67,6 +68,9 @@ func (m *Mount) Altitude() (float64, error) {
 	if err := o.requireSite(); err != nil {
 		return 0, err
 	}
+	if o.state.PositionUncertain {
+		return 0, ErrPositionUncertain
+	}
 	eq := equatorial(o.caps, o.site, o.state, o.sync)
 	lst := lstHours(o.site.lon, o.site.unixSec)
 	alt, _ := horizontal(eq.RaHours, eq.DecDeg, o.site.lat, lst)
@@ -74,6 +78,7 @@ func (m *Mount) Altitude() (float64, error) {
 }
 
 // Azimuth returns the current telescope azimuth in degrees (0 = North).
+// An uncertain mechanical reference yields ErrPositionUncertain (CP5-R03/R04).
 func (m *Mount) Azimuth() (float64, error) {
 	o, err := m.observe(alpacaFreshness)
 	if err != nil {
@@ -81,6 +86,9 @@ func (m *Mount) Azimuth() (float64, error) {
 	}
 	if err := o.requireSite(); err != nil {
 		return 0, err
+	}
+	if o.state.PositionUncertain {
+		return 0, ErrPositionUncertain
 	}
 	eq := equatorial(o.caps, o.site, o.state, o.sync)
 	lst := lstHours(o.site.lon, o.site.unixSec)

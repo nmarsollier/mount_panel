@@ -112,22 +112,23 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
 - **statecache/** — demand-driven snapshot cache: per-consumer freshness
   (`maxAge`), concurrent-acquisition coalescing, and generation-based
   invalidation. Transport- and device-agnostic.
-- **events/** — persistent append-only SQLite audit log (Alpaca command/response,
+- **database/** — persistent append-only SQLite audit log (Alpaca command/response,
   mount command/response, and sensor readings), written asynchronously.
-- **alpaca/** — shared Alpaca HTTP framework (GIN engine singleton, response
-  envelope, param parsing, error numbers, server identity).
-- **mountaplaca/** — Alpaca REST server for the telescope: ITelescopeV4 endpoints
-  (properties + methods) plus `management` and UDP discovery. Translates
-  Alpaca → `mount` → `mountproto`. `Start()` builds the router and registers
-  both the telescope and the accessory devices.
-- **eafaplaca/** — Alpaca REST server for the focuser: IFocuserV4 (→ `eaf` +
+- **alpaca/** — shared Alpaca infrastructure: GIN engine singleton, response
+  envelope, param parsing, error numbers, server identity, management endpoints,
+  UDP discovery, the configured-device inventory, and HTTP server startup.
+- **alpacatelescope/** — Alpaca REST server for the telescope: ITelescopeV4 endpoints
+  (properties + methods). Translates Alpaca → `mount` → `mountproto`. `Init`
+  registers the telescope routes; `Devices` exposes the telescope identity.
+- **alpacafocuser/** — Alpaca REST server for the focuser: IFocuserV4 (→ `eaf` +
   `amb` + `fan`; the focuser Temperature is the average of the valid ambient,
   mirror and focuser DS18B20 readings).
-- **ambaplaca/** — Alpaca REST server for the ambient controller:
+- **alpacaweather/** — Alpaca REST server for the ambient controller:
   ObservingConditions V2 (→ `amb`).
-- **fanaplaca/** — Alpaca REST server for the fan controller: Switch V3
-  (→ `fan` + `amb` + `eaf`; the focuser DS18B20 temperature is exposed as a
-  read-only channel).
+- **alpacaswitch/** — unified Alpaca Switch server (ISwitchV3) consolidating the
+  FAN, AMB and EAF switch capabilities into one logical device (→ `fan` + `amb` +
+  `eaf`; seven channels: Fan Mode, Manual Fan Speed, Fan RPM, Mirror/Ambient/
+  Focuser temperature, Focuser Enable).
 - **ui/** — Wails binding (`App`): exposes `mount`, `eaf`, `fan` and `amb` to the
   desktop UI.
 - **frontend/** — web assets (HTML/CSS/JS Alpine.js) served by Wails, which call
@@ -177,11 +178,11 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
   status codes are not used for business errors.
 - **Config**: fixed defaults — the Alpaca HTTP server binds `127.0.0.1:11111`
   (`alpaca.Host` / `alpaca.Port`), all four serial devices auto-detect, and the
-  SQLite event log uses `events.DefaultDBPath()`. No runtime environment
+  SQLite event log uses `database.DefaultDBPath()`. No runtime environment
   configuration.
 - **Logging**: standard-library `log.Printf` with a severity label and component
   name (e.g. `log.Printf("WARN Mount: …")`). Persistent auditing lives in the
-  `events` package, not in the logger.
+  `database` package, not in the logger.
 - **JSON**: use `encoding/json` directly, no wrappers.
 - Comments inside `.go` files are written in **English**.
 - Documentation (`.md` files) is written in **English**.
@@ -193,16 +194,18 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
 
 ## Package relationships (dependencies)
 
-- `mountaplaca` → `mount` → `mountproto` → `proto`; `mountaplaca` →
-  `eafaplaca` + `ambaplaca` + `fanaplaca`. Each accessory server maps to
-  its model: `eafaplaca` → `eaf` (+ `amb` + `fan`), `ambaplaca` → `amb`,
-  `fanaplaca` → `fan` (+ `amb`), and each model maps to its own device
-  protocol — `eaf` → `eafproto`, `fan` → `fanproto`, `amb` → `ambproto` — and
-  those → `proto` (no reverse dependencies). All four Alpaca servers use
-  `alpaca` for the shared HTTP framework.
+- `main` is the composition point: it registers the four logical adapters
+  (`alpacatelescope`, `alpacafocuser`, `alpacaswitch`, `alpacaweather`) and assembles
+  their device descriptors for `alpaca`. `alpacatelescope` → `mount` → `mountproto` →
+  `proto`; each accessory server maps to its model — `alpacafocuser` → `eaf` (+ `amb` +
+  `fan`), `alpacaweather` → `amb`, `alpacaswitch` → `fan` (+ `amb` + `eaf`) — and each
+  model maps to its own device protocol — `eaf` → `eafproto`, `fan` → `fanproto`,
+  `amb` → `ambproto` — and those → `proto` (no reverse dependencies). No logical adapter
+  imports another. All four servers use `alpaca` for the shared HTTP infrastructure, and
+  `alpaca` imports no physical model and no logical adapter.
 - `ui` → `mount`, `ui` → `eaf`, `ui` → `fan`, `ui` → `amb`.
 - `proto` is self-contained: serial port, framing, request/response with `id`,
   and the disconnection signal.
 - `mount`, `eaf`, `fan` and `amb` → `statecache` (snapshot caching); `mountproto`
-  and `alpaca` → `events` (audit). `statecache` and `events` depend on no other
+  and `alpaca` → `database` (audit). `statecache` and `database` depend on no other
   package.

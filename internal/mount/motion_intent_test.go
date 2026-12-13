@@ -122,7 +122,7 @@ func (p *commandPort) sent() string {
 	return string(p.written)
 }
 
-func (p *commandPort) Close() error { p.once.Do(func() { close(p.closeCh) }); return nil }
+func (p *commandPort) Close() error               { p.once.Do(func() { close(p.closeCh) }); return nil }
 func (p *commandPort) SetMode(*serial.Mode) error { return nil }
 func (p *commandPort) Drain() error               { return nil }
 func (p *commandPort) ResetInputBuffer() error    { return nil }

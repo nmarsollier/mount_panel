@@ -50,7 +50,7 @@ a live mount) is the owner-performed ASTRO01.7.5.5 step and is tracked separatel
 - Status: the `mountproto` and `mount` packages pass normal and race-enabled
   regressions (owner-confirmed; no race-detector warnings in the supplied 7.5.3
   log). A blanket package-by-package race pass is **not** claimed from that log —
-  the `events`/`mountaplaca` failures present at that point were corrected by
+  the `database`/`alpacatelescope` failures present at that point were corrected by
   E528/E529. The ASTRO01.7.5.4 concurrent-renewal/reconciliation scenarios and the
   AbortSlew concurrent-restoration guarantee are **not yet** implemented or
   validated.
@@ -67,14 +67,14 @@ a live mount) is the owner-performed ASTRO01.7.5.5 step and is tracked separatel
 
 - Scope: mount command/response/sensor payloads against the MOUNT v5 event schema
   (column/placeholder counts, bound-argument order).
-- Command: `go test ./internal/events/...`.
+- Command: `go test ./internal/database/...`.
 - Status: **validated** (schema 2→3 drop-and-rebuild; no migration).
 
 ## Alpaca interface validation
 
-- Scope: `mountaplaca` result-code mapping, disconnected-property regression
+- Scope: `alpacatelescope` result-code mapping, disconnected-property regression
   (`ErrNotConnected`), error-number translation.
-- Command: `go test ./internal/mountaplaca/...` and `go test -tags integration
+- Command: `go test ./internal/alpacatelescope/...` and `go test -tags integration
   ./test/alpaca/...`.
 - Status: **validated** at the unit level; end-to-end Alpaca against a live mount is
   the integrated step.

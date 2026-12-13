@@ -27,15 +27,15 @@ const ProtoVersion = 5
 
 // Result codes (MOUNT v4, PROTO01_SPECIFICATION §8).
 const (
-	ResultOK                    uint8 = 0
-	ResultInvalidRequest        uint8 = 1
-	ResultHandshakeRequired     uint8 = 2
-	ResultIncompatibleProtocol  uint8 = 3
-	ResultInternal              uint8 = 4
-	ResultOutOfRange            uint8 = 10
-	ResultInvalidState          uint8 = 11
-	ResultPositionUncertain     uint8 = 12
-	ResultInvalidAuthorization  uint8 = 13
+	ResultOK                   uint8 = 0
+	ResultInvalidRequest       uint8 = 1
+	ResultHandshakeRequired    uint8 = 2
+	ResultIncompatibleProtocol uint8 = 3
+	ResultInternal             uint8 = 4
+	ResultOutOfRange           uint8 = 10
+	ResultInvalidState         uint8 = 11
+	ResultPositionUncertain    uint8 = 12
+	ResultInvalidAuthorization uint8 = 13
 )
 
 var resultNames = map[uint8]string{

@@ -1735,3 +1735,59 @@ func TestMoveAfterRecovery(t *testing.T) {
 		t.Fatalf("wire = %q, want a fresh STATE then the MOVE", got)
 	}
 }
+
+// TestEffectiveConnection verifies the ALP20 effective-connection contract: the
+// logical intent AND physical CDC availability, with the intent preserved across
+// transport loss and cleared by an explicit disconnect. Connected() checks only
+// the CDC link, never motor power/health, so an external power failure with the
+// CDC link up does not report a disconnection.
+func TestEffectiveConnection(t *testing.T) {
+	// Disconnected: no physical provider, no effective connection.
+	if dis := NewForTest(nil, 0, 0, 200000); dis.Connected() {
+		t.Fatal("effective connection true with no provider")
+	}
+
+	// Physically connected: NewForTest treats a non-nil transport as logically
+	// connected, so the effective connection is true.
+	p := newScriptedPort()
+	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	defer c.Close()
+	e := NewForTest(c, 0, 0, 200000)
+	if !e.Connected() {
+		t.Fatal("effective connection false with CDC up")
+	}
+
+	// Transport loss: effective false, intent preserved.
+	c.Close()
+	if e.Connected() {
+		t.Fatal("effective connection true after transport loss")
+	}
+	e.mu.RLock()
+	intent := e.connected
+	e.mu.RUnlock()
+	if !intent {
+		t.Fatal("intent cleared after transport loss")
+	}
+
+	if err := e.SetConnected(false); err != nil {
+		t.Fatalf("disconnect: %v", err)
+	}
+	if e.Connected() {
+		t.Fatal("effective connection true after disconnect")
+	}
+}
+
+// TestConnectRequiresPhysical verifies a connect with no reachable focuser fails
+// while still recording the intent.
+func TestConnectRequiresPhysical(t *testing.T) {
+	e := NewForTest(nil, 0, 0, 200000)
+	if err := e.SetConnected(true); err == nil {
+		t.Fatal("connect succeeded without a physical provider")
+	}
+	if !e.connected {
+		t.Fatal("intent not recorded on failed connect")
+	}
+	if e.Connected() {
+		t.Fatal("effective connection true without physical provider")
+	}
+}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/nmarsollier/mount_panel/internal/events"
+	"github.com/nmarsollier/mount_panel/internal/database"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
@@ -18,7 +18,7 @@ func (c *Client) Tracking(raVelocityDps, decVelocityDps float64) error {
 	if err != nil {
 		return err
 	}
-	payload := &events.MountCommand{
+	payload := &database.MountCommand{
 		RaVelocityDps:  &raVelocityDps,
 		DecVelocityDps: &decVelocityDps,
 	}
@@ -50,7 +50,7 @@ func (c *Client) MoveAxis(axis uint8, velocityDps float64) (authID uint32, err e
 	if err != nil {
 		return 0, err
 	}
-	payload := &events.MountCommand{Axis: uint32Ptr(uint32(axis)), VelocityDps: &velocityDps}
+	payload := &database.MountCommand{Axis: uint32Ptr(uint32(axis)), VelocityDps: &velocityDps}
 	resp, _, err := c.request(context.Background(), CmdMoveAxis, []string{axS, vS}, payload, nil)
 	if err != nil {
 		return 0, err
@@ -104,7 +104,7 @@ func (c *Client) MoveAxisRenew(raAuthID, decAuthID uint32) (raOutcome, decOutcom
 	if err != nil {
 		return 0, 0, err
 	}
-	payload := &events.MountCommand{RaAuthID: uint32Ptr(raAuthID), DecAuthID: uint32Ptr(decAuthID)}
+	payload := &database.MountCommand{RaAuthID: uint32Ptr(raAuthID), DecAuthID: uint32Ptr(decAuthID)}
 	_, out, err := c.request(context.Background(), CmdMoveAxisRenew, []string{raS, decS}, payload, func(resp *proto.CSVResponse) (any, error) {
 		ra, dec, ok := RenewOutcomes(resp.Fields)
 		if !ok {

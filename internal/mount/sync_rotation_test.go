@@ -71,9 +71,9 @@ func TestComputeSyncRotationNonFinite(t *testing.T) {
 		{0, math.Inf(1), 0, 0},
 		{0, 0, math.NaN(), 0},
 		{0, 0, 0, math.Inf(-1)},
-		{0, 91, 0, 0},   // dec out of range
-		{0, -91, 0, 0},  // dec out of range
-		{0, 0, 0, 91},   // ref dec out of range
+		{0, 91, 0, 0},  // dec out of range
+		{0, -91, 0, 0}, // dec out of range
+		{0, 0, 0, 91},  // ref dec out of range
 	}
 	for i, c := range cases {
 		if r, ok := computeSyncRotation(c[0], c[1], c[2], c[3], 3.0); ok || r != nil {
@@ -187,7 +187,7 @@ func TestForkPoleWithSyncKeepsRA(t *testing.T) {
 	if !ok {
 		t.Fatal("computeSyncRotation failed")
 	}
-	lst := lstHours(-68.5, 0) // the LST the geometry derives from ctx.UnixSeconds
+	lst := lstHours(-68.5, 0)              // the LST the geometry derives from ctx.UnixSeconds
 	hp, dp := rotateHADec(r, 0, 90, false) // R·pole (the true target direction)
 	raPole := normalizeHours(lst - hp/15.0)
 

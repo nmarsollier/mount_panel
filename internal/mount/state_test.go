@@ -1,6 +1,7 @@
 package mount
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
@@ -120,6 +121,111 @@ func TestStatusPierSideSafeguard(t *testing.T) {
 
 			if got := m.Status().PierSide; got != tc.want {
 				t.Errorf("Status PierSide = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestPositionUncertainRejectsCoordinates verifies the reconstructed coordinate
+// operations refuse to publish authoritative values while the firmware reports an
+// uncertain mechanical reference (CP5-R03/R04).
+func TestPositionUncertainRejectsCoordinates(t *testing.T) {
+	c, _ := newMountClient(stateWithDec(1, 45, 1)) // position_uncertain = 1
+	defer c.Close()
+	m := NewForTest(c, 9999, true, germanCaps())
+	m.site = siteLocation{lat: float64Ptr(-32.5), lon: float64Ptr(-68.5), elevation: 750}
+
+	for _, op := range []struct {
+		name string
+		fn   func() (float64, error)
+	}{
+		{"RightAscension", func() (float64, error) { return m.RightAscension() }},
+		{"Declination", func() (float64, error) { return m.Declination() }},
+		{"Altitude", func() (float64, error) { return m.Altitude() }},
+		{"Azimuth", func() (float64, error) { return m.Azimuth() }},
+	} {
+		t.Run(op.name, func(t *testing.T) {
+			if _, err := op.fn(); !errors.Is(err, ErrPositionUncertain) {
+				t.Errorf("%s err = %v, want ErrPositionUncertain", op.name, err)
+			}
+		})
+	}
+
+	ds, err := m.DeviceState()
+	if err != nil {
+		t.Fatalf("DeviceState: %v", err)
+	}
+	if !ds.PositionUncertain {
+		t.Error("DeviceState.PositionUncertain = false, want true")
+	}
+}
+
+// TestPositionUncertainStatusPresentation verifies the UI snapshot carries the
+// reference flag and leaves RA/DEC as their absent-value placeholder (CP5-R02).
+func TestPositionUncertainStatusPresentation(t *testing.T) {
+	c, _ := newQueueMountClient(stateWithDec(1, 45, 1), configResp(2, 3))
+	defer c.Close()
+	m := NewForTest(c, 9999, true, germanCaps())
+	m.site = siteLocation{lat: float64Ptr(-32.5), lon: float64Ptr(-68.5), elevation: 750}
+
+	st := m.Status()
+	if !st.PositionUncertain {
+		t.Error("Status.PositionUncertain = false, want true")
+	}
+	if st.Ra != "--:--:--" || st.Dec != "--:--:--" {
+		t.Errorf("Status RA/DEC = %q/%q, want the absent-value placeholder", st.Ra, st.Dec)
+	}
+	// LST remains gateway-computed and present.
+	if st.Lst == "--:--:--" {
+		t.Error("Status.Lst should remain present regardless of the reference")
+	}
+}
+
+// TestStatusReferenceValidityTransitions verifies the Status snapshot propagates
+// the reference and power flags independently across the startup/recovery
+// scenarios (CP5-R03-R01/R04): USB up with motor power down (power=false,
+// uncertain), motor power restored while the reference stays uncertain, and the
+// reference established by an explicit recovery (power=true, valid).
+func TestStatusReferenceValidityTransitions(t *testing.T) {
+	cases := []struct {
+		name    string
+		state   string
+		wantPow bool
+		wantUnc bool
+		wantRA  bool // RA/DEC populated (valid reference + configured site)
+	}{
+		{
+			"power down, uncertain",
+			"2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,1,0,0,0,0,3,9999,0.000000000,0.000000000\n",
+			false, true, false,
+		},
+		{
+			"power restored, still uncertain",
+			stateWithDec(1, -33, 1),
+			true, true, false,
+		},
+		{
+			"reference recovered, valid",
+			stateWithDec(1, -33, 0),
+			true, false, true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := newQueueMountClient(tc.state, configResp(2, 3))
+			defer c.Close()
+			m := NewForTest(c, 9999, true, germanCaps())
+			m.site = siteLocation{lat: float64Ptr(-32.5), lon: float64Ptr(-68.5), elevation: 750}
+
+			st := m.Status()
+			if st.Power != tc.wantPow {
+				t.Errorf("Power = %v, want %v", st.Power, tc.wantPow)
+			}
+			if st.PositionUncertain != tc.wantUnc {
+				t.Errorf("PositionUncertain = %v, want %v", st.PositionUncertain, tc.wantUnc)
+			}
+			if tc.wantRA != (st.Ra != "--:--:--" && st.Dec != "--:--:--") {
+				t.Errorf("RA/DEC populated = %v (RA=%q DEC=%q), want %v", st.Ra != "--:--:--", st.Ra, st.Dec, tc.wantRA)
 			}
 		})
 	}

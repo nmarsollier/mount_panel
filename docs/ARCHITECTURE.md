@@ -28,9 +28,9 @@ and configuration the firmware no longer has (D06/D07/D08/D34).
 | `mountproto` / `eafproto` / `fanproto` / `ambproto` | The device message contracts (typed CSV) and handshake. |
 | `mount` / `eaf` / `fan` / `amb` | Device models: connection management, high-level operations, session-owned snapshot caches (PERF01). |
 | `statecache` | Demand-driven snapshot cache: per-consumer freshness, coalescing, generation invalidation. |
-| `events` | Persistent append-only SQLite audit log (disposable; see `DEVELOPMENT.md`). |
-| `alpaca` | Shared Alpaca HTTP framework (GIN engine, envelope, params, errors). |
-| `mountaplaca` / `eafaplaca` / `ambaplaca` / `fanaplaca` | The Alpaca REST servers (ITelescopeV4, IFocuserV4, ObservingConditions V2, Switch V3). |
+| `database` | Persistent append-only SQLite audit log (disposable; see `DEVELOPMENT.md`). |
+| `alpaca` | Shared Alpaca infrastructure: GIN engine, envelope, params, errors, management endpoints, UDP discovery, configured-device inventory, and HTTP server startup. |
+| `alpacatelescope` / `alpacafocuser` / `alpacaweather` / `alpacaswitch` | The Alpaca REST servers (ITelescopeV4, IFocuserV4, ObservingConditions V2, Switch V3); each registers its own routes and device identity. |
 | `ui` | Wails bindings exposing the device models to the desktop UI. |
 | `frontend` | Web assets (HTML/CSS/JS Alpine.js) served by Wails. |
 

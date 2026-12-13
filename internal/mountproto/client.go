@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/nmarsollier/mount_panel/internal/events"
+	"github.com/nmarsollier/mount_panel/internal/database"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
@@ -124,9 +124,9 @@ func (c *Client) request(ctx context.Context, cmd uint32, fields []string, paylo
 	// invokes the audit hook before the write, so a command that never completes
 	// still leaves a trail (E202).
 	resp, err := c.RoundTripAudited(ctx, cmd, fields, func(id uint32) {
-		events.Record(events.Event{
-			Type:          events.TypeMountCommand,
-			Source:        events.SourceMount,
+		database.Record(database.Event{
+			Type:          database.TypeMountCommand,
+			Source:        database.SourceMount,
 			Subject:       family,
 			CorrelationID: strconv.FormatUint(uint64(id), 10),
 			Details:       commandDetails(family, id, payload),

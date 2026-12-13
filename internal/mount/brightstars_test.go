@@ -69,7 +69,7 @@ func TestPrecessProperMotion(t *testing.T) {
 	_, dec := precessJ2000ToDate(6.75247778, -16.71611, -546.01, -1223.07, j2025)
 	_, decNoPM := precessJ2000ToDate(6.75247778, -16.71611, 0, 0, j2025)
 	decDiff := (dec - decNoPM) * 3600.0 // arcsec
-	want := -1223.07 * 25 / 1000.0       // arcsec
+	want := -1223.07 * 25 / 1000.0      // arcsec
 	if math.Abs(decDiff-want) > 0.5 {
 		t.Fatalf("DEC proper-motion shift = %v arcsec, want ~%v", decDiff, want)
 	}
@@ -105,9 +105,9 @@ func TestSignedHourAngle(t *testing.T) {
 
 func TestStarPreferences(t *testing.T) {
 	cases := []struct {
-		name                   string
-		lat, dec, ha           float64
-		wantDec, wantMeridian  bool
+		name                  string
+		lat, dec, ha          float64
+		wantDec, wantMeridian bool
 	}{
 		{"southern same-side east", -35, -20, -1, true, true},
 		{"southern same-side west", -35, -20, 1, true, false},
@@ -171,8 +171,8 @@ func TestRecommendBrightStarsDeterministic(t *testing.T) {
 
 func TestRecommendBrightStarsMonthlyCoverage(t *testing.T) {
 	for _, site := range []struct {
-		name      string
-		lat, lon  float64
+		name     string
+		lat, lon float64
 	}{
 		{"southern mid-latitude", -35.0, -70.0},
 		{"northern mid-latitude", 35.0, -70.0},
@@ -196,8 +196,8 @@ func TestRecommendBrightStarsMonthlyCoverage(t *testing.T) {
 func TestBrightStarsUnconfiguredSite(t *testing.T) {
 	m := &Mount{}
 	got, err := m.BrightStars()
-	if err != errSiteNotConfigured {
-		t.Fatalf("err = %v, want errSiteNotConfigured", err)
+	if err != ErrSiteNotConfigured {
+		t.Fatalf("err = %v, want ErrSiteNotConfigured", err)
 	}
 	if got != nil {
 		t.Fatalf("got = %v, want nil", got)

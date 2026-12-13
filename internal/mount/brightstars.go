@@ -105,7 +105,7 @@ func preferenceGroup(dec, meridian bool) int {
 func (m *Mount) BrightStars() ([]BrightStar, error) {
 	astro := m.captureAstro()
 	if !astro.siteSet {
-		return nil, errSiteNotConfigured
+		return nil, ErrSiteNotConfigured
 	}
 	return recommendBrightStars(astro.site.lat, astro.site.lon, astro.site.unixSec), nil
 }
@@ -116,10 +116,10 @@ func recommendBrightStars(lat, lon, unix float64) []BrightStar {
 	lst := lstHours(lon, unix)
 
 	type scored struct {
-		s         BrightStar
-		mag, alt  float64
-		dec, mer  bool
-		order     int
+		s        BrightStar
+		mag, alt float64
+		dec, mer bool
+		order    int
 	}
 
 	var out []scored

@@ -67,14 +67,14 @@ func (p *scriptedPort) Close() error {
 	p.once.Do(func() { close(p.closeCh) })
 	return nil
 }
-func (p *scriptedPort) SetMode(*serial.Mode) error          { return nil }
-func (p *scriptedPort) Drain() error                        { return nil }
-func (p *scriptedPort) ResetInputBuffer() error             { return nil }
-func (p *scriptedPort) ResetOutputBuffer() error            { return nil }
-func (p *scriptedPort) SetDTR(bool) error                   { return nil }
-func (p *scriptedPort) SetRTS(bool) error                   { return nil }
-func (p *scriptedPort) SetReadTimeout(time.Duration) error  { return nil }
-func (p *scriptedPort) Break(time.Duration) error           { return nil }
+func (p *scriptedPort) SetMode(*serial.Mode) error         { return nil }
+func (p *scriptedPort) Drain() error                       { return nil }
+func (p *scriptedPort) ResetInputBuffer() error            { return nil }
+func (p *scriptedPort) ResetOutputBuffer() error           { return nil }
+func (p *scriptedPort) SetDTR(bool) error                  { return nil }
+func (p *scriptedPort) SetRTS(bool) error                  { return nil }
+func (p *scriptedPort) SetReadTimeout(time.Duration) error { return nil }
+func (p *scriptedPort) Break(time.Duration) error          { return nil }
 func (p *scriptedPort) GetModemStatusBits() (*serial.ModemStatusBits, error) {
 	return nil, nil
 }

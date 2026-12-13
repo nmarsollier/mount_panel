@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"strconv"
 
-	"github.com/nmarsollier/mount_panel/internal/events"
+	"github.com/nmarsollier/mount_panel/internal/database"
 )
 
 // commandFamily maps a CSV command id to the audit family string. The family
@@ -12,41 +12,41 @@ import (
 // action) so the external audit contract is unchanged. The handshake is connection
 // establishment and is not audited.
 var commandFamily = map[uint32]string{
-	CmdCaps:           "capabilities",
-	CmdState:          "state",
-	CmdConfigGet:      "config",
-	CmdConfigLimits:   "config",
+	CmdCaps:          "capabilities",
+	CmdState:         "state",
+	CmdConfigGet:     "config",
+	CmdConfigLimits:  "config",
 	CmdSlewTo:        "action",
 	CmdTracking:      "control",
 	CmdTrackingStop:  "control",
 	CmdSlewAndTrack:  "action",
-	CmdMoveAxis:       "control",
-	CmdMoveAxisRenew:  "control",
-	CmdPulseGuide:     "action",
-	CmdStop:           "action",
-	CmdSetHome:        "action",
-	CmdPark:           "action",
-	CmdUnpark:         "action",
-	CmdReset:          "action",
+	CmdMoveAxis:      "control",
+	CmdMoveAxisRenew: "control",
+	CmdPulseGuide:    "action",
+	CmdStop:          "action",
+	CmdSetHome:       "action",
+	CmdPark:          "action",
+	CmdUnpark:        "action",
+	CmdReset:         "action",
 }
 
 // commandDetails builds the typed mount.command detail from the request family and
 // the (possibly nil) typed payload. A read command (capabilities, state, config
 // read) yields only the envelope columns.
-func commandDetails(family string, id uint32, payload any) events.MountCommand {
-	if p, ok := payload.(*events.MountCommand); ok {
+func commandDetails(family string, id uint32, payload any) database.MountCommand {
+	if p, ok := payload.(*database.MountCommand); ok {
 		p.Family = family
 		p.MsgID = id
 		return *p
 	}
-	return events.MountCommand{Family: family, MsgID: id}
+	return database.MountCommand{Family: family, MsgID: id}
 }
 
 // recordResponse audits a parsed response with its correlation id.
 func recordResponse(family string, id uint32, result uint8, out any) {
-	events.Record(events.Event{
-		Type:          events.TypeMountResponse,
-		Source:        events.SourceMount,
+	database.Record(database.Event{
+		Type:          database.TypeMountResponse,
+		Source:        database.SourceMount,
 		Subject:       family,
 		CorrelationID: strconv.FormatUint(uint64(id), 10),
 		Details:       responseDetails(family, id, result, out),
@@ -56,8 +56,8 @@ func recordResponse(family string, id uint32, result uint8, out any) {
 // responseDetails builds the typed mount.response detail from the result code and
 // the (already parsed) typed response, or only the envelope columns when the
 // response carries no extra fields (write commands, error).
-func responseDetails(family string, id uint32, result uint8, out any) events.MountResponse {
-	resp := events.MountResponse{Family: family, MsgID: id, OK: result == ResultOK}
+func responseDetails(family string, id uint32, result uint8, out any) database.MountResponse {
+	resp := database.MountResponse{Family: family, MsgID: id, OK: result == ResultOK}
 	if result != ResultOK {
 		resp.Error = resultNames[result]
 	}

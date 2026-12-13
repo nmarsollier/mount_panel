@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/nmarsollier/mount_panel/internal/ambproto"
-	"github.com/nmarsollier/mount_panel/internal/events"
+	"github.com/nmarsollier/mount_panel/internal/database"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
@@ -148,11 +148,11 @@ func (t *Amb) Status() Status {
 		}
 	}
 
-	events.Record(events.Event{
-		Type:    events.TypeSensorReading,
-		Source:  events.SourceAmb,
+	database.Record(database.Event{
+		Type:    database.TypeSensorReading,
+		Source:  database.SourceAmb,
 		Subject: "status",
-		Details: events.SensorAmb{
+		Details: database.SensorAmb{
 			Detected:       st.Detected,
 			BootID:         st.BootID,
 			Health:         st.Health,

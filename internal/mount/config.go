@@ -23,7 +23,7 @@ func (m *Mount) SiteLongitude() float64 {
 }
 
 // SiteElevation returns the configured site elevation in metres.
-func (m *Mount) SiteElevation() int {
+func (m *Mount) SiteElevation() float64 {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.site.elevation

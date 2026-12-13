@@ -10,7 +10,7 @@ import (
 func TestConfigRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	lat, lon := -32.5, -68.5
-	elev := 750
+	elev := 750.0
 	ra, dec := 0.5, 0.6
 	cfg := config{
 		SiteLat:       &lat,
@@ -353,5 +353,49 @@ func TestPersistenceFailurePreservesState(t *testing.T) {
 	}
 	if m.SiteLatitude() != -32.5 {
 		t.Fatalf("memory changed after failed persist: %v", m.SiteLatitude())
+	}
+}
+
+func TestConfigFractionalElevationPersistence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	m := &Mount{configFile: path}
+	// A fractional elevation is preserved exactly (ALP15), including zero and negative.
+	for _, elev := range []float64{750.5, 0, -150.25, 10000} {
+		if err := m.SetSiteElevation(elev); err != nil {
+			t.Fatalf("SetSiteElevation(%v): %v", elev, err)
+		}
+		got, err := loadConfigFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.SiteElevation == nil || *got.SiteElevation != elev {
+			t.Errorf("elevation round-trip = %v, want %v", got.SiteElevation, elev)
+		}
+	}
+}
+
+func TestConfigIntegerElevationBackwardCompatible(t *testing.T) {
+	// An existing config persisted with an integer elevation loads unchanged as the
+	// equivalent float64 (JSON numbers are unmarshaled into float64) (ALP15).
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"site_lat": -32.5, "site_lon": -68.5, "site_elevation": 750}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfigFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SiteElevation == nil || *cfg.SiteElevation != 750.0 {
+		t.Errorf("integer elevation = %v, want 750.0", cfg.SiteElevation)
+	}
+}
+
+func TestConfigElevationOutOfRange(t *testing.T) {
+	m := &Mount{configFile: filepath.Join(t.TempDir(), "config.json")}
+	if err := m.SetSiteElevation(-301); err == nil {
+		t.Error("elevation below -300 accepted")
+	}
+	if err := m.SetSiteElevation(10001); err == nil {
+		t.Error("elevation above 10000 accepted")
 	}
 }

@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nmarsollier/mount_panel/internal/deviceconn"
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
-	"github.com/nmarsollier/mount_panel/internal/ports"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
 
@@ -63,7 +63,7 @@ func isFinite(f float64) bool {
 type siteLocation struct {
 	lat       *float64 // nil = not configured
 	lon       *float64
-	elevation int
+	elevation float64
 }
 
 // Mount is the model of the telescope: it manages the serial connection and
@@ -179,10 +179,14 @@ func Init() {
 	})
 }
 
-// NewForTest builds a Mount over the given client for integration tests.
+// NewForTest builds a Mount over the given client for integration tests. A
+// non-nil client is a physically-connected mount and is also treated as logically
+// connected (ALP20), so a test that provides a transport gets an effectively
+// connected model; a nil client is disconnected.
 func NewForTest(conn *mountproto.Client, bootID uint32, meridianFlip bool, caps *mountproto.CapabilitiesResponse) *Mount {
 	return &Mount{
 		conn:         conn,
+		connected:    conn != nil,
 		bootID:       bootID,
 		bootIDSet:    true,
 		meridianFlip: meridianFlip,
@@ -199,7 +203,7 @@ func NewForTest(conn *mountproto.Client, bootID uint32, meridianFlip bool, caps 
 // from the Alpaca layer (which cannot reach the unexported site field).
 func NewForTestConnected(conn *mountproto.Client, bootID uint32, meridianFlip bool, caps *mountproto.CapabilitiesResponse, lat, lon float64) *Mount {
 	m := NewForTest(conn, bootID, meridianFlip, caps)
-	m.site = siteLocation{lat: &lat, lon: &lon, elevation: 750}
+	m.site = siteLocation{lat: &lat, lon: &lon, elevation: 750.0}
 	return m
 }
 
@@ -270,7 +274,7 @@ func (m *Mount) watch(c *mountproto.Client) {
 
 // tryConnect opens and verifies the mount.
 func (m *Mount) tryConnect() (*mountproto.Client, error) {
-	preferred := ports.Remembered(ports.Mount)
+	preferred := deviceconn.Remembered(deviceconn.Mount)
 	c, err := mountproto.Detect(preferred)
 	if err != nil {
 		return nil, err
@@ -297,7 +301,7 @@ func (m *Mount) tryConnect() (*mountproto.Client, error) {
 		via = "remembered port"
 	}
 	log.Printf("[USB01] Mount: connected on %s via %s", c.PortName(), via)
-	ports.RememberConnected("Mount", ports.Mount, c.PortName(), preferred)
+	deviceconn.RememberConnected("Mount", deviceconn.Mount, c.PortName(), preferred)
 	return c, nil
 }
 
@@ -320,7 +324,6 @@ func (m *Mount) disconnectLocked(c *mountproto.Client) {
 	m.mu.Lock()
 	if m.conn == c {
 		m.conn = nil
-		m.connected = false
 		m.targetRa, m.targetDec = 0, 0
 		m.targetRaSet, m.targetDecSet = false, false
 		m.sync = nil
@@ -642,16 +645,27 @@ func (m *Mount) IsError() (bool, error) {
 	return s.State == "error", nil
 }
 
-// Connected reports the logical client link (ASCOM Connected).
+// Connected reports the effective Alpaca connection (ALP20): the logical client
+// intent AND the physical mount communication being available. A physical loss
+// reads as disconnected even though the logical intent is preserved.
 func (m *Mount) Connected() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.connected
+	return m.connected && m.conn != nil
 }
 
-// SetConnected sets the logical client link. It never moves the mount.
-func (m *Mount) SetConnected(connected bool) {
+// SetConnected sets the logical connection intent. Connecting requires the
+// physical provider to be available: a connect while the mount is not reachable
+// returns NotConnected (the intent is still recorded, so the effective
+// connection restores automatically when the provider recovers). Disconnecting
+// clears the intent and never touches the physical link (ALP20).
+func (m *Mount) SetConnected(connected bool) error {
 	m.mu.Lock()
 	m.connected = connected
+	up := m.conn != nil
 	m.mu.Unlock()
+	if connected && !up {
+		return errNotConnected
+	}
+	return nil
 }

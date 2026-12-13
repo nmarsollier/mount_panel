@@ -29,7 +29,7 @@ func (m *Mount) PulseGuide(direction, durationMs int) error {
 	}
 	// The fork hemisphere depends on the site latitude; a german mount does not.
 	if geometry == GeometryFork && !m.siteConfigured() {
-		return errSiteNotConfigured
+		return ErrSiteNotConfigured
 	}
 	axis, velocityDps, ok := guideDirectionCorrection(geometry, m.SiteLatitude(), s.DecDeg, m.GuideRateRA(), m.GuideRateDec(), direction)
 	if !ok {

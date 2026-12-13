@@ -151,7 +151,7 @@ func (a *App) SlewTo(ra, dec float64) error {
 
 // SetLocation updates the site latitude, longitude and elevation in one write.
 func (a *App) SetLocation(lat, lon, elevation float64) error {
-	return mount.Get().SetSite(lat, lon, int(elevation))
+	return mount.Get().SetSite(lat, lon, elevation)
 }
 
 // FocusMove moves the focuser a relative number of steps.

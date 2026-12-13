@@ -101,15 +101,15 @@ func (p *gatedPort) sent() string {
 	return strings.Join(p.written, "\n")
 }
 
-func (p *gatedPort) Close() error                         { p.once.Do(func() { close(p.closed) }); return nil }
-func (p *gatedPort) SetMode(*serial.Mode) error           { return nil }
-func (p *gatedPort) Drain() error                         { return nil }
-func (p *gatedPort) ResetInputBuffer() error              { return nil }
-func (p *gatedPort) ResetOutputBuffer() error             { return nil }
-func (p *gatedPort) SetDTR(bool) error                    { return nil }
-func (p *gatedPort) SetRTS(bool) error                    { return nil }
-func (p *gatedPort) SetReadTimeout(time.Duration) error   { return nil }
-func (p *gatedPort) Break(time.Duration) error            { return nil }
+func (p *gatedPort) Close() error                       { p.once.Do(func() { close(p.closed) }); return nil }
+func (p *gatedPort) SetMode(*serial.Mode) error         { return nil }
+func (p *gatedPort) Drain() error                       { return nil }
+func (p *gatedPort) ResetInputBuffer() error            { return nil }
+func (p *gatedPort) ResetOutputBuffer() error           { return nil }
+func (p *gatedPort) SetDTR(bool) error                  { return nil }
+func (p *gatedPort) SetRTS(bool) error                  { return nil }
+func (p *gatedPort) SetReadTimeout(time.Duration) error { return nil }
+func (p *gatedPort) Break(time.Duration) error          { return nil }
 func (p *gatedPort) GetModemStatusBits() (*serial.ModemStatusBits, error) {
 	return nil, nil
 }
@@ -224,10 +224,10 @@ func mustDec(t *testing.T, m *Mount) float64 {
 // TestG02SyncConcurrentGoto verifies a GOTO serializes behind an in-flight Sync.
 func TestG02SyncConcurrentGoto(t *testing.T) {
 	m, p := newGatedMount(t, "2,",
-		fmt.Sprintf(gatedState, 1), // sync STATE
-		fmt.Sprintf(gatedState, 2), // goto STATE
+		fmt.Sprintf(gatedState, 1),  // sync STATE
+		fmt.Sprintf(gatedState, 2),  // goto STATE
 		fmt.Sprintf(gatedConfig, 3), // goto CONFIG
-		"5,4,0\n",                  // goto SLEW_TO response
+		"5,4,0\n",                   // goto SLEW_TO response
 	)
 	done := make(chan error, 1)
 	go func() { done <- m.SyncToCoordinates(6.0, -50.0) }()
@@ -374,7 +374,7 @@ func TestG06GotoAdmissionContextMutation(t *testing.T) {
 		fmt.Sprintf(gatedState, 1),  // sync STATE
 		fmt.Sprintf(gatedState, 2),  // goto STATE (gated)
 		fmt.Sprintf(gatedConfig, 3), // goto CONFIG
-		"5,4,0\n",                  // goto SLEW_TO response
+		"5,4,0\n",                   // goto SLEW_TO response
 	)
 	p.gateCount = 2 // gate the GOTO's STATE (2nd "2," request)
 	m.configFile = filepath.Join(t.TempDir(), "config.json")
@@ -453,7 +453,7 @@ func TestG08SlewToTargetSessionReplacement(t *testing.T) {
 	m, p := newGatedMount(t, "2,",
 		fmt.Sprintf(gatedState, 1),  // SlewToTarget STATE (gated)
 		fmt.Sprintf(gatedConfig, 2), // SlewToTarget CONFIG
-		"5,3,0\n",                  // SLEW_TO response
+		"5,3,0\n",                   // SLEW_TO response
 	)
 	if err := m.SetTargetRA(6.0); err != nil {
 		t.Fatal(err)

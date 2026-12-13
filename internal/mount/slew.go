@@ -59,7 +59,7 @@ func (m *Mount) slewToLocked(ra, dec float64) error {
 	}
 	// A confirmed site is required to plan the destination (D08).
 	if !m.siteConfigured() {
-		return errSiteNotConfigured
+		return ErrSiteNotConfigured
 	}
 
 	cap := m.captureSession()

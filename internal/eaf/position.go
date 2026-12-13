@@ -25,18 +25,30 @@ var (
 	errStepSizeUnknown = errors.New("focuser step size not calibrated")
 )
 
-// Connected reports the logical client link (Alpaca Connected).
+// Connected reports the effective Alpaca connection (ALP20): the logical client
+// intent AND the physical focuser communication being available. A physical loss
+// or a terminally closed transport reads as disconnected even though the logical
+// intent is preserved.
 func (e *EAF) Connected() bool {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	return e.connected
+	return e.connected && e.conn != nil && !sessionDead(e.conn)
 }
 
-// SetConnected sets the logical client link. It never moves the focuser.
-func (e *EAF) SetConnected(connected bool) {
+// SetConnected sets the logical connection intent. Connecting requires the
+// physical provider to be available: a connect while the focuser is not reachable
+// returns NotConnected (the intent is still recorded, so the effective connection
+// restores automatically when the provider recovers). Disconnecting clears the
+// intent and never touches the physical link (ALP20).
+func (e *EAF) SetConnected(connected bool) error {
 	e.mu.Lock()
 	e.connected = connected
+	up := e.conn != nil && !sessionDead(e.conn)
 	e.mu.Unlock()
+	if connected && !up {
+		return ErrNotConnected
+	}
+	return nil
 }
 
 // StateSnapshot returns the current STATE snapshot through the shared cache at

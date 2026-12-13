@@ -323,8 +323,17 @@ func TestDisconnectClearsTransientState(t *testing.T) {
 
 	m.disconnect(c)
 
-	if m.conn != nil || m.connected {
-		t.Fatal("connection or logical link not cleared")
+	// A physical disconnect clears the connection but preserves the logical intent
+	// (ALP20): the effective connection reads false, and the intent survives so it
+	// auto-restores when the provider recovers.
+	if m.conn != nil {
+		t.Fatal("physical connection not cleared")
+	}
+	if !m.connected {
+		t.Fatal("logical connection intent cleared (must survive physical loss)")
+	}
+	if m.Connected() {
+		t.Fatal("effective connection should read false after physical loss")
 	}
 	if m.targetRa != 0 || m.targetDec != 0 {
 		t.Fatalf("target not cleared: %v,%v", m.targetRa, m.targetDec)
@@ -379,5 +388,91 @@ func TestFetchStateIgnoresObsoleteClient(t *testing.T) {
 	defer m.mu.Unlock()
 	if m.bootID != 100 || !m.bootIDSet {
 		t.Fatalf("boot identity modified by an obsolete client: %d set=%v", m.bootID, m.bootIDSet)
+	}
+}
+
+// TestEffectiveConnectionSemantics covers the ALP20 effective-connection contract:
+// logical intent AND physical availability, intent preserved across physical loss,
+// automatic restore on recovery, and intent cleared by an explicit disconnect.
+func TestEffectiveConnectionSemantics(t *testing.T) {
+	c, _ := newMountClient("")
+	defer c.Close()
+	m := &Mount{conn: c,
+		stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
+
+	if m.Connected() {
+		t.Fatal("effective connection true with no logical intent")
+	}
+	if err := m.SetConnected(true); err != nil {
+		t.Fatalf("connect with physical up: %v", err)
+	}
+	if !m.Connected() {
+		t.Fatal("effective connection false after connect with physical up")
+	}
+
+	// Physical loss: effective false, intent preserved.
+	m.disconnect(c)
+	if m.Connected() {
+		t.Fatal("effective connection true after physical loss")
+	}
+	if !m.connected {
+		t.Fatal("logical intent cleared on physical loss")
+	}
+
+	// Recovery restores the effective connection without another Connect.
+	c2, _ := newMountClient("")
+	defer c2.Close()
+	m.mu.Lock()
+	m.conn = c2
+	m.mu.Unlock()
+	if !m.Connected() {
+		t.Fatal("effective connection not restored on physical recovery")
+	}
+
+	// Explicit disconnect clears the intent and prevents automatic restore.
+	if err := m.SetConnected(false); err != nil {
+		t.Fatalf("disconnect: %v", err)
+	}
+	if m.Connected() {
+		t.Fatal("effective connection true after explicit disconnect")
+	}
+}
+
+// TestConnectRequiresPhysicalProvider verifies a connect without a reachable mount
+// fails, while still recording the intent for later automatic restore.
+func TestConnectRequiresPhysicalProvider(t *testing.T) {
+	m := &Mount{conn: nil,
+		stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
+	if err := m.SetConnected(true); err == nil {
+		t.Fatal("connect succeeded without a physical provider")
+	}
+	if !m.connected {
+		t.Fatal("intent not recorded on a failed connect (automatic restore broken)")
+	}
+	if m.Connected() {
+		t.Fatal("effective connection true without a physical provider")
+	}
+}
+
+// TestPhysicalModelIndependentOfLogicalIntent verifies Mount Panel independence:
+// a physically-connected mount whose logical Alpaca intent is cleared still serves
+// the model's own operations, because the model checks the physical link, not the
+// effective Alpaca connection (ALP20/R01).
+func TestPhysicalModelIndependentOfLogicalIntent(t *testing.T) {
+	c, _ := newMountClient("")
+	defer c.Close()
+	m := &Mount{conn: c,
+		stateCache: statecache.New[*mountproto.StateResponse](), configCache: statecache.New[*mountproto.ConfigResponse]()}
+
+	if m.Connected() {
+		t.Fatal("effective connection true with no logical intent")
+	}
+	if !m.IsConnected() {
+		t.Fatal("physical link not reported")
+	}
+	// The model's physical admission path succeeds with the link up, regardless of
+	// the logical intent.
+	if _, err := m.getConn(); err != nil {
+		t.Fatalf("physical model unusable without logical intent: %v", err)
 	}
 }

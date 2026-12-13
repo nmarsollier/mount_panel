@@ -15,7 +15,7 @@ import (
 // constants in production code.
 var (
 	h300Slew = SlewPlan{SpeedDps: 6.0, AccelDps2: 2.0, DecelDps2: 2.0} // H300
-	bftSlew = SlewPlan{SpeedDps: 4.0, AccelDps2: 2.0, DecelDps2: 2.0} // BFT
+	bftSlew  = SlewPlan{SpeedDps: 4.0, AccelDps2: 2.0, DecelDps2: 2.0} // BFT
 	// noAdv disables arrival compensation (zero speed) while keeping physically valid
 	// accel/decel. This is distinct from zero accel/decel, which is impossible.
 	noAdv = SlewPlan{SpeedDps: 0.0, AccelDps2: 2.0, DecelDps2: 2.0}

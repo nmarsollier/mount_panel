@@ -93,17 +93,34 @@ func TestConnectDisconnect(t *testing.T) {
 		t.Error("connected not false after disconnect")
 	}
 
+	// After an explicit Disconnect the logical intent is cleared (ALP20/R01):
+	// operational reads and physical commands return NotConnected (1031), metadata
+	// remains available, and the physical transport is not closed.
+	if _, err := c.floatValue("rightascension", nil); err == nil {
+		t.Error("rightascension should be rejected after disconnect")
+	} else if de, ok := err.(*DeviceError); !ok || de.Number != 1031 {
+		t.Errorf("rightascension error = %v, want NotConnected (1031)", err)
+	}
+	if r, err := c.put("abortslew", nil, nil); err != nil {
+		t.Fatalf("abortslew: %v", err)
+	} else if r.ErrorNumber != 1031 {
+		t.Errorf("abortslew ErrorNumber=%d, want 1031 after disconnect", r.ErrorNumber)
+	}
+	if mustString(t, c, "name") == "" {
+		t.Error("metadata name should remain available after disconnect")
+	}
+
+	// Reconnect restores operational access.
+	c.putOK(t, "connected", url.Values{"Connected": {"true"}}, nil)
+	if !mustBool(t, c, "connected") {
+		t.Error("connected not true after reconnect")
+	}
 	after := currentRadec(t, c)
 	if before.slewing || after.slewing {
 		t.Error("connect/disconnect started motion")
 	}
 	if before.tracking || after.tracking {
 		t.Error("connect/disconnect started tracking")
-	}
-
-	c.putOK(t, "connected", url.Values{"Connected": {"true"}}, nil)
-	if !mustBool(t, c, "connected") {
-		t.Error("connected not true after reconnect")
 	}
 }
 
@@ -183,14 +200,17 @@ func TestDiscoverFromNewClient(t *testing.T) {
 	}
 
 	want := map[string]string{
-		"Telescope":           "NRM - MOUNT",
-		"Focuser":             "NRM - EAF",
-		"ObservingConditions": "NRM - AMB",
-		"Switch":              "NRM - FAN",
+		"Telescope":           "NRM TELESCOPE",
+		"Focuser":             "NRM FOCUSER",
+		"ObservingConditions": "NRM WEATHER",
+		"Switch":              "NRM SWITCH",
 	}
-	// The telescope's logical UniqueID is stable across physical mount profiles.
+	// The final owner-approved logical UniqueIDs (identity amendment, CP3).
 	wantUniqueID := map[string]string{
-		"Telescope": "nrm-telescope-001",
+		"Telescope":           "nrm-telescope",
+		"Focuser":             "nrm-focuser",
+		"ObservingConditions": "nrm-weather",
+		"Switch":              "nrm-switch",
 	}
 	for _, d := range devs {
 		dev, ok := d.(map[string]any)

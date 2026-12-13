@@ -5,25 +5,26 @@ import (
 	"math"
 	"time"
 
-	"github.com/nmarsollier/mount_panel/internal/events"
+	"github.com/nmarsollier/mount_panel/internal/database"
 )
 
 // Status is a coherent snapshot of the mount formatted for the UI.
 type Status struct {
-	Name     string `json:"name"`
-	Status   string `json:"status"`
-	Tracking string `json:"tracking"`
-	Power    bool   `json:"power"`
-	Ra       string `json:"ra"`
-	Dec      string `json:"dec"`
-	Lst      string `json:"lst"`
-	PierSide string `json:"pier_side"`
-	Time     string `json:"time"`
-	IsHome   bool   `json:"is_home"`
-	Settings struct {
+	Name              string `json:"name"`
+	Status            string `json:"status"`
+	Tracking          string `json:"tracking"`
+	Power             bool   `json:"power"`
+	Ra                string `json:"ra"`
+	Dec               string `json:"dec"`
+	Lst               string `json:"lst"`
+	PierSide          string `json:"pier_side"`
+	Time              string `json:"time"`
+	IsHome            bool   `json:"is_home"`
+	PositionUncertain bool   `json:"position_uncertain"`
+	Settings          struct {
 		Lat       float64 `json:"lat"`
 		Lon       float64 `json:"lon"`
-		Elevation int     `json:"elevation"`
+		Elevation float64 `json:"elevation"`
 	} `json:"settings"`
 	Debug struct {
 		RaAxisDeg  float64 `json:"ra_axis_deg"`
@@ -97,6 +98,7 @@ func (m *Mount) Status() Status {
 		st.Status = s.State
 		st.Power = s.Power
 		st.IsHome = s.AtHome
+		st.PositionUncertain = s.PositionUncertain
 		if trackingState(s) {
 			st.Tracking = trackingModeName(m.SelectedTrackingRate())
 		}
@@ -104,11 +106,16 @@ func (m *Mount) Status() Status {
 		// position (E280). An unconfigured site leaves the astronomical fields as
 		// their placeholder, never a fabricated zero-site reading.
 		astro := m.captureAstro()
-		if astro.conn == c && cap.caps != nil && astro.siteSet {
-			eq := equatorial(cap.caps, astro.site, s, astro.sync)
-			st.Ra = formatHours(eq.RaHours)
-			st.Dec = formatDec(eq.DecDeg)
+		if astro.conn == c && astro.siteSet {
+			// LST is gateway-computed, independent of the mechanical reference.
 			st.Lst = formatHours(lstHours(astro.site.lon, astro.site.unixSec))
+			// RA/DEC are reconstructed from the mechanical axis; an uncertain
+			// reference leaves them as their "--:--:--" placeholder (CP5-R02/R03).
+			if cap.caps != nil && !s.PositionUncertain {
+				eq := equatorial(cap.caps, astro.site, s, astro.sync)
+				st.Ra = formatHours(eq.RaHours)
+				st.Dec = formatDec(eq.DecDeg)
+			}
 		}
 		switch sideOfPier(s, cap.meridianFlip) {
 		case 1:
@@ -135,11 +142,11 @@ func (m *Mount) Status() Status {
 			Moving: slewingState(s),
 		})
 
-		events.Record(events.Event{
-			Type:    events.TypeSensorReading,
-			Source:  events.SourceMount,
+		database.Record(database.Event{
+			Type:    database.TypeSensorReading,
+			Source:  database.SourceMount,
 			Subject: "status",
-			Details: events.SensorMount{
+			Details: database.SensorMount{
 				Status:            st.Status,
 				Power:             st.Power,
 				Ra:                st.Ra,

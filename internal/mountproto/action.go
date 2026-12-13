@@ -3,7 +3,7 @@ package mountproto
 import (
 	"context"
 
-	"github.com/nmarsollier/mount_panel/internal/events"
+	"github.com/nmarsollier/mount_panel/internal/database"
 )
 
 // SlewTo starts an absolute finite slew to the mechanical axis destination
@@ -14,7 +14,7 @@ func (c *Client) SlewTo(raDeg, decDeg float64) error {
 	if err != nil {
 		return err
 	}
-	payload := &events.MountCommand{RaDeg: &raDeg, DecDeg: &decDeg}
+	payload := &database.MountCommand{RaDeg: &raDeg, DecDeg: &decDeg}
 	_, _, err = c.request(context.Background(), CmdSlewTo, fields, payload, nil)
 	return err
 }
@@ -26,7 +26,7 @@ func (c *Client) SlewAndTrack(raDeg, decDeg, raVelocityDps, decVelocityDps float
 	if err != nil {
 		return err
 	}
-	payload := &events.MountCommand{
+	payload := &database.MountCommand{
 		RaDeg:          &raDeg,
 		DecDeg:         &decDeg,
 		RaVelocityDps:  &raVelocityDps,
@@ -55,7 +55,7 @@ func (c *Client) PulseGuide(axis uint8, velocityDps float64, durationMs uint32) 
 	if err != nil {
 		return err
 	}
-	payload := &events.MountCommand{Axis: uint32Ptr(uint32(axis)), VelocityDps: &velocityDps, DurationMs: &durationMs}
+	payload := &database.MountCommand{Axis: uint32Ptr(uint32(axis)), VelocityDps: &velocityDps, DurationMs: &durationMs}
 	_, _, err = c.request(context.Background(), CmdPulseGuide, []string{axS, vS, dS}, payload, nil)
 	return err
 }

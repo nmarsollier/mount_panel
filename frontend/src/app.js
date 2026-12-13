@@ -10,6 +10,7 @@ function mountApp() {
         pierSide: '--',
         isError: false,
         isDisconnected: false,
+        isPositionUncertain: false,
         mountConnected: false,
         hasPower: true,
         debug: {},
@@ -69,6 +70,7 @@ function mountApp() {
                 this.isParked = flags.isParked;
                 this.isError = flags.isError;
                 this.isDisconnected = flags.isDisconnected;
+                this.isPositionUncertain = flags.isPositionUncertain;
                 this.mountConnected = flags.mountConnected;
                 this.hasPower = flags.hasPower;
                 // "slewing" only: the mount reports a nonzero speed while
@@ -395,6 +397,7 @@ function mountApp() {
             return AppLogic.mountStatusText({
                 isError: this.isError,
                 isDisconnected: this.isDisconnected,
+                isPositionUncertain: this.isPositionUncertain,
                 hasPower: this.hasPower,
             });
         },
@@ -403,7 +406,12 @@ function mountApp() {
             return AppLogic.mountStatusClass({
                 isError: this.isError,
                 isDisconnected: this.isDisconnected,
+                isPositionUncertain: this.isPositionUncertain,
             });
+        },
+
+        trackingSetDisabled() {
+            return AppLogic.trackingSetDisabled(this.isError, this.isPositionUncertain, this.selectedTracking);
         },
 
         eafStatusText() {

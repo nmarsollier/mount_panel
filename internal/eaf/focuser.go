@@ -172,3 +172,16 @@ func (e *EAF) SetEnabled(enabled bool) error {
 	e.onSessionError(c, err)
 	return err
 }
+
+// Enabled reports the focuser driver enable state — the TMC2209 EN pin — from
+// the shared STATE snapshot. It reports the enable intent the firmware has
+// actually applied to the hardware (the EN pin state), not a gateway-side stored
+// intent, and not motor health: a driver fault or motor error is reported
+// separately through DriverOK/Fault/State, never through Enabled.
+func (e *EAF) Enabled() (bool, error) {
+	s, err := e.state(alpacaFreshness)
+	if err != nil {
+		return false, err
+	}
+	return s.Enabled, nil
+}

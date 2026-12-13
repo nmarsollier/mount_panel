@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nmarsollier/mount_panel/internal/deviceconn"
 	"github.com/nmarsollier/mount_panel/internal/eafproto"
-	"github.com/nmarsollier/mount_panel/internal/ports"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
@@ -75,13 +75,17 @@ func SetInstance(e *EAF) {
 	inst = e
 }
 
-// NewForTest builds a connected EAF over the given client with the given
-// firmware-declared limits and boot identity, for integration tests. All values
-// are provided explicitly, so it cannot introduce invalid production state. The
-// STATE cache starts empty; a connected read populates it lazily from STATE.
+// NewForTest builds an EAF over the given client with the given firmware-declared
+// limits and boot identity, for integration tests. A non-nil client is a
+// physically-connected focuser and is also treated as logically connected (ALP20),
+// so a test that provides a transport gets an effectively connected model; a nil
+// client is disconnected. All values are provided explicitly, so it cannot
+// introduce invalid production state. The STATE cache starts empty; a connected
+// read populates it lazily from STATE.
 func NewForTest(conn *eafproto.Client, bootID uint32, minCounter, maxCounter int64) *EAF {
 	return &EAF{
 		conn:       conn,
+		connected:  conn != nil,
 		bootID:     bootID,
 		bootIDSet:  true,
 		minCounter: minCounter,
@@ -165,7 +169,7 @@ func (e *EAF) watch(c *eafproto.Client) {
 // tryConnect opens the serial link (handshake) and completes the session
 // initialization (capabilities + state + boot identity).
 func (e *EAF) tryConnect() (*eafproto.Client, error) {
-	preferred := ports.Remembered(ports.EAF)
+	preferred := deviceconn.Remembered(deviceconn.EAF)
 	c, err := eafproto.Detect(preferred)
 	if err != nil {
 		return nil, err
@@ -181,7 +185,7 @@ func (e *EAF) tryConnect() (*eafproto.Client, error) {
 		via = "remembered port"
 	}
 	log.Printf("[USB01] EAF: connected on %s boot=%s via %s", c.PortName(), proto.BootIDHex(c.Identity().BootID), via)
-	ports.RememberConnected("EAF", ports.EAF, c.PortName(), preferred)
+	deviceconn.RememberConnected("EAF", deviceconn.EAF, c.PortName(), preferred)
 	return c, nil
 }
 

@@ -9,36 +9,36 @@ var ErrUnavailable = errors.New("environment reading unavailable")
 
 // Humidity returns the ambient relative humidity in percent.
 func (t *Amb) Humidity() (float64, error) {
-	env, err := t.fetchEnvironment()
+	snap, err := t.fetchEnvironment(fixedFreshness)
 	if err != nil {
 		return 0, err
 	}
-	if env.HumidityPct == nil {
+	if snap.Value.HumidityPct == nil {
 		return 0, ErrUnavailable
 	}
-	return *env.HumidityPct, nil
+	return *snap.Value.HumidityPct, nil
 }
 
 // DewPoint returns the dew point in Celsius.
 func (t *Amb) DewPoint() (float64, error) {
-	env, err := t.fetchEnvironment()
+	snap, err := t.fetchEnvironment(fixedFreshness)
 	if err != nil {
 		return 0, err
 	}
-	if env.DewPointC == nil {
+	if snap.Value.DewPointC == nil {
 		return 0, ErrUnavailable
 	}
-	return *env.DewPointC, nil
+	return *snap.Value.DewPointC, nil
 }
 
 // AmbientTemperature returns the ambient temperature in Celsius.
 func (t *Amb) AmbientTemperature() (float64, error) {
-	env, err := t.fetchEnvironment()
+	snap, err := t.fetchEnvironment(fixedFreshness)
 	if err != nil {
 		return 0, err
 	}
-	if env.AmbientC == nil {
+	if snap.Value.AmbientC == nil {
 		return 0, ErrUnavailable
 	}
-	return *env.AmbientC, nil
+	return *snap.Value.AmbientC, nil
 }

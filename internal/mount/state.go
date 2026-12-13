@@ -7,9 +7,17 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
 )
 
-// errSiteNotConfigured is returned when the gateway has no confirmed site and the
-// equatorial reconstruction cannot be trusted.
-var errSiteNotConfigured = errors.New("site not configured")
+// ErrSiteNotConfigured is returned when the gateway has no confirmed site and the
+// equatorial reconstruction cannot be trusted. It is exported so the Alpaca layer
+// maps it to ValueNotSet (1026), never NotConnected (ALP16).
+var ErrSiteNotConfigured = errors.New("site not configured")
+
+// ErrPositionUncertain is returned when the firmware reports an uncertain
+// mechanical reference (position_uncertain), so the reconstructed astronomical
+// coordinates cannot be trusted. It is exported so the Alpaca layer maps it to
+// InvalidOperation (1035), never a fabricated coordinate (CP5-R03/R04). It is a
+// presentation/contract condition, not a physical disconnection.
+var ErrPositionUncertain = errors.New("mechanical reference uncertain")
 
 // slewingState reports whether the mount is publicly "slewing" (E534): a finite
 // positioning in progress, or an active manual MoveAxis component. Maintained base
@@ -147,12 +155,14 @@ func equatorial(caps *mountproto.CapabilitiesResponse, site siteTime, s *mountpr
 // zero site is not a confirmed astronomical reference).
 func (o observation) requireSite() error {
 	if !o.siteSet {
-		return errSiteNotConfigured
+		return ErrSiteNotConfigured
 	}
 	return nil
 }
 
 // RightAscension returns the current right ascension in hours (reconstructed).
+// An uncertain mechanical reference yields ErrPositionUncertain, never a
+// fabricated coordinate (CP5-R03/R04).
 func (m *Mount) RightAscension() (float64, error) {
 	o, err := m.observe(alpacaFreshness)
 	if err != nil {
@@ -161,10 +171,14 @@ func (m *Mount) RightAscension() (float64, error) {
 	if err := o.requireSite(); err != nil {
 		return 0, err
 	}
+	if o.state.PositionUncertain {
+		return 0, ErrPositionUncertain
+	}
 	return equatorial(o.caps, o.site, o.state, o.sync).RaHours, nil
 }
 
 // Declination returns the current declination in degrees (reconstructed).
+// An uncertain mechanical reference yields ErrPositionUncertain (CP5-R03/R04).
 func (m *Mount) Declination() (float64, error) {
 	o, err := m.observe(alpacaFreshness)
 	if err != nil {
@@ -172,6 +186,9 @@ func (m *Mount) Declination() (float64, error) {
 	}
 	if err := o.requireSite(); err != nil {
 		return 0, err
+	}
+	if o.state.PositionUncertain {
+		return 0, ErrPositionUncertain
 	}
 	return equatorial(o.caps, o.site, o.state, o.sync).DecDeg, nil
 }
@@ -194,7 +211,7 @@ func (m *Mount) DestinationSideOfPier(raHours, decDeg float64) (int, error) {
 		return pierUnknown, nil
 	}
 	if !m.siteConfigured() {
-		return 0, errSiteNotConfigured
+		return 0, ErrSiteNotConfigured
 	}
 	cap := m.captureSession()
 	if cap.c == nil {

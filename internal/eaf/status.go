@@ -1,8 +1,8 @@
 package eaf
 
 import (
+	"github.com/nmarsollier/mount_panel/internal/database"
 	"github.com/nmarsollier/mount_panel/internal/eafproto"
-	"github.com/nmarsollier/mount_panel/internal/events"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
@@ -84,11 +84,11 @@ func (e *EAF) Status() Status {
 		SensorFault:  s.SensorFault,
 	}
 
-	events.Record(events.Event{
-		Type:    events.TypeSensorReading,
-		Source:  events.SourceEAF,
+	database.Record(database.Event{
+		Type:    database.TypeSensorReading,
+		Source:  database.SourceEAF,
 		Subject: "status",
-		Details: events.SensorEAF{
+		Details: database.SensorEAF{
 			Detected:     st.Detected,
 			BootID:       st.BootID,
 			Power:        st.Power,

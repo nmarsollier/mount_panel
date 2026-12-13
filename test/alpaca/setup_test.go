@@ -141,6 +141,16 @@ func newTestClient(t *testing.T) *Client {
 	c := newClient()
 
 	t.Cleanup(func() {
+		// Re-establish the logical connection so the cleanup motion commands are
+		// admitted: a test may leave the mount logically disconnected (ALP20/R01),
+		// and the physical transport must stay usable for the next test.
+		if r, err := c.put("connected", url.Values{"Connected": {"true"}}, nil); err != nil {
+			t.Errorf("cleanup connected=true failed: %v", err)
+			return
+		} else if r.ErrorNumber != 0 {
+			t.Errorf("cleanup connected=true rejected: ErrorNumber=%d", r.ErrorNumber)
+			return
+		}
 		// Abort any in-flight slew (idempotent from any state).
 		if r, err := c.put("abortslew", nil, nil); err != nil {
 			t.Errorf("cleanup abortslew failed: %v", err)

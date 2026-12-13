@@ -125,15 +125,38 @@ function disconnectedMessage() {
     return 'Mount not connected — plug in and power the mount, then click "Mount" above to connect.';
 }
 
-/* Movement-control eligibility: error/disconnected/power gate the mount, not TRACKING. */
+function positionUncertainMessage() {
+    return 'Position uncertain — the mechanical reference is not established. Set Home first.';
+}
+
+/* Movement-control eligibility: error/disconnected/power gate the mount, not TRACKING.
+ * An uncertain mechanical reference is reported distinctly (CP5-R02/R03): the mount is
+ * connected and ready, but absolute positioning cannot be trusted until the reference is
+ * established. */
 function mountStatusText(state) {
-    if (state.isError) return fatalMessage(state.hasPower);
+    if (state.isError) {
+        // A real firmware error outranks the reference warning, but the reference
+        // uncertainty must remain visible alongside it (CP5-R03-R01/R02).
+        const msg = fatalMessage(state.hasPower);
+        return state.isPositionUncertain ? msg + ' Position uncertain.' : msg;
+    }
     if (state.isDisconnected) return disconnectedMessage();
+    if (state.isPositionUncertain) return positionUncertainMessage();
     return 'Ok';
 }
 
 function mountStatusClass(state) {
-    return (state.isError || state.isDisconnected) ? 'status-error' : 'status-ok';
+    if (state.isError || state.isDisconnected) return 'status-error';
+    if (state.isPositionUncertain) return 'status-warn';
+    return 'status-ok';
+}
+
+/* Whether the Tracking "Set" control is disabled. Stopping tracking (index 0 = "none")
+ * is a permitted safety operation even while the reference is uncertain; starting
+ * tracking (a SLEW_AND_TRACK) is not (CP5-R03-R01/R03). */
+function trackingSetDisabled(isError, isPositionUncertain, selectedTracking) {
+    if (isError) return true;
+    return isPositionUncertain && selectedTracking !== 0;
 }
 
 /* Movement-control eligibility flags derived from the Status payload. The joystick, slew,
@@ -144,6 +167,7 @@ function statusFlags(j) {
         isParked: j.status === 'parked',
         isError: j.status === 'error',
         isDisconnected: j.status === 'disconnected',
+        isPositionUncertain: j.position_uncertain === true,
         mountConnected: j.status !== 'disconnected',
         hasPower: j.power !== false,
         mountMoving: j.status === 'slewing',
@@ -287,6 +311,7 @@ const AppLogic = {
     mountStatusClass: mountStatusClass,
     statusFlags: statusFlags,
     statusHeader: statusHeader,
+    trackingSetDisabled: trackingSetDisabled,
     eafStatusText: eafStatusText,
     eafStatusClass: eafStatusClass,
     focuserState: focuserState,

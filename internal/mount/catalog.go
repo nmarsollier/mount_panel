@@ -10,12 +10,12 @@ package mount
 // over the catalogue's lifetime; the remaining stars have proper motion below a
 // few hundred mas/yr and are treated as fixed (a sub-arcminute effect).
 type catalogStar struct {
-	name    string
-	raJ2000 float64 // hours
+	name     string
+	raJ2000  float64 // hours
 	decJ2000 float64 // degrees
-	mag     float64 // apparent V
-	pmRA    float64 // mas/yr (mu_alpha*)
-	pmDec   float64 // mas/yr
+	mag      float64 // apparent V
+	pmRA     float64 // mas/yr (mu_alpha*)
+	pmDec    float64 // mas/yr
 }
 
 // brightStarCatalog is the AST06 catalog: 20 southern + 18 northern stars.

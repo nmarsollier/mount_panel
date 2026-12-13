@@ -18,7 +18,16 @@ const defaultGuideRate = 0.25
 const (
 	defaultSiteLat       = -32.8908
 	defaultSiteLon       = -68.8272
-	defaultSiteElevation = 750
+	defaultSiteElevation = 750.0
+)
+
+// minSiteElevation / maxSiteElevation bound the permitted site elevation
+// (metres, ASCOM telescope convention); the official ITelescopeV4 page states
+// only "InvalidValueException if an invalid elevation is set" without a numeric
+// range, so this is the de-facto platform range.
+const (
+	minSiteElevation = -300.0
+	maxSiteElevation = 10000.0
 )
 
 // configPath returns the gateway-owned astronomical configuration file, alongside
@@ -38,7 +47,7 @@ func configPath() string {
 type config struct {
 	SiteLat       *float64 `json:"site_lat"`
 	SiteLon       *float64 `json:"site_lon"`
-	SiteElevation *int     `json:"site_elevation"`
+	SiteElevation *float64 `json:"site_elevation"`
 	GuideRateRa   *float64 `json:"guide_rate_ra"`
 	GuideRateDec  *float64 `json:"guide_rate_dec"`
 }
@@ -52,7 +61,7 @@ func loadConfigFrom(path string) (config, error) {
 	cfg := config{
 		SiteLat:       float64Ptr(defaultSiteLat),
 		SiteLon:       float64Ptr(defaultSiteLon),
-		SiteElevation: intPtr(defaultSiteElevation),
+		SiteElevation: float64Ptr(defaultSiteElevation),
 		GuideRateRa:   float64Ptr(defaultGuideRate),
 		GuideRateDec:  float64Ptr(defaultGuideRate),
 	}
@@ -75,13 +84,16 @@ func loadConfigFrom(path string) (config, error) {
 		cfg.SiteLon = float64Ptr(defaultSiteLon)
 	}
 	if cfg.SiteElevation == nil {
-		cfg.SiteElevation = intPtr(defaultSiteElevation)
+		cfg.SiteElevation = float64Ptr(defaultSiteElevation)
 	}
 	if *cfg.SiteLat < -90 || *cfg.SiteLat > 90 {
 		return config{}, fmt.Errorf("site_lat out of range")
 	}
 	if *cfg.SiteLon < -180 || *cfg.SiteLon > 180 {
 		return config{}, fmt.Errorf("site_lon out of range")
+	}
+	if *cfg.SiteElevation < minSiteElevation || *cfg.SiteElevation > maxSiteElevation {
+		return config{}, fmt.Errorf("site_elevation out of range")
 	}
 	if cfg.GuideRateRa != nil && (*cfg.GuideRateRa < 0 || *cfg.GuideRateRa > 1) {
 		return config{}, fmt.Errorf("guide_rate_ra out of range")
@@ -140,7 +152,7 @@ func (m *Mount) currentConfig() config {
 	return config{
 		SiteLat:       m.site.lat,
 		SiteLon:       m.site.lon,
-		SiteElevation: intPtr(m.site.elevation),
+		SiteElevation: float64Ptr(m.site.elevation),
 		GuideRateRa:   float64Ptr(m.guideRateRa),
 		GuideRateDec:  float64Ptr(m.guideRateDec),
 	}
@@ -180,4 +192,3 @@ func (m *Mount) updateConfig(next config) error {
 }
 
 func float64Ptr(v float64) *float64 { return &v }
-func intPtr(v int) *int             { return &v }

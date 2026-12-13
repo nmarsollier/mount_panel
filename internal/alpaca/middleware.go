@@ -6,7 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/nmarsollier/mount_panel/internal/events"
+	"github.com/nmarsollier/mount_panel/internal/database"
 )
 
 // Events records every Alpaca request/response pair as two correlated events:
@@ -24,12 +24,12 @@ func Events() gin.HandlerFunc {
 		// miss every PUT parameter N.I.N.A. sends (e.g. Position on /move).
 		_ = c.Request.ParseForm()
 
-		events.Record(events.Event{
-			Type:          events.TypeAlpacaCommand,
-			Source:        events.SourceAlpaca,
+		database.Record(database.Event{
+			Type:          database.TypeAlpacaCommand,
+			Source:        database.SourceAlpaca,
 			Subject:       c.Request.URL.Path,
 			CorrelationID: correlation,
-			Details: events.AlpacaCommand{
+			Details: database.AlpacaCommand{
 				Method: c.Request.Method,
 				Path:   c.Request.URL.Path,
 				Query:  c.Request.Form.Encode(),
@@ -44,12 +44,12 @@ func Events() gin.HandlerFunc {
 		var resp Response
 		_ = json.Unmarshal(bw.body.Bytes(), &resp)
 
-		events.Record(events.Event{
-			Type:          events.TypeAlpacaResponse,
-			Source:        events.SourceAlpaca,
+		database.Record(database.Event{
+			Type:          database.TypeAlpacaResponse,
+			Source:        database.SourceAlpaca,
 			Subject:       c.Request.URL.Path,
 			CorrelationID: correlation,
-			Details: events.AlpacaResponse{
+			Details: database.AlpacaResponse{
 				Status:              c.Writer.Status(),
 				ErrorNumber:         resp.ErrorNumber,
 				ErrorMessage:        resp.ErrorMessage,

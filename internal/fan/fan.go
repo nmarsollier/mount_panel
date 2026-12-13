@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nmarsollier/mount_panel/internal/deviceconn"
 	"github.com/nmarsollier/mount_panel/internal/fanproto"
-	"github.com/nmarsollier/mount_panel/internal/ports"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
@@ -34,8 +34,6 @@ type Fan struct {
 
 	conn       *fanproto.Client // nil = disconnected
 	connecting bool
-
-	connected bool // logical client link (Alpaca Connected)
 
 	// boot identity, for restart detection (boot_id may legitimately be zero).
 	bootID    uint32
@@ -164,7 +162,7 @@ func (f *Fan) watch(c *fanproto.Client) {
 // tryConnect opens the serial link (handshake) and completes the session
 // initialization (FAN05).
 func (f *Fan) tryConnect() (*fanproto.Client, error) {
-	preferred := ports.Remembered(ports.Fan)
+	preferred := deviceconn.Remembered(deviceconn.Fan)
 	c, err := fanproto.Detect(preferred)
 	if err != nil {
 		return nil, err
@@ -180,7 +178,7 @@ func (f *Fan) tryConnect() (*fanproto.Client, error) {
 		via = "remembered port"
 	}
 	log.Printf("[USB01] FAN: connected on %s boot=%s via %s", c.PortName(), proto.BootIDHex(c.Identity().BootID), via)
-	ports.RememberConnected("FAN", ports.Fan, c.PortName(), preferred)
+	deviceconn.RememberConnected("FAN", deviceconn.Fan, c.PortName(), preferred)
 	return c, nil
 }
 
@@ -357,18 +355,4 @@ func (f *Fan) IsConnected() bool {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	return f.conn != nil
-}
-
-// Connected reports the logical client link (Alpaca Connected).
-func (f *Fan) Connected() bool {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	return f.connected
-}
-
-// SetConnected sets the logical client link. It never touches the fan.
-func (f *Fan) SetConnected(connected bool) {
-	f.mu.Lock()
-	f.connected = connected
-	f.mu.Unlock()
 }

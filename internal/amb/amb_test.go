@@ -978,3 +978,43 @@ func TestSessionDetachInvalidatesAndReplacesCaches(t *testing.T) {
 		t.Fatal("environment cache not replaced on detachment")
 	}
 }
+
+// TestEffectiveConnection verifies the ALP20 effective-connection contract for the
+// ambient module: logical intent AND physical CDC availability.
+func TestEffectiveConnection(t *testing.T) {
+	// Disconnected: no physical provider, no effective connection.
+	if dis := NewForTest(nil, 0); dis.Connected() {
+		t.Fatal("effective connection true with no provider")
+	}
+
+	// Physically connected: NewForTest treats a non-nil transport as logically
+	// connected, so the effective connection is true.
+	p := newScriptedPort()
+	c := &ambproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	defer c.Close()
+	a := NewForTest(c, 0)
+	if !a.Connected() {
+		t.Fatal("effective connection false with CDC up")
+	}
+	if err := a.SetConnected(false); err != nil {
+		t.Fatalf("disconnect: %v", err)
+	}
+	if a.Connected() {
+		t.Fatal("effective connection true after disconnect")
+	}
+}
+
+// TestConnectRequiresPhysical verifies a connect with no reachable module fails
+// while still recording the intent.
+func TestConnectRequiresPhysical(t *testing.T) {
+	a := NewForTest(nil, 0)
+	if err := a.SetConnected(true); err == nil {
+		t.Fatal("connect succeeded without a physical provider")
+	}
+	if !a.connected {
+		t.Fatal("intent not recorded on failed connect")
+	}
+	if a.Connected() {
+		t.Fatal("effective connection true without physical provider")
+	}
+}

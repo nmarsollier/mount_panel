@@ -395,9 +395,9 @@ func forkEquatorialToAxis(ctx GeometryContext, eq EquatorialCoordinates, current
 		// The lower k bound is widened by one so a candidate just below ra_min at
 		// request time, but inside once arrival-compensated, is still considered.
 		kMin := int(math.Ceil((limits.RaMin-r0)/360.0)) - 1
-		kMax := int(math.Floor((limits.RaMax-r0)/360.0))
-		mMin := int(math.Ceil((limits.DecMin-d0)/360.0))
-		mMax := int(math.Floor((limits.DecMax-d0)/360.0))
+		kMax := int(math.Floor((limits.RaMax - r0) / 360.0))
+		mMin := int(math.Ceil((limits.DecMin - d0) / 360.0))
+		mMax := int(math.Floor((limits.DecMax - d0) / 360.0))
 		for k := kMin; k <= kMax; k++ {
 			R := r0 + 360.0*float64(k)
 			for m := mMin; m <= mMax; m++ {

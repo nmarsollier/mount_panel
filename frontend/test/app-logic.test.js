@@ -252,6 +252,51 @@ test('mount status reports the disconnect message', () => {
         'status-error');
 });
 
+test('mount status reports the position-uncertain message and warning class', () => {
+    const state = { isError: false, isDisconnected: false, isPositionUncertain: true, hasPower: true };
+    assert.strictEqual(
+        AppLogic.mountStatusText(state),
+        'Position uncertain — the mechanical reference is not established. Set Home first.');
+    assert.strictEqual(AppLogic.mountStatusClass(state), 'status-warn');
+    // A ready mount with a valid reference stays Ok.
+    assert.strictEqual(
+        AppLogic.mountStatusText({ isError: false, isDisconnected: false, isPositionUncertain: false, hasPower: true }),
+        'Ok');
+    assert.strictEqual(
+        AppLogic.mountStatusClass({ isError: false, isDisconnected: false, isPositionUncertain: false }),
+        'status-ok');
+});
+
+test('statusFlags derives isPositionUncertain from the payload', () => {
+    assert.strictEqual(AppLogic.statusFlags({ status: 'ready', power: true, position_uncertain: true }).isPositionUncertain, true);
+    assert.strictEqual(AppLogic.statusFlags({ status: 'ready', power: true, position_uncertain: false }).isPositionUncertain, false);
+    assert.strictEqual(AppLogic.statusFlags({ status: 'ready', power: true }).isPositionUncertain, false);
+});
+
+test('mount status keeps the error outranking the reference warning but shows both', () => {
+    const state = { isError: true, isDisconnected: false, isPositionUncertain: true, hasPower: true };
+    assert.strictEqual(
+        AppLogic.mountStatusText(state),
+        'Mount error — reboot required. Mount will not accept movement commands. Position uncertain.');
+    // The class stays error, never downgraded to the warning class.
+    assert.strictEqual(AppLogic.mountStatusClass(state), 'status-error');
+    // Unpowered error + uncertain reference preserves the power message too.
+    assert.strictEqual(
+        AppLogic.mountStatusText({ isError: true, isDisconnected: false, isPositionUncertain: true, hasPower: false }),
+        'Motors unpowered — turn on the 12V switch. Movement is disabled. Position uncertain.');
+});
+
+test('tracking set control is gated only on starting tracking with an uncertain reference', () => {
+    // Error blocks regardless.
+    assert.strictEqual(AppLogic.trackingSetDisabled(true, false, 1), true);
+    // Uncertain reference blocks starting tracking (selectedTracking != 0), but not stopping (0).
+    assert.strictEqual(AppLogic.trackingSetDisabled(false, true, 1), true);
+    assert.strictEqual(AppLogic.trackingSetDisabled(false, true, 0), false);
+    // Valid reference and Ok allow both.
+    assert.strictEqual(AppLogic.trackingSetDisabled(false, false, 1), false);
+    assert.strictEqual(AppLogic.trackingSetDisabled(false, false, 0), false);
+});
+
 // ── joystick handling ─────────────────────────────────────────────────
 
 test('joyDps maps the ladder index to a deg/s setpoint with a zero fallback', () => {

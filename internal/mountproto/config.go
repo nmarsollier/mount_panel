@@ -3,7 +3,7 @@ package mountproto
 import (
 	"context"
 
-	"github.com/nmarsollier/mount_panel/internal/events"
+	"github.com/nmarsollier/mount_panel/internal/database"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
@@ -51,7 +51,7 @@ func (c *Client) ConfigLimits(raMin, raMax, decMin, decMax float64) (uint32, err
 	if err != nil {
 		return 0, err
 	}
-	payload := &events.MountCommand{RaMin: &raMin, RaMax: &raMax, DecMin: &decMin, DecMax: &decMax}
+	payload := &database.MountCommand{RaMin: &raMin, RaMax: &raMax, DecMin: &decMin, DecMax: &decMax}
 	_, out, err := c.request(context.Background(), CmdConfigLimits, fields, payload, func(resp *proto.CSVResponse) (any, error) {
 		var ps parseState
 		rev := ps.U32(resp.Fields[0], "config_rev")

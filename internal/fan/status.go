@@ -1,7 +1,7 @@
 package fan
 
 import (
-	"github.com/nmarsollier/mount_panel/internal/events"
+	"github.com/nmarsollier/mount_panel/internal/database"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
@@ -70,11 +70,11 @@ func (f *Fan) Status() Status {
 	st.Mirror = MirrorView{Error: nil, MirrorC: mirrorC}
 
 	if st.Detected {
-		events.Record(events.Event{
-			Type:    events.TypeSensorReading,
-			Source:  events.SourceFan,
+		database.Record(database.Event{
+			Type:    database.TypeSensorReading,
+			Source:  database.SourceFan,
 			Subject: "status",
-			Details: events.SensorFan{
+			Details: database.SensorFan{
 				Detected:       st.Detected,
 				BootID:         st.BootID,
 				Power:          st.Power,

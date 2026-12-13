@@ -68,11 +68,17 @@ initiative out of order.
 | UI04.1 | Compact coordinate entry | UI04 | Implemented — owner functionally accepted |
 | AST06 | Bright-star catalog (38 stars, focusing) | — | Implemented — owner-accepted and closed (see `analysis/AST06_DESIGN.md`) |
 | AST01 | Sync and astronomical reference | geometry contracts | **Technically closed (owner decision)** — production implementation complete; host regression + race passed; automated physical integration passed on H300/BFT/Monturita (owner-confirmed); NINA interoperability deferred (not failed). See [`analysis/AST01_CP0_DESIGN.md`](analysis/AST01_CP0_DESIGN.md) and [`analysis/AST01_VALIDATION_MATRIX.md`](analysis/AST01_VALIDATION_MATRIX.md) |
+
+## Pending Initiatives
+
+| ID | Scope | Dependency / exit criterion | Status |
+| --------- | --- | ----------------------------- | -------- |
+| SW01/SW02 | Unified Alpaca Switch Device | — | Consolidated into ALP01 (below) |
+| ALP01 | Logical Alpaca device architecture (package rename + common-infrastructure independence + unified Switch) | CP0 design approved | **Active** — CP0 accepted; CP1 + CP2 + CP3 + CP4.1 + CP4.2 + CP4.3 + CP4.4 + CP4.5 + CP4.6 + CP4.7 + CP4.8 (+R01/R02) + CP5 + CP6-R01 complete; CP6 physical integration accepted (Monturita); CP4.8 owner decisions (ALP10/15/18/20) resolved and implemented; ConformU + NINA full campaign deferred |
+| STOW01 | Configurable storage position (mechanical stow) | — | Planned — documented, not implemented |
 | AST02 | Multi-point alignment model | AST01 | Pending |
 | AST04 | Comet tracking | — | Pending |
 | AST05 | Satellites and ISS (incl. "Tracking ISS v2" dynamic satellite tracking) | MA08 | Pending |
-| STOW01 | Configurable storage position (mechanical stow) | — | Planned — documented, not implemented |
-| SW02 | Unified Alpaca Switch Device | - | Planned — documented, not implemented |
 
 ## Post-ASTRO01 initiatives
 
@@ -208,43 +214,93 @@ The following belong to a future STOW01 design checkpoint and must not be decide
 - Tracking termination and movement sequencing using existing operations.
 - Integration and hardware acceptance scenarios.
 
-## SW02 — Unified Alpaca Switch Device
+## ALP01 — Logical Alpaca Device Architecture
 
-Register the following future initiative in `mount_panel/docs/ROADMAP.md`.
+**Status:** Active initiative. CP0 (inventory + architectural design) was accepted; **CP1
+(structural package migration), CP2 (common-infrastructure independence) and CP3 (unified logical
+Switch) are complete**, and **CP4.1 (common Alpaca HTTP protocol compliance), CP4.2 (discovery,
+management and server lifecycle compliance), CP4.3 (common device interface compliance), CP4.4
+(Telescope interface compliance), CP4.5 (Focuser interface compliance), CP4.6 (Switch interface
+compliance), CP4.7 (ObservingConditions interface compliance), CP4.8 (integral reconciliation and
+residual corrections), CP4.8-R01 (final connection admission and residual reconciliation),
+CP4.8-R02 (complete logical connection admission) and CP5 (comprehensive automated regression) are
+complete. The four CP4.8 owner decisions are resolved and implemented:
+**ALP10** (retain identifiers, accepted), **ALP15** (SiteElevation → float64), **ALP18** (optical
+properties → PropertyNotImplemented) and **ALP20** (effective connection semantics, now guarded across
+all four adapters); CP4.8-R01 closed **ALP33** (Refresh → MethodNotImplemented); CP4.8-R02 reclassified
+**ALP32** as partial (gateway acquisition age implemented; precise physical age firmware-limited).
+CP5 added production HTTP-level tests (closing the Telescope PUT test-helper gap) and confirmed the
+complete host regression (`go build`/`vet`/`test`/`test -race`, integration compile/vet) with no
+defect reproduced. **CP5-R01** (NINA 3.2 Manual Control regression) established the root cause and, by
+owner decision, restored `CanSlew=true` as a NINA interoperability exception (ALP11 → ACCEPTED;
+synchronous slew remains unsupported). **CP5-R02/R03** established that the FindHome `position_uncertain`
+was a correct firmware rejection of an unestablished reference, and corrected the Mount Panel
+presentation to surface mechanical-reference uncertainty (status + coordinate gating + Alpaca
+`ErrPositionUncertain` → 1035) without any movement/firmware change. **CP5-R03-R01** confirmed the
+startup uncertainty is correct firmware safety behavior (USB power without motor power, then motor
+power restored, reference remaining uncertain) — no firmware defect, no investigation item. NINA
+interoperability is unconfirmed until the owner reconnects NINA 3.2 and verifies Manual Control.
+Remaining for independent review: the ALP19 EquatorialSystem enumeration choice and the NOT-VERIFIED
+deferred items (ALP29 physical readback → CP6, ALP30 NINA → CP7, ALP42 native platform). The
+CP0 design is
+[`analysis/ALP01_CP0_DESIGN.md`](analysis/ALP01_CP0_DESIGN.md); the
+persistent compliance register is [`analysis/ALP01_COMPLIANCE_AUDIT.md`](analysis/ALP01_COMPLIANCE_AUDIT.md).
+**CP6 physical integration validation is accepted by the owner.** After the CP6-R01 test correction
+(the stale `TestConnectDisconnect`, recorded with its original failure), the owner confirms all
+applicable CDC and Alpaca integration tests pass on Monturita, and accepts Monturita as the
+representative physical validation platform (the ALP01 changes are mount-independent Alpaca gateway
+changes). H300 and BFT ALP01-specific campaigns are not repeated (owner decision). **ConformU remains
+pending**; **NINA interoperability remains partially validated** (full campaign → CP7).
 
-**ID:** SW01  
-**Name:** Unified Alpaca Switch Device  
-**Status:** Planned
+The previously registered **SW01/SW02 "Unified Alpaca Switch Device"** initiative is consolidated
+into ALP01: the unified logical Switch device is ALP01's CP3, and its full scope (firmware
+inventory, unified switch channels, stable identifiers, availability transitions, and NINA
+interoperability) is carried into the ALP01 checkpoint plan unchanged.
 
-### Future scope
+### Owner-approved architecture
 
-- Review all project firmwares and identify every available switch and its supported values.
-- Consolidate all switches into a single logical Alpaca Switch device.
-- Preserve individual switch names, values and capabilities.
-- Keep switch identifiers stable regardless of physical device availability.
-- When a physical device is disconnected or unavailable, its associated switches should appear disabled or unavailable in NINA, without affecting the remaining switches.
-- When the physical device becomes available again, its associated switches should become operational.
-- Validate switch activation, deactivation, value changes and physical state readback.
-- Validate that unavailable switches cannot be operated.
-- Validate availability transitions and interoperability with NINA.
-- Preserve existing firmware responsibilities and comply with the standard Alpaca interface.
+Alpaca packages represent **logical astronomical device types**, not physical firmware devices.
+Three responsibilities stay distinct: firmware (hardware control and safety), Go device models
+(`mount`/`eaf`/`fan`/`amb`), and Alpaca adapters (standard astronomical interfaces). The approved
+package organization and migration are:
+
+    internal/alpaca           (common infrastructure — unchanged name)
+    internal/alpacatelescope  (was mountaplaca)
+    internal/alpacafocuser    (was eafaplaca)
+    internal/alpacaswitch     (was fanaplaca)
+    internal/alpacaweather    (was ambaplaca)
+
+The common `alpaca` layer owns the HTTP server, UDP discovery, management endpoints, request
+parsing, response serialization, transaction ids and common errors — and must not depend on the
+operational state of MOUNT/EAF/FAN/AMB, so a physical-device failure never suppresses discovery of
+the complete server. The physical models and protocol packages are preserved unchanged.
+
+### Implementation checkpoints
+
+CP1 package restructuring → CP2 common-infrastructure independence → CP3 unified Switch + FAN mode
+representation → CP4.1 common HTTP protocol compliance (ALP01–ALP05) → CP4.2 discovery/management/
+server lifecycle compliance (ALP04, ALP06, ALP08, ALP41, ALP42) → CP4.3 common device interface
+compliance (ALP12, ALP39, ALP40; ALP10/ALP20 proposed) → CP4.4 Telescope interface compliance (ALP11,
+ALP13, ALP14, ALP17; ALP15/ALP18 owner decisions) → CP4.5 Focuser interface compliance (ALP21, ALP22,
+ALP23, ALP34-Focuser) → CP4.6 Switch interface compliance (ALP24–ALP30, ALP34-Switch) → CP4.7
+ObservingConditions interface compliance (ALP31–ALP35, ALP34-ObservingConditions, ALP27 residual) →
+CP4.8 integral reconciliation and residual corrections (ALP04/ALP06 residuals, ALP12 Action,
+ALP16, ALP19, ALP25, ALP27, ALP32/ALP33, owner decision matrix) → CP5 automated acceptance coverage →
+CP6 ConformU + controlled
+physical integration → CP7 NINA interoperability → CP8 formal closure. Entry/exit criteria are in
+the design document.
+
+### Compliance backlog and deferred decisions
+
+The explicit Alpaca compliance backlog, the six owner decisions (including the authoritative
+35-findings register, the unified switch channel table, the FAN mode representation, and any
+externally observable identity change), and the acceptance strategy are recorded in
+[`analysis/ALP01_CP0_DESIGN.md`](analysis/ALP01_CP0_DESIGN.md) (§10, §12).
 
 ### Restrictions
 
-This task is strictly limited to registering the future initiative in the roadmap.
-
-- Do not perform the firmware inventory now.
-- Do not investigate technical solutions.
-- Do not perform architectural design.
-- Do not implement anything.
-- Do not modify production code, firmware, protocols or tests.
-- Do not execute builds or validations.
-- Do not change existing roadmap priorities.
-- Do not perform Git operations.
-
-All analysis, design, implementation and validation will be performed when the owner explicitly authorizes SW01.
-
-Update the roadmap and stop.
+ALP01 does not modify firmware, protocols, or the frontend; it does not redesign the physical device
+engines or begin STOW01 or unrelated initiatives.
 
 ## Current checkpoint
 
@@ -360,6 +416,12 @@ interoperability validation is deferred, not failed**; it will be performed sepa
 block subsequent roadmap initiatives. Any unexecuted operator-assisted procedures remain recorded as
 **NOT RUN**. The coordinated operational release certification (ASTRO01.7.6) and the outstanding
 quantitative physical characterization remain deferred.
+
+**ALP01 is the active initiative.** CP4.1 through CP4.8 (and CP4.8-R01/R02), CP5 and CP6-R01 are
+complete; CP6 physical integration is accepted on Monturita (owner-confirmed). The four CP4.8 owner
+decisions are resolved and implemented (see the ALP01 section below). Remaining for review: the ALP19
+EquatorialSystem enumeration choice, ConformU, full NINA interoperability (partially validated) and the
+deferred native-platform verification.
 
 ## Historical and normative references
 

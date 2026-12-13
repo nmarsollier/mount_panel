@@ -2,6 +2,7 @@ package alpaca
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"strconv"
 	"sync/atomic"
@@ -26,8 +27,14 @@ func NextServerTx() uint32 {
 	return atomic.AddUint32(&serverTx, 1)
 }
 
-// WriteValue sends a successful Response with a raw JSON value.
+// WriteValue sends a successful Response with a raw JSON value. An empty or
+// invalid value is an internal serialization failure: it returns HTTP 500 rather
+// than a fabricated successful response (ALP05/R05).
 func WriteValue(c *gin.Context, raw json.RawMessage, cid, stx uint32) {
+	if len(raw) == 0 || !json.Valid(raw) {
+		c.String(http.StatusInternalServerError, "internal serialization failure")
+		return
+	}
 	c.JSON(http.StatusOK, Response{
 		Value:               raw,
 		ClientTransactionID: cid,
@@ -86,13 +93,23 @@ func RawInt(v int) json.RawMessage {
 	return json.RawMessage(strconv.Itoa(v))
 }
 
-// RawFloat renders a float with six decimals as a raw JSON value.
+// RawFloat renders a float with six decimals as a raw JSON value. A non-finite
+// value (NaN/Inf) has no JSON representation: it returns an empty value so the
+// caller can reject it, rather than emitting an invalid literal (ALP05/R05).
 func RawFloat(v float64) json.RawMessage {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return nil
+	}
 	return json.RawMessage(strconv.FormatFloat(v, 'f', 6, 64))
 }
 
-// RawJSON marshals any value to its JSON representation, ignoring errors.
+// RawJSON marshals any value to its JSON representation. A marshaling error
+// returns an empty value so the caller can reject it, rather than emitting a
+// broken response (ALP05/R05).
 func RawJSON(v any) json.RawMessage {
-	b, _ := json.Marshal(v)
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
 	return b
 }

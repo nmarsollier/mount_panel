@@ -3,7 +3,7 @@ package mountproto
 import (
 	"testing"
 
-	"github.com/nmarsollier/mount_panel/internal/events"
+	"github.com/nmarsollier/mount_panel/internal/database"
 )
 
 func TestCommandFamily(t *testing.T) {
@@ -12,9 +12,9 @@ func TestCommandFamily(t *testing.T) {
 		CmdState:         "state",
 		CmdConfigGet:     "config",
 		CmdConfigLimits:  "config",
-		CmdSlewTo:       "action",
-		CmdTracking:     "control",
-		CmdTrackingStop: "control",
+		CmdSlewTo:        "action",
+		CmdTracking:      "control",
+		CmdTrackingStop:  "control",
 		CmdMoveAxis:      "control",
 		CmdMoveAxisRenew: "control",
 		CmdPulseGuide:    "action",
@@ -32,7 +32,7 @@ func TestCommandFamily(t *testing.T) {
 
 func TestCommandDetailsCarriesPayload(t *testing.T) {
 	ra := 90.0
-	payload := &events.MountCommand{RaDeg: &ra}
+	payload := &database.MountCommand{RaDeg: &ra}
 	got := commandDetails("action", 7, payload)
 	if got.Family != "action" || got.MsgID != 7 || got.RaDeg == nil || *got.RaDeg != 90 {
 		t.Fatalf("bad command details: %+v", got)
