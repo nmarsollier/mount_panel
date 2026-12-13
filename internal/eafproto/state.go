@@ -8,17 +8,23 @@ import (
 
 // StateResponse is a snapshot of the focuser (EAF spec §5.2). The fields are
 // read under separate firmware locks, so no cross-field invariants are enforced:
-// only each field's own grammar, range and enum membership are validated.
+// only each field's own grammar, range and enum membership are validated. The
+// temperature is its own coherent snapshot (ds18b20_get_state): temp_valid is
+// authoritative over temp_c (the placeholder 0.00 is emitted when temp_valid=0,
+// so the value is never a measurement without the validity flag).
 type StateResponse struct {
 	BootID       uint32
-	State        string // ready / busy / disabled / error
-	CounterSteps int64  // absolute STEP counter (exact)
-	CounterValid bool   // position reference valid
-	Enabled      bool   // enable intent (EN pin state)
-	Power        bool   // external 12 V present
-	DriverOK     bool   // TMC2209 initialised
-	Fault        uint8  // FaultNone / FaultRecoverable / FaultLatched
-	OpStatus     string // idle / running / completed / cancelled / failed
+	State        string  // ready / busy / disabled / error
+	CounterSteps int64   // absolute STEP counter (exact)
+	CounterValid bool    // position reference valid
+	Enabled      bool    // enable intent (EN pin state)
+	Power        bool    // external 12 V present
+	DriverOK     bool    // TMC2209 initialised
+	Fault        uint8   // FaultNone / FaultRecoverable / FaultLatched
+	OpStatus     string  // idle / running / completed / cancelled / failed
+	TempValid    bool    // a valid (CRC-checked) temperature is cached
+	TempC        float64 // temperature in °C; 0.00 placeholder when TempValid=false
+	SensorFault  bool    // sensor repeatedly failed (persistent fault)
 }
 
 // State asks the focuser for a snapshot.
@@ -49,6 +55,9 @@ func (c *Client) parseState(resp *proto.CSVResponse) (any, error) {
 		DriverOK:     ps.Bool(f[6], "driver_ok"),
 		Fault:        ps.fault(f[7]),
 		OpStatus:     ps.opStatus(f[8]),
+		TempValid:    ps.Bool(f[9], "temp_valid"),
+		TempC:        ps.tempC(f[10]),
+		SensorFault:  ps.Bool(f[11], "sensor_fault"),
 	}
 	if ps.Err() != nil {
 		return nil, ps.Err()

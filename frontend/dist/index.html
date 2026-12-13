@@ -868,6 +868,15 @@ input::placeholder {
     stroke-linecap: round;
 }
 
+.temp-line-focuser {
+    fill: none;
+    stroke: #4ade80;
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
 .temp-tick {
     position: absolute;
     left: 0;
@@ -901,6 +910,11 @@ input::placeholder {
 
 .temp-dot-mirror {
     background: #60a5fa;
+    margin-left: 10px;
+}
+
+.temp-dot-focuser {
+    background: #4ade80;
     margin-left: 10px;
 }
 
@@ -1012,7 +1026,8 @@ input::placeholder {
       <button x-show="eaf.fan_detected" :class="{ active: tab === 'fan' }" @click="tab = 'fan'">Fan</button>
       <button x-show="eaf.amb_detected" :class="{ active: tab === 'ambiente' }"
         @click="tab = 'ambiente'">Environment</button>
-      <button x-show="eaf.amb_detected" :class="{ active: tab === 'vibraciones' }"
+      <button x-show="eaf.detected || eaf.fan_detected || eaf.amb_detected"
+        :class="{ active: tab === 'vibraciones' }"
         @click="tab = 'vibraciones'">Statistics</button>
     </nav>
 
@@ -1201,6 +1216,13 @@ input::placeholder {
             <span class="metric-label">Position</span>
             <span class="metric-value" x-text="eaf.detected ? eaf.focuser.counter_steps : '—'"></span>
           </div>
+          <div class="metric">
+            <span class="metric-label">Temperature</span>
+            <span class="metric-value" x-text="fmt(eaf.focuser.temp_c, 2, ' °C')"></span>
+          </div>
+          <span class="sensor-error" x-show="eaf.detected && eaf.focuser.sensor_fault">
+            Temperature sensor fault
+          </span>
           <div class="status status-warn" x-show="focusReferenceMissing()">
             No position reference — toggle ENABLE to re-establish the focuser's reference.
           </div>
@@ -1226,7 +1248,7 @@ input::placeholder {
           <div class="row">
             <button class="danger" @click="focusStop()"
               :disabled="!eaf.detected || !eaf.focuser.is_moving">STOP</button>
-            <button @click="focusToggleEnabled()" :disabled="!eaf.detected"
+            <button @click="focusToggleEnabled()" :disabled="focusEnableDisabled()"
               x-text="eaf.focuser.enabled ? 'DISABLE' : 'ENABLE'"></button>
           </div>
         </div>
@@ -1379,8 +1401,10 @@ input::placeholder {
     <!-- ═══ Vibrations ═══ -->
     <section class="tab-content" x-show="tab === 'vibraciones'">
 
-      <!-- Charts: one panel per chart, stacked as rows below each other. -->
-      <div class="panel">
+      <!-- Charts: one panel per chart, stacked as rows below each other. The
+           vibration chart depends on AMB; the temperature chart aggregates all
+           three accessory sensors and stays available without AMB. -->
+      <div class="panel" x-show="eaf.amb_detected">
         <div class="panel-header"><strong>Vibration</strong><span class="hint">last 5 minutes</span></div>
         <div class="vib-wrap" @mousemove="vibHoverAt($event)" @mouseleave="vibHoverClear()">
           <div class="vib-chart">
@@ -1421,7 +1445,9 @@ input::placeholder {
       </div>
 
       <!-- Temperature, on the same 5-minute time axis as the vibration chart
-           above. Two sensors: ambient (amb module) and primary mirror (fan). -->
+           above. Three sensors: ambient (amb module), primary mirror (fan) and
+           focuser (eaf). Each series is split into contiguous segments so a
+           null gap is never bridged. -->
       <div class="panel">
         <div class="panel-header"><strong>Temperature</strong><span class="hint">last 5 minutes</span></div>
         <div class="vib-wrap" @mousemove="tempHoverAt($event)" @mouseleave="tempHoverClear()">
@@ -1432,8 +1458,9 @@ input::placeholder {
               </div>
             </template>
             <svg viewBox="0 0 600 220" preserveAspectRatio="none">
-              <polyline class="temp-line-mirror" :points="tempMirrorPoints()"></polyline>
-              <polyline class="temp-line-ambient" :points="tempAmbientPoints()"></polyline>
+              <path class="temp-line-focuser" :d="tempFocuserPath()"></path>
+              <path class="temp-line-mirror" :d="tempMirrorPath()"></path>
+              <path class="temp-line-ambient" :d="tempAmbientPath()"></path>
             </svg>
             <div class="vib-empty" x-show="tempSamples().length < 2">Collecting samples…</div>
           </div>
@@ -1442,6 +1469,7 @@ input::placeholder {
             <span class="vib-legend">
               <i class="temp-dot temp-dot-ambient"></i> Ambient
               <i class="temp-dot temp-dot-mirror"></i> Mirror
+              <i class="temp-dot temp-dot-focuser"></i> Focuser
             </span>
           </div>
         </div>
@@ -1628,35 +1656,74 @@ function statusHeader(j) {
     };
 }
 
+/* Centralized classification of the focuser's operational condition, derived
+ * from the authoritative STATE fields (detected, power, health, driver_ok,
+ * enabled, counter_valid, is_moving). Every presentation and control-admission
+ * function below routes through this single decision so the fault rules live in
+ * one place. 'power' covers both an unavailable external rail and an
+ * unavailable driver — the firmware cannot distinguish them, so the UI does not
+ * either (accurate combined message). */
+function focuserState(eaf) {
+    if (!eaf.detected) return 'disconnected';
+    if (eaf.health === 'fault') return 'fault';                       // latched motor fault
+    if (eaf.health === 'power' || eaf.power === false
+        || eaf.focuser.driver_ok === false) return 'power';           // recoverable power/driver fault
+    if (!eaf.focuser.enabled) return 'disabled';
+    if (eaf.focuser.is_moving) return 'moving';
+    return 'ok';
+}
+
 function eafStatusText(eaf) {
-    if (!eaf.detected) return 'Not detected — tap "EAF" above to connect';
-    if (eaf.health === 'fault') return 'Fault — check the focuser driver';
-    if (!eaf.focuser.enabled) return 'Disabled';
-    if (eaf.focuser.is_moving) return 'Moving';
-    return 'Ok';
+    switch (focuserState(eaf)) {
+        case 'disconnected': return 'Not detected — tap "EAF" above to connect';
+        case 'fault': return 'Fault — check the focuser driver';
+        case 'power': return 'Power / driver unavailable — check the 12 V supply';
+        case 'disabled': return 'Disabled';
+        case 'moving': return 'Moving';
+        default: return 'Ok';
+    }
 }
 
 function eafStatusClass(eaf) {
-    if (!eaf.detected || eaf.health === 'fault') return 'status-error';
-    if (!eaf.focuser.enabled) return 'status-warn';
-    return 'status-ok';
-}
-
-function focusMoveDisabled(eaf) {
-    if (!eaf.detected) return true;
-    if (eaf.health === 'fault') return true;
-    if (!eaf.power) return true;
-    if (!eaf.focuser.enabled) return true;
-    if (eaf.focuser.is_moving) return true;
-    return false;
+    switch (focuserState(eaf)) {
+        case 'disconnected':
+        case 'fault':
+        case 'power':
+            return 'status-error';
+        case 'disabled':
+            return 'status-warn';
+        default:
+            return 'status-ok';
+    }
 }
 
 function focuserHeaderState(eaf) {
-    if (!eaf.detected) return '—';
-    if (eaf.health === 'fault') return 'Fault';
-    if (!eaf.focuser.enabled) return 'Disabled';
-    if (eaf.focuser.is_moving) return 'Moving';
-    return 'Ok';
+    switch (focuserState(eaf)) {
+        case 'disconnected': return '—';
+        case 'fault': return 'Fault';
+        case 'power': return 'Power';
+        case 'disabled': return 'Disabled';
+        case 'moving': return 'Moving';
+        default: return 'Ok';
+    }
+}
+
+/* Movement admission: any non-operational state blocks motion, and an invalid
+ * position reference (counter_valid=false) blocks it defensively too, so a move
+ * is never offered while the reference is unknown. */
+function focusMoveDisabled(eaf) {
+    if (focuserState(eaf) !== 'ok') return true;
+    return eaf.focuser.counter_valid === false;
+}
+
+/* The ENABLE/DISABLE toggle: DISABLE is always available (a safe operation),
+ * while ENABLE is blocked when the motor hardware is unavailable so the control
+ * cannot suggest the motor can become operational. */
+function focusEnableDisabled(eaf) {
+    if (!eaf.detected) return true;
+    if (eaf.focuser.enabled) return false; // the button shows DISABLE → safe
+    const state = focuserState(eaf);
+    return state === 'fault' || state === 'power';
 }
 
 /* The firmware reports counter_valid=false after a disable, power loss or reboot. */
@@ -1705,7 +1772,9 @@ const AppLogic = {
     statusHeader: statusHeader,
     eafStatusText: eafStatusText,
     eafStatusClass: eafStatusClass,
+    focuserState: focuserState,
     focusMoveDisabled: focusMoveDisabled,
+    focusEnableDisabled: focusEnableDisabled,
     focuserHeaderState: focuserHeaderState,
     focusReferenceMissing: focusReferenceMissing,
     sensorOk: sensorOk,
@@ -1754,7 +1823,7 @@ function mountApp() {
         trackingOptions: ['none', 'sidereal', 'lunar', 'solar'],
         joyRates: {ra: 0, dec: 0},
         eaf: {detected: false, power: false, health: 'unknown',
-              focuser: {counter_steps: 0, counter_valid: true, is_moving: false, enabled: true},
+              focuser: {counter_steps: 0, counter_valid: true, is_moving: false, enabled: true, driver_ok: true},
               fan: {mode: 'off', power: false, speed: 0, rpm: null},
               mirror: {error: null, mirror_c: null},
               environment: {error: null, ambient_c: null, humidity_pct: null, dew_point_c: null},
@@ -2039,13 +2108,17 @@ function mountApp() {
         },
 
         /* Move to the first visible tab when the active one's device disconnects,
-         * or clear the tab entirely when nothing is connected so no section shows. */
+         * or clear the tab entirely when nothing is connected so no section shows.
+         * Statistics is available when any of the three accessory devices is
+         * connected (its temperature chart aggregates all three); the vibration
+         * chart inside it remains gated on AMB. */
         normalizeTab() {
             const visible = [];
             if (this.mountConnected) visible.push('principal', 'settings');
             if (this.eaf.detected) visible.push('enfoque');
             if (this.eaf.fan_detected) visible.push('fan');
-            if (this.eaf.amb_detected) visible.push('ambiente', 'vibraciones');
+            if (this.eaf.amb_detected) visible.push('ambiente');
+            if (this.eaf.detected || this.eaf.fan_detected || this.eaf.amb_detected) visible.push('vibraciones');
             if (!visible.length) {
                 this.tab = null;
                 return;
@@ -2055,6 +2128,10 @@ function mountApp() {
 
         focusMoveDisabled() {
             return AppLogic.focusMoveDisabled(this.eaf);
+        },
+
+        focusEnableDisabled() {
+            return AppLogic.focusEnableDisabled(this.eaf);
         },
 
         focusMove(dir) {
@@ -2190,8 +2267,9 @@ function mountApp() {
 
         /* --- Temperature chart (inline SVG, no library) ---
          * Same 5-minute time axis as the vibration chart, but the y-axis is
-         * auto-scaled to the data (ambient + mirror) with a small padding and a
-         * 4°C minimum span so a flat trace does not bounce around. */
+         * auto-scaled to the data (ambient + mirror + focuser) with a small
+         * padding and a 4°C minimum span so a flat trace does not bounce
+         * around. */
         tempSamples() {
             return this.tempHistory.samples || [];
         },
@@ -2201,6 +2279,7 @@ function mountApp() {
             for (const s of samples) {
                 if (s.ambient_c != null) { lo = Math.min(lo, s.ambient_c); hi = Math.max(hi, s.ambient_c); }
                 if (s.mirror_c != null) { lo = Math.min(lo, s.mirror_c); hi = Math.max(hi, s.mirror_c); }
+                if (s.eaf_c != null) { lo = Math.min(lo, s.eaf_c); hi = Math.max(hi, s.eaf_c); }
             }
             if (!isFinite(lo)) return { lo: 0, hi: 30 };
             const pad = Math.max(1, (hi - lo) * 0.1);
@@ -2232,17 +2311,27 @@ function mountApp() {
             }
             return ticks;
         },
-        tempSeriesPoints(field) {
+        /* One SVG path per source: contiguous runs of valid samples are joined
+         * with L commands, and a null gap starts a new M segment, so a
+         * disconnected or unavailable sensor is never bridged by an artificial
+         * segment. Zero and negative values are valid and preserved. */
+        tempPath(field) {
             const samples = this.tempSamples();
-            const pts = [];
+            let d = '';
+            let penUp = true;
             for (const s of samples) {
                 const v = s[field];
-                if (v != null) pts.push(`${this.chartX(s.ts_ms).toFixed(1)},${this.tempY(v).toFixed(1)}`);
+                if (v == null) { penUp = true; continue; }
+                const x = this.chartX(s.ts_ms).toFixed(1);
+                const y = this.tempY(v).toFixed(1);
+                d += (penUp ? 'M' : 'L') + x + ' ' + y;
+                penUp = false;
             }
-            return pts.join(' ');
+            return d;
         },
-        tempAmbientPoints() { return this.tempSeriesPoints('ambient_c'); },
-        tempMirrorPoints() { return this.tempSeriesPoints('mirror_c'); },
+        tempAmbientPath() { return this.tempPath('ambient_c'); },
+        tempMirrorPath() { return this.tempPath('mirror_c'); },
+        tempFocuserPath() { return this.tempPath('eaf_c'); },
         tempHoverAt(e) {
             const samples = this.tempSamples();
             if (samples.length < 2) return;
@@ -2259,7 +2348,8 @@ function mountApp() {
             const t = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
             const a = this.tempHover.ambient_c != null ? this.tempHover.ambient_c.toFixed(1) + '°' : '—';
             const m = this.tempHover.mirror_c != null ? this.tempHover.mirror_c.toFixed(1) + '°' : '—';
-            return `${t} · Ambient ${a} · Mirror ${m}`;
+            const f = this.tempHover.eaf_c != null ? this.tempHover.eaf_c.toFixed(1) + '°' : '—';
+            return `${t} · Ambient ${a} · Mirror ${m} · Focuser ${f}`;
         },
 
         init() {

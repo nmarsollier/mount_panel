@@ -10,13 +10,21 @@ const (
 	ErrInvalidOperation   = 1035 // ASCOM "InvalidOperationException" (0x40B)
 )
 
+// Driver-specific error range (ASCOM Alpaca 0x500–0xFFF). 0x500 is the generic
+// driver/hardware error base, used when the focuser motor is unavailable
+// (external power absent, driver not initialised, or a hardware fault) — a
+// condition the standard reserved codes do not describe.
+const (
+	ErrDriverError = 0x500 // 1280 — generic driver/hardware error
+)
+
 // Alpaca server identity — shared across the device types served by this
 // gateway.
 const (
-	ServerName        = "Mount Panel"
-	DriverInfo        = "Mount Panel Alpaca Driver v1.0"
-	DriverVersion     = "1.0.0"
-	InterfaceVersion  = 4
+	ServerName       = "Mount Panel"
+	DriverInfo       = "Mount Panel Alpaca Driver v1.0"
+	DriverVersion    = "1.0.0"
+	InterfaceVersion = 4
 )
 
 // Fixed gateway bind configuration. The gateway listens on loopback only and

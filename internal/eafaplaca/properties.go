@@ -71,8 +71,7 @@ func getTempCompAvailable(c *gin.Context) {
 }
 
 // getTemperature returns the focuser temperature in Celsius: the average of the
-// ambient and mirror sensors when both are available, the single available
-// reading when only one is, or an error when neither is.
+// valid temperatures across the ambient, mirror and focuser sensors.
 func getTemperature(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
 	v, err := reportedTemperature()

@@ -11,6 +11,12 @@ var (
 	// ErrNoReference is returned when an absolute move is requested but the
 	// firmware's position reference is not established (counter_valid=false).
 	ErrNoReference = errors.New("focuser position reference not established")
+	// ErrMotorError is returned when the focuser motor is in an error state:
+	// external power absent, the driver unavailable, or a hardware fault. It is
+	// the primary operational failure (as opposed to the secondary
+	// invalid-reference consequence); the Alpaca layer maps it to the
+	// driver-specific hardware error (0x500).
+	ErrMotorError = errors.New("focuser motor unavailable (external power or driver fault)")
 	// ErrPositionRange is returned when a movement is outside the firmware's
 	// limits or cannot be represented by the external API. It is exported so the
 	// Alpaca layer maps it to the invalid-value error (1025), never not-connected
@@ -44,12 +50,20 @@ func (e *EAF) StateSnapshot() (*eafproto.StateResponse, error) {
 
 // Position returns the firmware-reported absolute position through the shared
 // STATE snapshot (100 ms freshness). It never derives position from a MOVE
-// acceptance, and errors when disconnected or when the counter cannot be
-// represented as the external int32 (EAF-G10-B).
+// acceptance. It errors when the motor is in an error state, when the position
+// reference is not established (counter_valid=false), when disconnected, or
+// when the counter cannot be represented as the external int32 (EAF-G10-B). An
+// invalid position is never published as a valid absolute focuser position.
 func (e *EAF) Position() (int32, error) {
 	s, err := e.state(alpacaFreshness)
 	if err != nil {
 		return 0, err
+	}
+	if s.State == "error" {
+		return 0, ErrMotorError
+	}
+	if !s.CounterValid {
+		return 0, ErrNoReference
 	}
 	if s.CounterSteps > math.MaxInt32 || s.CounterSteps < math.MinInt32 {
 		return 0, ErrPositionRange
@@ -122,10 +136,19 @@ func (e *EAF) StepSize() (float64, error) {
 // IsMoving reports whether the focuser is currently moving, through the shared
 // STATE snapshot (100 ms freshness). It never derives motion from a cached or
 // optimistically assigned position (EAF spec §10.1).
+//
+// A motor error (state=error) or a failed operation (op_status=failed) is
+// reported as an error, never as a false "not moving": an asynchronous Move
+// interrupted by a hardware fault must not be mistaken for successful
+// completion, including when power is restored before the next polling request
+// (the failed op_status survives recovery until the next operation).
 func (e *EAF) IsMoving() (bool, error) {
 	s, err := e.state(alpacaFreshness)
 	if err != nil {
 		return false, err
+	}
+	if s.State == "error" || s.OpStatus == "failed" {
+		return false, ErrMotorError
 	}
 	return s.State == "busy", nil
 }

@@ -21,6 +21,11 @@ Governance rules:
 
 ## Synchronization
 
+- Re-synchronized: **2026-12-13 (EAF DS18B20)** — the EAF snapshot was updated to
+  the upstream `eaf_firmware` **PROTO01 v3** contract: proto `2`→`3`, CAPABILITIES
+  `flags` `63`→`575` (bit 9 `temperature_sensor`), and STATE extended from 9 to 12
+  fields (`temp_valid`, `temp_c`, `sensor_fault`). The mount, fan, amb and common
+  snapshots are unchanged.
 - Synchronized: **2026-12-05T07:23:47Z** — the EAF snapshot was re-copied after
   the upstream `eaf_firmware` specification changed (HEAD moved `a8ecda8…` →
   `a4cee98…`, status "finalized for owner approval" → "implemented"). The other
@@ -51,7 +56,7 @@ Governance rules:
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | common | `mount_firmware` | `docs/specifications/PROTO01_COMMON.md` | `main` | `6d832a58bb62b49cc4778c2a6bf05d9e711ced06` | dirty¹ | clean | —² | finalized normative |
 | 2 | mount | `mount_firmware` | `docs/specifications/PROTO01_SPECIFICATION.md` | `extract_maths` | `b6f76ffd82e36a34b1559a057d8d493a918e476b` | dirty³ | dirty³ | `3` | owner-approved (audit Part I; firmware implemented) |
-| 3 | eaf | `eaf_firmware` | `docs/PROTO01_SPECIFICATION.md` | `main` | `a4cee986f35c85ed178b63568e537fdb39d9a3cb` | clean | clean | `2` | implemented (spec §3; "implemented in the firmware, flashing scripts and host test suite") |
+| 3 | eaf | `eaf_firmware` | `docs/PROTO01_SPECIFICATION.md` | `main` | `a4cee986f35c85ed178b63568e537fdb39d9a3cb` | clean | dirty⁴ | `3` | implemented (spec §3; "implemented in the firmware, flashing scripts and host test suite") |
 | 4 | fan | `fan_firmware` | `docs/PROTO01_SPECIFICATION.md` | `main` | `460d582c70c179710a4607a28ff8e0829100fb22` | clean | clean | `2` | owner decisions approved (§16) |
 | 5 | amb | `amb_firmware` | `docs/PROTO01_SPECIFICATION.md` | `main` | `69b4edf79314a537abf38b9c851da5a06d2526af` | clean | clean | `2` | owner decisions A–I approved (§15) |
 
@@ -65,10 +70,13 @@ Notes:
   touched each document and is **not** updated by this re-sync — no new commit
   identifier is invented.
 - ² The common contract defines `proto` as device-specific (§2): the mount
-  specification now defines `proto = 3`, the accessory specifications `proto = 2`.
+  specification now defines `proto = 3`, the EAF accessory specification also
+  defines `proto = 3` (DS18B20 temperature), and FAN/AMB remain `proto = 2`.
 - ³ The mount v3 document is authored on the `extract_maths` branch and is
   uncommitted at the time of this re-sync ("Doc vs HEAD = dirty"); it supersedes
   the former v2 `328e1b3…` snapshot. The new SHA-256 digest is recorded below.
+- ⁴ The EAF snapshot was edited in place for the DS18B20 v3 contract (2026-12-13)
+  rather than re-copied and hash-verified from upstream, so "Doc vs HEAD = dirty".
 - "Doc vs HEAD = clean" means the specific copied file has no uncommitted changes;
   the snapshot corresponds exactly to the recorded HEAD commit.
 - Approval status is reproduced from each document's own wording; it is not a

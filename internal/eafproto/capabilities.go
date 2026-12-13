@@ -27,17 +27,19 @@ type CapabilitiesResponse struct {
 
 // CapFlags decodes the capability bitfield (LSB first: relative_move,
 // signed_counter, stop, enable, local_buttons, tmc_uart, encoder, home_sensor,
-// temp_comp). Unknown bits are forward-compatible and left uninterpreted.
+// temp_comp, temperature_sensor). Unknown bits are forward-compatible and left
+// uninterpreted.
 type CapFlags struct {
-	RelativeMove  bool
-	SignedCounter bool
-	Stop          bool
-	Enable        bool
-	LocalButtons  bool
-	TMCUART       bool
-	Encoder       bool
-	HomeSensor    bool
-	TempComp      bool
+	RelativeMove      bool
+	SignedCounter     bool
+	Stop              bool
+	Enable            bool
+	LocalButtons      bool
+	TMCUART           bool
+	Encoder           bool
+	HomeSensor        bool
+	TempComp          bool
+	TemperatureSensor bool
 }
 
 // Capabilities asks the focuser for its static capabilities, caches them for the
@@ -81,15 +83,16 @@ func (c *Client) parseCapabilities(resp *proto.CSVResponse) (any, error) {
 		MinCounter:        ps.I64(f[6], "min_counter"),
 		MaxCounter:        ps.I64(f[7], "max_counter"),
 		Flags: CapFlags{
-			RelativeMove:  flags&(1<<0) != 0,
-			SignedCounter: flags&(1<<1) != 0,
-			Stop:          flags&(1<<2) != 0,
-			Enable:        flags&(1<<3) != 0,
-			LocalButtons:  flags&(1<<4) != 0,
-			TMCUART:       flags&(1<<5) != 0,
-			Encoder:       flags&(1<<6) != 0,
-			HomeSensor:    flags&(1<<7) != 0,
-			TempComp:      flags&(1<<8) != 0,
+			RelativeMove:      flags&(1<<0) != 0,
+			SignedCounter:     flags&(1<<1) != 0,
+			Stop:              flags&(1<<2) != 0,
+			Enable:            flags&(1<<3) != 0,
+			LocalButtons:      flags&(1<<4) != 0,
+			TMCUART:           flags&(1<<5) != 0,
+			Encoder:           flags&(1<<6) != 0,
+			HomeSensor:        flags&(1<<7) != 0,
+			TempComp:          flags&(1<<8) != 0,
+			TemperatureSensor: flags&(1<<9) != 0,
 		},
 	}
 	// An inconsistent declared range is rejected before it is published. Unknown

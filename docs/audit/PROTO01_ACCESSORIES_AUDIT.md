@@ -382,6 +382,12 @@ must be shared; everything else is per-device by construction.
   (`temperature.go:22-36`), with single-sensor fallback and `errNoTemperature` →
   1024.
 
+> **Superseded (EAF DS18B20, 2026-12-13):** with EAF PROTO01 v3 the focuser
+> `Temperature` is the average of the **three** valid sources — ambient (AMB),
+> mirror (FAN) and focuser DS18B20 (EAF) — divided by the count of valid
+> sources. See `internal/eafaplaca/temperature.go` and
+> `docs/reference/proto01/eaf/PROTO01_SPECIFICATION.md` §5.2.
+
 ---
 
 ## 7. FAN implementation inventory

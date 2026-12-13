@@ -10,23 +10,32 @@ import (
 )
 
 // schemaVersion is bumped whenever the schema changes shape. On Open, a file
-// whose user_version differs is treated as obsolete: **all** event tables are
-// dropped and rebuilt from scratch (see eventTables below — this includes the
-// accessory `event_sensor_eaf/fan/amb` and the alpaca tables, not only the mount
-// tables). The log is an audit trail, not durable state worth migrating.
+// whose user_version differs is reconciled to the current schema:
+//
+//   - a **v3** database is migrated additively and non-destructively to v4 (the
+//     EAF DS18B20 temperature columns are appended to event_sensor_eaf, and every
+//     existing table and row is preserved);
+//   - any other historical version is treated as obsolete: **all** event tables
+//     are dropped and rebuilt from scratch (see eventTables below — this includes
+//     the accessory `event_sensor_eaf/fan/amb` and the alpaca tables, not only the
+//     mount tables). The log is an audit trail, not durable state worth migrating
+//     across those reshapes.
 //
 // Version 3 reshaped the mount detail tables (event_mount_command,
 // event_mount_response, event_sensor_mount) to the MOUNT v3 contract. Opening a
-// v2 database at this version drops and rebuilds every table, so **all** audit
+// v2 database at that version drops and rebuilds every table, so **all** audit
 // history is lost — mount, accessory and alpaca alike. The accessory *schema* is
-// unchanged (same columns), but the accessory *history* is not preserved. No
-// destructive operation is performed here; the drop happens only when the owner
-// opens the database with this binary.
+// unchanged (same columns), but the accessory *history* is not preserved.
+//
+// Version 4 adds the focuser DS18B20 temperature columns (temp_valid, temp_c,
+// sensor_fault) to event_sensor_eaf. It is the first **additive** migration: a v3
+// database keeps its history, and the new columns are NULL for the rows written
+// before the migration. No destructive operation is performed on v3 databases.
 //
 // MOUNT v4 deliberately keeps this version instead of bumping it: the v4 wire
 // drops max_expected_dps, so that column is retained (never written) to preserve
 // the audit history — see the column note in event_mount_command below.
-const schemaVersion = 3
+const schemaVersion = 4
 
 // eventTables lists every table owned by this package, in an order that drops
 // children before the parent (matters only if foreign keys are ever enforced).
@@ -166,7 +175,10 @@ CREATE TABLE IF NOT EXISTS event_sensor_eaf (
     is_moving     INTEGER,
     op_status     TEXT,
     driver_ok     INTEGER,
-    enabled       INTEGER
+    enabled       INTEGER,
+    temp_valid    INTEGER,
+    temp_c        REAL,
+    sensor_fault  INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS event_sensor_fan (
@@ -223,7 +235,7 @@ const insertMountResponseSQL = `INSERT INTO event_mount_response (event_id, fami
 
 const insertSensorMountSQL = `INSERT INTO event_sensor_mount (event_id, status, power, ra, dec, lst, pier_side, time, is_home, settings_lat, settings_lon, settings_elevation, ra_axis_deg, dec_axis_deg, ra_speed, dec_speed, guiding, limits_ra_min, limits_ra_max, limits_dec_min, limits_dec_max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-const insertSensorEafSQL = `INSERT INTO event_sensor_eaf (event_id, detected, boot_id, power, health, counter_steps, is_moving, op_status, driver_ok, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertSensorEafSQL = `INSERT INTO event_sensor_eaf (event_id, detected, boot_id, power, health, counter_steps, is_moving, op_status, driver_ok, enabled, temp_valid, temp_c, sensor_fault) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 const insertSensorFanSQL = `INSERT INTO event_sensor_fan (event_id, detected, boot_id, power, health, fan_error, fan_mode, fan_power, fan_speed, fan_manual_speed, fan_power_ok, fan_rpm, mirror_error, mirror_c) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
@@ -265,9 +277,10 @@ func Open(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-// applySchema reconciles the on-disk schema with the current one. When the
-// file's user_version does not match, the event tables are dropped and rebuilt
-// from scratch before the current schema is applied.
+// applySchema reconciles the on-disk schema with the current one. A v3 database
+// is migrated additively (migrateV3toV4); any other mismatching version is
+// dropped and rebuilt from scratch before the current schema is applied. The
+// user_version is only updated after the schema is successfully applied.
 func applySchema(db *sql.DB) error {
 	var version int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
@@ -275,9 +288,16 @@ func applySchema(db *sql.DB) error {
 	}
 
 	if version != schemaVersion {
-		for _, table := range eventTables {
-			if _, err := db.Exec("DROP TABLE IF EXISTS " + table); err != nil {
+		if version == 3 {
+			// Additive, non-destructive migration to v4 (EAF temperature columns).
+			if err := migrateV3toV4(db); err != nil {
 				return err
+			}
+		} else {
+			for _, table := range eventTables {
+				if _, err := db.Exec("DROP TABLE IF EXISTS " + table); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -287,4 +307,32 @@ func applySchema(db *sql.DB) error {
 	}
 	_, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
 	return err
+}
+
+// migrateV3toV4 appends the three DS18B20 temperature columns to
+// event_sensor_eaf inside one transaction, preserving every existing table and
+// row. The pre-existing rows keep NULL for the new columns (no temperature was
+// recorded historically). The user_version is bumped within the same transaction
+// so a second open never re-runs the migration; a failed statement rolls the
+// whole migration back and leaves the database untouched at v3.
+func migrateV3toV4(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, stmt := range []string{
+		"ALTER TABLE event_sensor_eaf ADD COLUMN temp_valid INTEGER",
+		"ALTER TABLE event_sensor_eaf ADD COLUMN temp_c REAL",
+		"ALTER TABLE event_sensor_eaf ADD COLUMN sensor_fault INTEGER",
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

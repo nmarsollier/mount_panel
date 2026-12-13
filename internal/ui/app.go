@@ -288,6 +288,7 @@ func (a *App) EAFStatus() eafStatus {
 		TsMs:    time.Now().UnixMilli(),
 		Ambient: st.Environment.AmbientC,
 		Mirror:  st.Mirror.MirrorC,
+		EAFC:    st.Focuser.TempC,
 	})
 
 	return st

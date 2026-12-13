@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/nmarsollier/mount_panel/internal/alpaca"
 	"github.com/nmarsollier/mount_panel/internal/amb"
+	"github.com/nmarsollier/mount_panel/internal/eaf"
 	"github.com/nmarsollier/mount_panel/internal/fan"
 )
 
@@ -17,18 +18,20 @@ import (
 //	2 = Fan RPM              (numeric, read-only)
 //	3 = Mirror Temperature   (numeric, read-only)
 //	4 = Ambient Temperature  (numeric, read-only)
+//	5 = Focuser Temperature  (numeric, read-only)
 const (
 	switchFanPower    = 0
 	switchFanSpeed    = 1
 	switchFanRPM      = 2
 	switchMirrorTemp  = 3
 	switchAmbientTemp = 4
-	maxSwitch         = 5
+	switchFocuserTemp = 5
+	maxSwitch         = 6
 )
 
 var errInvalidSwitchID = errors.New("invalid switch id")
 
-// getMaxSwitch returns the number of switch channels (5).
+// getMaxSwitch returns the number of switch channels (6).
 func getMaxSwitch(c *gin.Context) {
 	cid, stx := alpaca.ClientTransactionID(c), alpaca.NextServerTx()
 	alpaca.WriteInt(c, maxSwitch, cid, stx)
@@ -284,6 +287,8 @@ func switchValue(id int) (float64, error) {
 		return fan.Get().MirrorTemperature()
 	case switchAmbientTemp:
 		return amb.Get().AmbientTemperature()
+	case switchFocuserTemp:
+		return eaf.Get().Temperature()
 	default:
 		return 0, errInvalidSwitchID
 	}
@@ -302,6 +307,8 @@ func switchName(id int) string {
 		return "Mirror Temperature"
 	case switchAmbientTemp:
 		return "Ambient Temperature"
+	case switchFocuserTemp:
+		return "Focuser Temperature"
 	default:
 		return ""
 	}
@@ -320,6 +327,8 @@ func switchDescription(id int) string {
 		return "Primary mirror temperature (DS18B20)"
 	case switchAmbientTemp:
 		return "Ambient temperature (SHT31)"
+	case switchFocuserTemp:
+		return "Focuser temperature (DS18B20)"
 	default:
 		return ""
 	}
@@ -334,6 +343,8 @@ func switchMin(id int) float64 {
 		return float64(fan.Get().SpeedMin())
 	case switchMirrorTemp, switchAmbientTemp:
 		return -50
+	case switchFocuserTemp:
+		return -55 // DS18B20 physical minimum
 	default:
 		return 0
 	}
@@ -349,13 +360,15 @@ func switchMax(id int) float64 {
 		return float64(fan.Get().RpmMax())
 	case switchMirrorTemp, switchAmbientTemp:
 		return 100
+	case switchFocuserTemp:
+		return 125 // DS18B20 physical maximum
 	default:
 		return 0
 	}
 }
 
 func switchStep(id int) float64 {
-	if id == switchMirrorTemp || id == switchAmbientTemp {
+	if id == switchMirrorTemp || id == switchAmbientTemp || id == switchFocuserTemp {
 		return 0.1
 	}
 	return 1

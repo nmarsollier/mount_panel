@@ -31,7 +31,7 @@ function mountApp() {
         trackingOptions: ['none', 'sidereal', 'lunar', 'solar'],
         joyRates: {ra: 0, dec: 0},
         eaf: {detected: false, power: false, health: 'unknown',
-              focuser: {counter_steps: 0, counter_valid: true, is_moving: false, enabled: true},
+              focuser: {counter_steps: 0, counter_valid: true, is_moving: false, enabled: true, driver_ok: true},
               fan: {mode: 'off', power: false, speed: 0, rpm: null},
               mirror: {error: null, mirror_c: null},
               environment: {error: null, ambient_c: null, humidity_pct: null, dew_point_c: null},
@@ -316,13 +316,17 @@ function mountApp() {
         },
 
         /* Move to the first visible tab when the active one's device disconnects,
-         * or clear the tab entirely when nothing is connected so no section shows. */
+         * or clear the tab entirely when nothing is connected so no section shows.
+         * Statistics is available when any of the three accessory devices is
+         * connected (its temperature chart aggregates all three); the vibration
+         * chart inside it remains gated on AMB. */
         normalizeTab() {
             const visible = [];
             if (this.mountConnected) visible.push('principal', 'settings');
             if (this.eaf.detected) visible.push('enfoque');
             if (this.eaf.fan_detected) visible.push('fan');
-            if (this.eaf.amb_detected) visible.push('ambiente', 'vibraciones');
+            if (this.eaf.amb_detected) visible.push('ambiente');
+            if (this.eaf.detected || this.eaf.fan_detected || this.eaf.amb_detected) visible.push('vibraciones');
             if (!visible.length) {
                 this.tab = null;
                 return;
@@ -332,6 +336,10 @@ function mountApp() {
 
         focusMoveDisabled() {
             return AppLogic.focusMoveDisabled(this.eaf);
+        },
+
+        focusEnableDisabled() {
+            return AppLogic.focusEnableDisabled(this.eaf);
         },
 
         focusMove(dir) {
@@ -467,8 +475,9 @@ function mountApp() {
 
         /* --- Temperature chart (inline SVG, no library) ---
          * Same 5-minute time axis as the vibration chart, but the y-axis is
-         * auto-scaled to the data (ambient + mirror) with a small padding and a
-         * 4°C minimum span so a flat trace does not bounce around. */
+         * auto-scaled to the data (ambient + mirror + focuser) with a small
+         * padding and a 4°C minimum span so a flat trace does not bounce
+         * around. */
         tempSamples() {
             return this.tempHistory.samples || [];
         },
@@ -478,6 +487,7 @@ function mountApp() {
             for (const s of samples) {
                 if (s.ambient_c != null) { lo = Math.min(lo, s.ambient_c); hi = Math.max(hi, s.ambient_c); }
                 if (s.mirror_c != null) { lo = Math.min(lo, s.mirror_c); hi = Math.max(hi, s.mirror_c); }
+                if (s.eaf_c != null) { lo = Math.min(lo, s.eaf_c); hi = Math.max(hi, s.eaf_c); }
             }
             if (!isFinite(lo)) return { lo: 0, hi: 30 };
             const pad = Math.max(1, (hi - lo) * 0.1);
@@ -509,17 +519,27 @@ function mountApp() {
             }
             return ticks;
         },
-        tempSeriesPoints(field) {
+        /* One SVG path per source: contiguous runs of valid samples are joined
+         * with L commands, and a null gap starts a new M segment, so a
+         * disconnected or unavailable sensor is never bridged by an artificial
+         * segment. Zero and negative values are valid and preserved. */
+        tempPath(field) {
             const samples = this.tempSamples();
-            const pts = [];
+            let d = '';
+            let penUp = true;
             for (const s of samples) {
                 const v = s[field];
-                if (v != null) pts.push(`${this.chartX(s.ts_ms).toFixed(1)},${this.tempY(v).toFixed(1)}`);
+                if (v == null) { penUp = true; continue; }
+                const x = this.chartX(s.ts_ms).toFixed(1);
+                const y = this.tempY(v).toFixed(1);
+                d += (penUp ? 'M' : 'L') + x + ' ' + y;
+                penUp = false;
             }
-            return pts.join(' ');
+            return d;
         },
-        tempAmbientPoints() { return this.tempSeriesPoints('ambient_c'); },
-        tempMirrorPoints() { return this.tempSeriesPoints('mirror_c'); },
+        tempAmbientPath() { return this.tempPath('ambient_c'); },
+        tempMirrorPath() { return this.tempPath('mirror_c'); },
+        tempFocuserPath() { return this.tempPath('eaf_c'); },
         tempHoverAt(e) {
             const samples = this.tempSamples();
             if (samples.length < 2) return;
@@ -536,7 +556,8 @@ function mountApp() {
             const t = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
             const a = this.tempHover.ambient_c != null ? this.tempHover.ambient_c.toFixed(1) + '°' : '—';
             const m = this.tempHover.mirror_c != null ? this.tempHover.mirror_c.toFixed(1) + '°' : '—';
-            return `${t} · Ambient ${a} · Mirror ${m}`;
+            const f = this.tempHover.eaf_c != null ? this.tempHover.eaf_c.toFixed(1) + '°' : '—';
+            return `${t} · Ambient ${a} · Mirror ${m} · Focuser ${f}`;
         },
 
         init() {

@@ -39,17 +39,17 @@ type MountCommand struct {
 	DecMin *float64
 	DecMax *float64
 	// destination (SLEW_TO / SLEW_AND_TRACK)
-	RaDeg *float64
+	RaDeg  *float64
 	DecDeg *float64
 	// tracking (TRACKING / SLEW_AND_TRACK)
 	RaVelocityDps  *float64
 	DecVelocityDps *float64
 	// single-axis (MOVE_AXIS / PULSE_GUIDE)
-	Axis       *uint32
+	Axis        *uint32
 	VelocityDps *float64
-	DurationMs *uint32
+	DurationMs  *uint32
 	// renewal (MOVE_AXIS_RENEW)
-	RaAuthID *uint32
+	RaAuthID  *uint32
 	DecAuthID *uint32
 }
 
@@ -121,7 +121,10 @@ type SensorMount struct {
 	LimitsDecMax      float64
 }
 
-// SensorEAF is the detail of a sensor.reading event from the focuser.
+// SensorEAF is the detail of a sensor.reading event from the focuser. TempC is
+// nil when the firmware reports no valid temperature (temp_valid=false), so a
+// valid 0 °C is persisted as 0.0 and an unavailable reading as NULL; the
+// validity and fault flags are persisted independently.
 type SensorEAF struct {
 	Detected     bool
 	BootID       string
@@ -132,6 +135,9 @@ type SensorEAF struct {
 	OpStatus     string
 	DriverOK     bool
 	Enabled      bool
+	TempValid    bool
+	TempC        *float64
+	SensorFault  bool
 }
 
 // SensorFan is the detail of a sensor.reading event from the fan controller.

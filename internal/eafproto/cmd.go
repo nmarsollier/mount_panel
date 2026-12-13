@@ -14,7 +14,7 @@ const (
 )
 
 // ProtoVersion is the CSV wire protocol version the gateway speaks.
-const ProtoVersion = 2
+const ProtoVersion = 3
 
 // Result codes (EAF spec §6). Codes 0–4 are the common catalog; 13, 18, 20 are
 // reused from the mount domain; 30 and 31 are EAF-specific.
@@ -69,7 +69,7 @@ var (
 var responseArity = map[uint32]int{
 	CmdHandshake:    5,
 	CmdCapabilities: 8,
-	CmdState:        9,
+	CmdState:        12,
 	CmdStop:         0,
 	CmdReset:        0,
 	CmdMove:         0,

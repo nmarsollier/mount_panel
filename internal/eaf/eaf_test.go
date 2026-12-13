@@ -315,8 +315,8 @@ func stateReads(p *scriptedPort) int {
 
 func TestMoveByPositiveAndNegative(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE: counter 100000
-		"18,2,0\n",                           // MOVE(100): OK
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE: counter 100000
+		"18,2,0\n", // MOVE(100): OK
 	)
 	if err := e.MoveBy(100); err != nil {
 		t.Fatalf("MoveBy(+100): %v", err)
@@ -327,7 +327,7 @@ func TestMoveByPositiveAndNegative(t *testing.T) {
 
 	// Negative displacement on a fresh session.
 	e2, p2 := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n",
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n",
 		"18,2,0\n",
 	)
 	if err := e2.MoveBy(-320); err != nil {
@@ -343,10 +343,10 @@ func TestMoveByPositiveAndNegative(t *testing.T) {
 // is recomputed from the fresh counter (9500, not the stale 10000).
 func TestMoveToPreservesAbsoluteDestination(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE: counter 100000
-		"18,2,31\n",                          // MOVE(10000,100000): COUNTER_CHANGED
-		"2,3,0,12345,0,100500,1,1,1,1,0,0\n", // STATE: counter 100500
-		"18,4,0\n",                           // MOVE(9500,100500): OK
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE: counter 100000
+		"18,2,31\n", // MOVE(10000,100000): COUNTER_CHANGED
+		"2,3,0,12345,0,100500,1,1,1,1,0,0,0,0.00,0\n", // STATE: counter 100500
+		"18,4,0\n", // MOVE(9500,100500): OK
 	)
 	if err := e.MoveTo(110000); err != nil {
 		t.Fatalf("MoveTo: %v", err)
@@ -361,10 +361,10 @@ func TestMoveToPreservesAbsoluteDestination(t *testing.T) {
 // relative displacement is unchanged (still -320).
 func TestMoveByPreservesRelativeDisplacement(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE: counter 100000
-		"18,2,31\n",                          // MOVE(-320,100000): COUNTER_CHANGED
-		"2,3,0,12345,0,100500,1,1,1,1,0,0\n", // STATE: counter 100500
-		"18,4,0\n",                           // MOVE(-320,100500): OK
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE: counter 100000
+		"18,2,31\n", // MOVE(-320,100000): COUNTER_CHANGED
+		"2,3,0,12345,0,100500,1,1,1,1,0,0,0,0.00,0\n", // STATE: counter 100500
+		"18,4,0\n", // MOVE(-320,100500): OK
 	)
 	if err := e.MoveBy(-320); err != nil {
 		t.Fatalf("MoveBy: %v", err)
@@ -379,11 +379,11 @@ func TestMoveByPreservesRelativeDisplacement(t *testing.T) {
 // bounded retry and surface ErrCounterChanged (mapped to 1025 by Alpaca).
 func TestMoveToCounterChangedExhausted(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n",
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n",
 		"18,2,31\n",
-		"2,3,0,12345,0,100100,1,1,1,1,0,0\n",
+		"2,3,0,12345,0,100100,1,1,1,1,0,0,0,0.00,0\n",
 		"18,4,31\n",
-		"2,5,0,12345,0,100200,1,1,1,1,0,0\n",
+		"2,5,0,12345,0,100200,1,1,1,1,0,0,0,0.00,0\n",
 		"18,6,31\n",
 	)
 	if err := e.MoveTo(110000); !errors.Is(err, ErrCounterChanged) {
@@ -395,26 +395,26 @@ func TestMoveToCounterChangedExhausted(t *testing.T) {
 }
 
 func TestMoveToOutOfRange(t *testing.T) {
-	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	if err := e.MoveTo(200001); !errors.Is(err, ErrPositionRange) {
 		t.Fatalf("MoveTo beyond max: want ErrPositionRange, got %v", err)
 	}
 
-	e2, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	e2, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	if err := e2.MoveTo(-1); !errors.Is(err, ErrPositionRange) {
 		t.Fatalf("MoveTo negative: want ErrPositionRange, got %v", err)
 	}
 }
 
 func TestMoveNoReference(t *testing.T) {
-	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,0,1,1,1,0,0\n") // counter_valid=0
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,0,1,1,1,0,0,0,0.00,0\n") // counter_valid=0
 	if err := e.MoveBy(100); !errors.Is(err, ErrNoReference) {
 		t.Fatalf("want ErrNoReference, got %v", err)
 	}
 }
 
 func TestMoveOverflowDelta(t *testing.T) {
-	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	// |delta| > UINT32_MAX is rejected locally (EAF spec §5.3).
 	if err := e.MoveBy(5000000000); !errors.Is(err, ErrPositionRange) {
 		t.Fatalf("delta > UINT32_MAX: want ErrPositionRange, got %v", err)
@@ -427,9 +427,9 @@ func TestMoveOverflowDelta(t *testing.T) {
 // rather than reusing an optimistic position.
 func TestMoveDoesNotUpdatePosition(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE: counter 100000
-		"18,2,0\n",                           // MOVE: OK (no position payload)
-		"2,3,0,12345,0,100000,1,1,1,1,0,0\n", // STATE after MOVE: counter still 100000
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE: counter 100000
+		"18,2,0\n", // MOVE: OK (no position payload)
+		"2,3,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE after MOVE: counter still 100000
 	)
 	if err := e.MoveBy(100); err != nil {
 		t.Fatalf("move: %v", err)
@@ -448,7 +448,7 @@ func TestMoveDoesNotUpdatePosition(t *testing.T) {
 // must not retransmit. The test proves the MOVE itself was sent, not merely that
 // the preceding STATE acquisition failed.
 func TestNoRetransmitOnAmbiguousMove(t *testing.T) {
-	p := newHangPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n") // STATE succeeds; MOVE hangs
+	p := newHangPort("2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n") // STATE succeeds; MOVE hangs
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", 20*time.Millisecond)}
 	t.Cleanup(func() { c.Close() })
 	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
@@ -467,8 +467,8 @@ func TestNoRetransmitOnAmbiguousMove(t *testing.T) {
 
 func TestInitSession(t *testing.T) {
 	p := newScriptedPort(
-		"1,1,0,EAF,63,16,1000,100000,100000,0,200000\n", // CAPABILITIES (id 1)
-		"2,2,0,0,0,100000,1,1,1,1,0,0\n",                // STATE (id 2, boot_id 0)
+		"1,1,0,EAF,575,16,1000,100000,100000,0,200000\n", // CAPABILITIES (id 1)
+		"2,2,0,0,0,100000,1,1,1,1,0,0,0,0.00,0\n",        // STATE (id 2, boot_id 0)
 	)
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
@@ -498,7 +498,7 @@ func TestInitSessionCapabilitiesFailure(t *testing.T) {
 
 func TestInitSessionStateFailure(t *testing.T) {
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(
-		"1,1,0,EAF,63,16,1000,100000,100000,0,200000\n", "2,2,1\n",
+		"1,1,0,EAF,575,16,1000,100000,100000,0,200000\n", "2,2,1\n",
 	), "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	e := &EAF{}
@@ -512,8 +512,8 @@ func TestInitSessionStateFailure(t *testing.T) {
 
 func TestInitSessionBootIDMismatch(t *testing.T) {
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(
-		"1,1,0,EAF,63,16,1000,100000,100000,0,200000\n",
-		"2,2,0,999,0,100000,1,1,1,1,0,0\n", // boot_id 999 ≠ caps 0
+		"1,1,0,EAF,575,16,1000,100000,100000,0,200000\n",
+		"2,2,0,999,0,100000,1,1,1,1,0,0,0,0.00,0\n", // boot_id 999 ≠ caps 0
 	), "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	e := &EAF{}
@@ -530,7 +530,7 @@ func TestInitSessionBootIDMismatch(t *testing.T) {
 // loss invalidates the in-flight acquisition, which the shared cache translates
 // to the device-level not-connected).
 func TestRestartDetectedOnRead(t *testing.T) {
-	e, _ := newTestEAF(t, "2,1,0,99999,0,100000,1,1,1,1,0,0\n")
+	e, _ := newTestEAF(t, "2,1,0,99999,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	if _, err := e.Position(); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("want ErrNotConnected on restart, got %v", err)
 	}
@@ -577,7 +577,7 @@ func TestObsoleteClientDisconnectDoesNotModifySession(t *testing.T) {
 // TestStaleSnapshotRejected (EAF-G07): a late success from an obsolete client is
 // not published as current after a replacement session is installed.
 func TestStaleSnapshotRejected(t *testing.T) {
-	pA := newDelayedPort("2,1,0,12345,0,150000,1,1,1,1,0,0\n")
+	pA := newDelayedPort("2,1,0,12345,0,150000,1,1,1,1,0,0,0,0.00,0\n")
 	cA := &eafproto.Client{CSVClient: proto.NewCSVClient(pA, "fake", time.Second)}
 	cB := &eafproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 	t.Cleanup(func() { cA.Close(); cB.Close() })
@@ -619,7 +619,7 @@ func TestStaleSnapshotRejected(t *testing.T) {
 // assertion while the first move holds opMu establish that the second operation
 // is already queued — not merely launched after the first completes.
 func TestConcurrentMoveBlocksQueuedMove(t *testing.T) {
-	p := newDelayedPort("2,1,0,99999,0,100000,1,1,1,1,0,0\n") // boot_id 99999 ≠ 12345
+	p := newDelayedPort("2,1,0,99999,0,100000,1,1,1,1,0,0,0,0.00,0\n") // boot_id 99999 ≠ 12345
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
@@ -664,7 +664,7 @@ func TestStatusHealthMapping(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.want, func(t *testing.T) {
-			e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,"+tc.fault+",0\n")
+			e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,"+tc.fault+",0,0,0.00,0\n")
 			st := e.Status()
 			if !st.Detected {
 				t.Fatal("not detected")
@@ -681,7 +681,7 @@ func TestStatusHealthMapping(t *testing.T) {
 
 func TestStatusFocuserView(t *testing.T) {
 	// state=1 (busy) → IsMoving; op_status=2 (completed).
-	e, _ := newTestEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,2\n")
+	e, _ := newTestEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,2,0,0.00,0\n")
 	st := e.Status()
 	if !st.Focuser.IsMoving || st.Focuser.CounterSteps != 100000 ||
 		!st.Focuser.CounterValid || st.Focuser.OpStatus != "completed" ||
@@ -701,7 +701,7 @@ func TestMaxStepMaxIncrementDerived(t *testing.T) {
 }
 
 func TestIsMovingLiveRead(t *testing.T) {
-	e, _ := newTestEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,1\n") // state=busy
+	e, _ := newTestEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,1,0,0.00,0\n") // state=busy
 	moving, err := e.IsMoving()
 	if err != nil || !moving {
 		t.Fatalf("IsMoving = %v, %v; want true", moving, err)
@@ -731,8 +731,8 @@ func TestStepSizeUnavailable(t *testing.T) {
 
 func TestMoveHandshakeRequiredInvalidates(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE OK
-		"18,2,2\n",                           // MOVE → HANDSHAKE_REQUIRED
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE OK
+		"18,2,2\n", // MOVE → HANDSHAKE_REQUIRED
 	)
 	err := e.MoveBy(100)
 	var pe *eafproto.Error
@@ -775,7 +775,7 @@ func TestEnableHandshakeRequiredInvalidates(t *testing.T) {
 
 func TestMoveToSubtractionOverflow(t *testing.T) {
 	// counter = INT64_MIN, position = 5 → delta = 5 − INT64_MIN overflows int64.
-	e, p := newTestEAF(t, "2,1,0,12345,0,-9223372036854775808,1,1,1,1,0,0\n")
+	e, p := newTestEAF(t, "2,1,0,12345,0,-9223372036854775808,1,1,1,1,0,0,0,0.00,0\n")
 	if err := e.MoveTo(5); !errors.Is(err, ErrPositionRange) {
 		t.Fatalf("want ErrPositionRange, got %v", err)
 	}
@@ -786,7 +786,7 @@ func TestMoveToSubtractionOverflow(t *testing.T) {
 
 func TestMoveByAdditionOverflow(t *testing.T) {
 	// counter = INT64_MAX, delta = 1 → counter + delta overflows int64.
-	e, p := newTestEAF(t, "2,1,0,12345,0,9223372036854775807,1,1,1,1,0,0\n")
+	e, p := newTestEAF(t, "2,1,0,12345,0,9223372036854775807,1,1,1,1,0,0,0,0.00,0\n")
 	if err := e.MoveBy(1); !errors.Is(err, ErrPositionRange) {
 		t.Fatalf("want ErrPositionRange, got %v", err)
 	}
@@ -797,7 +797,7 @@ func TestMoveByAdditionOverflow(t *testing.T) {
 
 func TestMoveToAbsoluteTargetOutOfRange(t *testing.T) {
 	// An absolute target beyond the session limits is rejected locally (no MOVE).
-	e, p := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	e, p := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	if err := e.MoveTo(200001); !errors.Is(err, ErrPositionRange) {
 		t.Fatalf("want ErrPositionRange, got %v", err)
 	}
@@ -808,7 +808,7 @@ func TestMoveToAbsoluteTargetOutOfRange(t *testing.T) {
 
 func TestZeroDisplacementNoOp(t *testing.T) {
 	// MoveBy(0) and MoveTo(current counter) are valid no-ops: no MOVE is sent.
-	e, p := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	e, p := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	if err := e.MoveBy(0); err != nil {
 		t.Fatalf("MoveBy(0): %v", err)
 	}
@@ -816,7 +816,7 @@ func TestZeroDisplacementNoOp(t *testing.T) {
 		t.Fatalf("MoveBy(0) transmitted: %q", got)
 	}
 
-	e2, p2 := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	e2, p2 := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	if err := e2.MoveTo(100000); err != nil {
 		t.Fatalf("MoveTo(same counter): %v", err)
 	}
@@ -829,11 +829,11 @@ func TestZeroDisplacementNoOp(t *testing.T) {
 
 func TestStopQueuesBehindReconciliation(t *testing.T) {
 	p := newGatedPort(
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n",
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n",
 		"18,2,31\n",
-		"2,3,0,12345,0,100100,1,1,1,1,0,0\n",
+		"2,3,0,12345,0,100100,1,1,1,1,0,0,0,0.00,0\n",
 		"18,4,31\n",
-		"2,5,0,12345,0,100200,1,1,1,1,0,0\n",
+		"2,5,0,12345,0,100200,1,1,1,1,0,0,0,0.00,0\n",
 		"18,6,31\n",
 		"10,7,0\n", // STOP, after the bounded move loop releases opMu
 	)
@@ -887,7 +887,7 @@ func TestTerminalTransportClosureInvalidates(t *testing.T) {
 }
 
 func TestExplicitDisconnectDuringBlockedOperation(t *testing.T) {
-	p := newDelayedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	p := newDelayedPort("2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
@@ -929,8 +929,8 @@ func TestSessionRecoveryRequiresFreshInit(t *testing.T) {
 	// A fresh client initializes a completely new session. The raw test client
 	// performs no handshake (Identity().BootID == 0), so the STATE boot_id is 0.
 	p := newScriptedPort(
-		"1,1,0,EAF,63,16,1000,100000,100000,0,200000\n",
-		"2,2,0,0,0,100000,1,1,1,1,0,0\n",
+		"1,1,0,EAF,575,16,1000,100000,100000,0,200000\n",
+		"2,2,0,0,0,100000,1,1,1,1,0,0,0,0.00,0\n",
 	)
 	fresh := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { fresh.Close() })
@@ -972,8 +972,8 @@ func TestLimitsRepresentable(t *testing.T) {
 // external Alpaca position) cannot establish an operational session.
 func TestInitSessionIncompatibleLimits(t *testing.T) {
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(
-		"1,1,0,EAF,63,16,1000,100000,100000,-3000000000,-2999999900\n",
-		"2,2,0,0,0,100000,1,1,1,1,0,0\n",
+		"1,1,0,EAF,575,16,1000,100000,100000,-3000000000,-2999999900\n",
+		"2,2,0,0,0,100000,1,1,1,1,0,0,0,0.00,0\n",
 	), "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	e := &EAF{}
@@ -991,7 +991,7 @@ func TestInitSessionIncompatibleLimits(t *testing.T) {
 // exposed as operational, even in the window before the asynchronous watcher
 // detaches it (EAF-G08-C).
 func TestDeadTransportNotOperational(t *testing.T) {
-	p := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	p := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
@@ -1021,7 +1021,7 @@ func TestDeadTransportNotOperational(t *testing.T) {
 // TestSharedPositionIsMovingSnapshot verifies Position and IsMoving share one
 // STATE acquisition within the 100 ms Alpaca window.
 func TestSharedPositionIsMovingSnapshot(t *testing.T) {
-	e, p := newTestEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,1\n") // state=busy
+	e, p := newTestEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,1,0,0.00,0\n") // state=busy
 	if pos, err := e.Position(); err != nil || pos != 100000 {
 		t.Fatalf("Position = %d, %v; want 100000", pos, err)
 	}
@@ -1038,8 +1038,8 @@ func TestSharedPositionIsMovingSnapshot(t *testing.T) {
 // the 800 ms consumer still reuses it.
 func TestMixedConsumerFreshness(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n",
-		"2,2,0,12345,0,100000,1,1,1,1,0,0\n",
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n",
+		"2,2,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n",
 	)
 	// Alpaca (100 ms): first read acquires, second reuses.
 	if _, err := e.Position(); err != nil {
@@ -1071,7 +1071,7 @@ func TestMixedConsumerFreshness(t *testing.T) {
 // TestConcurrentStateCoalescing verifies concurrent Position consumers coalesce
 // onto one STATE acquisition.
 func TestConcurrentStateCoalescing(t *testing.T) {
-	e, p := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	e, p := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	const n = 8
 	start := make(chan struct{})
 	pos := make([]int32, n)
@@ -1104,9 +1104,9 @@ func TestConcurrentStateCoalescing(t *testing.T) {
 // a valid snapshot is cached: the movement prerequisite bypasses the cache.
 func TestMovePrerequisiteUsesFreshState(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE for Position (cache)
-		"2,2,0,12345,0,100000,1,1,1,1,0,0\n", // fresh STATE for the move prerequisite
-		"18,3,0\n",                           // MOVE OK
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE for Position (cache)
+		"2,2,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // fresh STATE for the move prerequisite
+		"18,3,0\n", // MOVE OK
 	)
 	if _, err := e.Position(); err != nil {
 		t.Fatal(err)
@@ -1125,10 +1125,10 @@ func TestMovePrerequisiteUsesFreshState(t *testing.T) {
 // is fresh again (id 4), never the pre-move cached snapshot.
 func TestMoveInvalidatesState(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE (Position cache)
-		"2,2,0,12345,0,100000,1,1,1,1,0,0\n", // fresh STATE (move prerequisite)
-		"18,3,0\n",                           // MOVE OK
-		"2,4,0,12345,0,100100,1,1,1,1,0,0\n", // fresh STATE after MOVE (counter moved)
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE (Position cache)
+		"2,2,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // fresh STATE (move prerequisite)
+		"18,3,0\n", // MOVE OK
+		"2,4,0,12345,0,100100,1,1,1,1,0,0,0,0.00,0\n", // fresh STATE after MOVE (counter moved)
 	)
 	if _, err := e.Position(); err != nil {
 		t.Fatal(err)
@@ -1151,9 +1151,9 @@ func TestMoveInvalidatesState(t *testing.T) {
 // TestStopInvalidatesState verifies STOP invalidates the cache.
 func TestStopInvalidatesState(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,1,100000,1,1,1,1,0,1\n", // STATE busy (cache)
-		"10,2,0\n",                           // STOP OK
-		"2,3,0,12345,0,100000,1,1,1,1,0,0\n", // fresh STATE ready
+		"2,1,0,12345,1,100000,1,1,1,1,0,1,0,0.00,0\n", // STATE busy (cache)
+		"10,2,0\n", // STOP OK
+		"2,3,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // fresh STATE ready
 	)
 	if moving, err := e.IsMoving(); err != nil || !moving {
 		t.Fatalf("IsMoving = %v, %v; want true", moving, err)
@@ -1172,9 +1172,9 @@ func TestStopInvalidatesState(t *testing.T) {
 // TestEnableInvalidatesState verifies ENABLE invalidates the cache.
 func TestEnableInvalidatesState(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE enabled=1 (cache)
-		"21,2,0\n",                           // ENABLE(false) OK
-		"2,3,0,12345,0,100000,1,0,1,1,0,0\n", // fresh STATE enabled=0 (field 4)
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE enabled=1 (cache)
+		"21,2,0\n", // ENABLE(false) OK
+		"2,3,0,12345,0,100000,1,0,1,1,0,0,0,0.00,0\n", // fresh STATE enabled=0 (field 4)
 	)
 	if st := e.Status(); !st.Focuser.Enabled {
 		t.Fatal("expected enabled initially")
@@ -1195,10 +1195,10 @@ func TestEnableInvalidatesState(t *testing.T) {
 // next read is fresh (recoverable outcome invalidation).
 func TestRecoverableMoveErrorInvalidatesState(t *testing.T) {
 	e, p := newTestEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE (cache)
-		"2,2,0,12345,0,100000,1,1,1,1,0,0\n", // fresh STATE (move prerequisite)
-		"18,3,13\n",                          // MOVE → ERROR_STATE (recoverable)
-		"2,4,0,12345,0,100000,1,1,1,1,0,0\n", // fresh STATE after the recoverable error
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE (cache)
+		"2,2,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // fresh STATE (move prerequisite)
+		"18,3,13\n", // MOVE → ERROR_STATE (recoverable)
+		"2,4,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // fresh STATE after the recoverable error
 	)
 	if _, err := e.Position(); err != nil {
 		t.Fatal(err)
@@ -1234,7 +1234,7 @@ func TestRecoverableStateErrorPropagation(t *testing.T) {
 // TestInFlightAcquisitionInvalidated verifies a session loss during an in-flight
 // acquisition rejects it as not-connected (the cache invalidated the result).
 func TestInFlightAcquisitionInvalidated(t *testing.T) {
-	p := newDelayedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	p := newDelayedPort("2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
@@ -1255,7 +1255,7 @@ func TestInFlightAcquisitionInvalidated(t *testing.T) {
 // TestSessionDetachReplacesCache verifies session detachment invalidates the
 // previous cache and replaces it with a distinct instance.
 func TestSessionDetachReplacesCache(t *testing.T) {
-	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	if _, err := e.Position(); err != nil {
 		t.Fatal(err)
 	}
@@ -1272,7 +1272,7 @@ func TestSessionDetachReplacesCache(t *testing.T) {
 // TestReconnectPreventsReuse verifies a reconnection performs a fresh STATE read
 // rather than reusing the previous session's cached snapshot.
 func TestReconnectPreventsReuse(t *testing.T) {
-	p1 := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	p1 := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	c1 := &eafproto.Client{CSVClient: proto.NewCSVClient(p1, "fake", time.Second)}
 	t.Cleanup(func() { c1.Close() })
 	e := &EAF{conn: c1, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
@@ -1281,7 +1281,7 @@ func TestReconnectPreventsReuse(t *testing.T) {
 	}
 	e.Disconnect()
 
-	p2 := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	p2 := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	c2 := &eafproto.Client{CSVClient: proto.NewCSVClient(p2, "fake", time.Second)}
 	t.Cleanup(func() { c2.Close() })
 	e.mu.Lock()
@@ -1328,7 +1328,7 @@ func TestLoaderBoundToSessionRejectsReplacement(t *testing.T) {
 func TestObsoleteCommandInvalidationSkipsReplacement(t *testing.T) {
 	cA := &eafproto.Client{CSVClient: proto.NewCSVClient(newScriptedPort(), "fake", time.Second)}
 	t.Cleanup(func() { cA.Close() })
-	pB := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	pB := newScriptedPort("2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	cB := &eafproto.Client{CSVClient: proto.NewCSVClient(pB, "fake", time.Second)}
 	t.Cleanup(func() { cB.Close() })
 
@@ -1359,7 +1359,7 @@ func TestObsoleteCommandInvalidationSkipsReplacement(t *testing.T) {
 // invalidated by a normal mutation (a MOVE/STOP/ENABLE invalidateState) while the
 // session remains valid surfaces as ErrCounterChanged, never ErrNotConnected.
 func TestMutationInvalidationNotDisconnected(t *testing.T) {
-	p := newDelayedPort("2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	p := newDelayedPort("2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 	e := &EAF{conn: c, bootID: testBootID, bootIDSet: true, minCounter: 0, maxCounter: 200000, stateCache: statecache.New[*eafproto.StateResponse]()}
@@ -1462,14 +1462,14 @@ func (p *stagePort) Close() error {
 	p.once.Do(func() { close(p.closeCh) })
 	return nil
 }
-func (p *stagePort) SetMode(*serial.Mode) error          { return nil }
-func (p *stagePort) Drain() error                        { return nil }
-func (p *stagePort) ResetInputBuffer() error             { return nil }
-func (p *stagePort) ResetOutputBuffer() error            { return nil }
-func (p *stagePort) SetDTR(bool) error                   { return nil }
-func (p *stagePort) SetRTS(bool) error                   { return nil }
-func (p *stagePort) SetReadTimeout(time.Duration) error  { return nil }
-func (p *stagePort) Break(time.Duration) error           { return nil }
+func (p *stagePort) SetMode(*serial.Mode) error         { return nil }
+func (p *stagePort) Drain() error                       { return nil }
+func (p *stagePort) ResetInputBuffer() error            { return nil }
+func (p *stagePort) ResetOutputBuffer() error           { return nil }
+func (p *stagePort) SetDTR(bool) error                  { return nil }
+func (p *stagePort) SetRTS(bool) error                  { return nil }
+func (p *stagePort) SetReadTimeout(time.Duration) error { return nil }
+func (p *stagePort) Break(time.Duration) error          { return nil }
 func (p *stagePort) GetModemStatusBits() (*serial.ModemStatusBits, error) {
 	return nil, nil
 }
@@ -1484,9 +1484,9 @@ func (p *stagePort) GetModemStatusBits() (*serial.ModemStatusBits, error) {
 // valid (E277).
 func TestPendingAcquisitionSerializedWithCommand(t *testing.T) {
 	p := newStagePort(0,
-		"2,1,0,12345,1,100000,1,1,1,1,0,1\n", // STATE: busy (pending read)
-		"10,2,0\n",                           // STOP OK
-		"2,3,0,12345,0,100000,1,1,1,1,0,0\n", // STATE: ready (post-command read)
+		"2,1,0,12345,1,100000,1,1,1,1,0,1,0,0.00,0\n", // STATE: busy (pending read)
+		"10,2,0\n", // STOP OK
+		"2,3,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE: ready (post-command read)
 	)
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
@@ -1541,5 +1541,179 @@ func TestPendingAcquisitionSerializedWithCommand(t *testing.T) {
 	}
 	if got := p.sent(); got != "2,1\n10,2\n2,3\n" {
 		t.Fatalf("wire = %q, want STATE, STOP, STATE", got)
+	}
+}
+
+// ── DS18B20 temperature (MP04) ───────────────────────────────────────────────
+
+func TestTemperatureValid(t *testing.T) {
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,1,20.50,0\n")
+	v, err := e.Temperature()
+	if err != nil || v != 20.50 {
+		t.Fatalf("Temperature() = %v, %v; want 20.50, nil", v, err)
+	}
+}
+
+func TestTemperatureValidZero(t *testing.T) {
+	// A valid 0 °C is a measurement, not an unavailable reading.
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,1,0.00,0\n")
+	v, err := e.Temperature()
+	if err != nil || v != 0 {
+		t.Fatalf("Temperature() = %v, %v; want 0, nil", v, err)
+	}
+}
+
+func TestTemperatureUnavailable(t *testing.T) {
+	// temp_valid=0 → the placeholder 0.00 must not be published as a measurement.
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
+	if _, err := e.Temperature(); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("Temperature() err = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestTemperatureSensorFaultDoesNotBlockMotor(t *testing.T) {
+	// A persistent sensor fault (sensor_fault=1, temp_valid=0) is a thermal
+	// condition: the temperature is unavailable but the motor still moves.
+	e, p := newTestEAF(t,
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,1\n", // sensor fault, ready motor
+		"2,2,0,12345,0,100000,1,1,1,1,0,0,0,0.00,1\n", // fresh STATE for the move prerequisite
+		"18,3,0\n", // MOVE OK
+	)
+	if _, err := e.Temperature(); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("Temperature() err = %v, want ErrUnavailable", err)
+	}
+	if err := e.MoveBy(100); err != nil {
+		t.Fatalf("motor blocked by a thermal fault: %v", err)
+	}
+	if got := p.sent(); got != "2,1\n2,2\n18,3,100,100000\n" {
+		t.Fatalf("wire = %q", got)
+	}
+}
+
+func TestTemperatureDisconnected(t *testing.T) {
+	e := &EAF{}
+	if _, err := e.Temperature(); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("Temperature() err = %v, want ErrNotConnected", err)
+	}
+}
+
+// TestTemperatureSharesStateSnapshot verifies Temperature() and Status() read
+// the temperature from the same STATE acquisition (one serial read).
+func TestTemperatureSharesStateSnapshot(t *testing.T) {
+	e, p := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,1,20.50,0\n")
+	if v, err := e.Temperature(); err != nil || v != 20.50 {
+		t.Fatalf("Temperature() = %v, %v", v, err)
+	}
+	st := e.Status()
+	if st.Focuser.TempC == nil || *st.Focuser.TempC != 20.50 {
+		t.Fatalf("Status() temp = %v, want 20.50", st.Focuser.TempC)
+	}
+	if got := stateReads(p); got != 1 {
+		t.Fatalf("STATE reads = %d, want 1 (shared snapshot)", got)
+	}
+}
+
+func TestStatusThermalView(t *testing.T) {
+	// temp_valid=0 → TempC nil; sensor_fault independent of motor health.
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,1\n")
+	st := e.Status()
+	if st.Focuser.TempC != nil {
+		t.Fatalf("TempC = %v, want nil (temp_valid=0)", *st.Focuser.TempC)
+	}
+	if !st.Focuser.SensorFault {
+		t.Fatal("SensorFault = false, want true")
+	}
+	if st.Health != "ok" {
+		t.Fatalf("Health = %q, want ok (thermal fault is not a motor fault)", st.Health)
+	}
+}
+
+// ── Operational fault propagation (Alpaca R01–R04) ───────────────────────────
+
+func TestMoveDuringMotorError(t *testing.T) {
+	// state=error (external power lost / driver fault): the move is rejected with
+	// the primary hardware error, and no MOVE is transmitted.
+	e, p := newTestEAF(t, "2,1,0,12345,3,100000,0,1,0,0,1,4,0,0.00,0\n")
+	if err := e.MoveBy(100); !errors.Is(err, ErrMotorError) {
+		t.Fatalf("MoveBy during motor error = %v, want ErrMotorError", err)
+	}
+	if got := p.sent(); got != "2,1\n" {
+		t.Fatalf("wire = %q, want only the STATE prerequisite (no MOVE)", got)
+	}
+}
+
+func TestPositionMotorError(t *testing.T) {
+	e, _ := newTestEAF(t, "2,1,0,12345,3,100000,0,1,0,0,1,4,0,0.00,0\n")
+	if _, err := e.Position(); !errors.Is(err, ErrMotorError) {
+		t.Fatalf("Position during motor error = %v, want ErrMotorError", err)
+	}
+}
+
+func TestPositionInvalidReference(t *testing.T) {
+	// state=disabled, counter_valid=false, no motor fault: the position reference
+	// is invalid, not the motor.
+	e, _ := newTestEAF(t, "2,1,0,12345,2,100000,0,0,1,1,0,0,0,0.00,0\n")
+	if _, err := e.Position(); !errors.Is(err, ErrNoReference) {
+		t.Fatalf("Position invalid reference = %v, want ErrNoReference", err)
+	}
+}
+
+func TestPositionValidAfterRecovery(t *testing.T) {
+	// state=ready, counter_valid=true (reference re-declared), op_status=failed:
+	// the position is valid again after recovery.
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,4,0,0.00,0\n")
+	pos, err := e.Position()
+	if err != nil || pos != 100000 {
+		t.Fatalf("Position after recovery = %d, %v; want 100000, nil", pos, err)
+	}
+}
+
+func TestIsMovingMotorError(t *testing.T) {
+	e, _ := newTestEAF(t, "2,1,0,12345,3,100000,0,1,0,0,1,4,0,0.00,0\n")
+	if _, err := e.IsMoving(); !errors.Is(err, ErrMotorError) {
+		t.Fatalf("IsMoving during motor error = %v, want ErrMotorError", err)
+	}
+}
+
+// TestIsMovingFailedOperationSurvivesRecovery verifies a move that failed during
+// a power fault is still reported as a failure after power is restored (the
+// failed op_status survives recovery), so it is never read as completion.
+func TestIsMovingFailedOperationSurvivesRecovery(t *testing.T) {
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,4,0,0.00,0\n")
+	if _, err := e.IsMoving(); !errors.Is(err, ErrMotorError) {
+		t.Fatalf("IsMoving after a failed move = %v, want ErrMotorError", err)
+	}
+}
+
+func TestIsMovingHaltNotError(t *testing.T) {
+	// state=ready, op_status=cancelled (intentional Halt): not moving, no error.
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,3,0,0.00,0\n")
+	moving, err := e.IsMoving()
+	if err != nil || moving {
+		t.Fatalf("IsMoving after Halt = %v, %v; want false, nil", moving, err)
+	}
+}
+
+func TestIsMovingCompletedNotError(t *testing.T) {
+	// state=ready, op_status=completed: a successful move finished.
+	e, _ := newTestEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,2,0,0.00,0\n")
+	moving, err := e.IsMoving()
+	if err != nil || moving {
+		t.Fatalf("IsMoving after successful move = %v, %v; want false, nil", moving, err)
+	}
+}
+
+func TestMoveAfterRecovery(t *testing.T) {
+	// A recovered focuser (state=ready, valid reference, op_status still failed)
+	// admits a new movement.
+	e, p := newTestEAF(t,
+		"2,1,0,12345,0,100000,1,1,1,1,0,4,0,0.00,0\n", // recovered
+		"18,2,0\n", // MOVE OK
+	)
+	if err := e.MoveBy(100); err != nil {
+		t.Fatalf("MoveBy after recovery: %v", err)
+	}
+	if got := p.sent(); got != "2,1\n18,2,100,100000\n" {
+		t.Fatalf("wire = %q, want a fresh STATE then the MOVE", got)
 	}
 }

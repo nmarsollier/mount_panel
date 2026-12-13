@@ -769,13 +769,18 @@ Phase 4 implementation — see §6.2.
   firmware version `0.1.0`, proto `2`. The gateway reference snapshot and the
   manifest were already re-synchronized (§6.1; `docs/reference/proto01/README.md`).
 
+> **Superseded (EAF DS18B20, 2026-12-13):** the EAF contract is now PROTO01
+> **v3**: proto `3`, CAPABILITIES `flags=575` (bit 9 `temperature_sensor`), and
+> STATE carries **12** fields (the three added at the end: `temp_valid`,
+> `temp_c`, `sensor_fault`). The matrix below records the v2 baseline.
+
 #### Command coverage matrix (all 8 commands)
 
 | Command | Request (arity) | Success response | Implemented | Tested |
 |---|---|---|---|---|
 | 0 HANDSHAKE | 1 `client_proto` | 5 (identity) | ✅ | ✅ |
 | 1 CAPABILITIES | 0 | 8 | ✅ | ✅ |
-| 2 STATE | 0 | 9 | ✅ | ✅ |
+| 2 STATE | 0 | 9 (v2) → 12 (v3) | ✅ | ✅ |
 | 10 STOP | 0 | 0 | ✅ | ✅ |
 | 17 RESET | 0 | 0 | ✅ | ✅ |
 | 18 MOVE | 2 `delta_steps,expected_counter` | 0 | ✅ | ✅ |

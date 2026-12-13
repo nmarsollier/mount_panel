@@ -100,15 +100,21 @@ func getDeviceState(c *gin.Context) {
 	entries := []alpaca.StateEntry{}
 
 	// One shared snapshot for the operational properties, so IsMoving and
-	// Position derive from the same STATE acquisition (E275).
+	// Position derive from the same STATE acquisition (E275). A property that
+	// would raise an error (a motor fault, a failed operation, or an invalid
+	// position reference) is omitted rather than silently published as a
+	// misleading value — the client reads the individual property to learn why.
 	if st, err := eaf.Get().StateSnapshot(); err == nil {
-		entries = append(entries, alpaca.StateEntry{
-			Name:  "IsMoving",
-			Value: alpaca.RawBool(st.State == "busy"),
-		})
-		// Mirror Position()'s integer-representation check: an unrepresentable
-		// counter is omitted, never saturated (EAF-G10-B).
-		if st.CounterSteps <= math.MaxInt32 && st.CounterSteps >= math.MinInt32 {
+		if st.State != "error" && st.OpStatus != "failed" {
+			entries = append(entries, alpaca.StateEntry{
+				Name:  "IsMoving",
+				Value: alpaca.RawBool(st.State == "busy"),
+			})
+		}
+		// Mirror Position()'s checks: an invalid reference or an
+		// unrepresentable counter is omitted, never fabricated (EAF-G10-B).
+		if st.State != "error" && st.CounterValid &&
+			st.CounterSteps <= math.MaxInt32 && st.CounterSteps >= math.MinInt32 {
 			entries = append(entries, alpaca.StateEntry{
 				Name:  "Position",
 				Value: alpaca.RawInt(int(st.CounterSteps)),

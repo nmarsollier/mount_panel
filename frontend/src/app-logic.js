@@ -159,35 +159,74 @@ function statusHeader(j) {
     };
 }
 
+/* Centralized classification of the focuser's operational condition, derived
+ * from the authoritative STATE fields (detected, power, health, driver_ok,
+ * enabled, counter_valid, is_moving). Every presentation and control-admission
+ * function below routes through this single decision so the fault rules live in
+ * one place. 'power' covers both an unavailable external rail and an
+ * unavailable driver — the firmware cannot distinguish them, so the UI does not
+ * either (accurate combined message). */
+function focuserState(eaf) {
+    if (!eaf.detected) return 'disconnected';
+    if (eaf.health === 'fault') return 'fault';                       // latched motor fault
+    if (eaf.health === 'power' || eaf.power === false
+        || eaf.focuser.driver_ok === false) return 'power';           // recoverable power/driver fault
+    if (!eaf.focuser.enabled) return 'disabled';
+    if (eaf.focuser.is_moving) return 'moving';
+    return 'ok';
+}
+
 function eafStatusText(eaf) {
-    if (!eaf.detected) return 'Not detected — tap "EAF" above to connect';
-    if (eaf.health === 'fault') return 'Fault — check the focuser driver';
-    if (!eaf.focuser.enabled) return 'Disabled';
-    if (eaf.focuser.is_moving) return 'Moving';
-    return 'Ok';
+    switch (focuserState(eaf)) {
+        case 'disconnected': return 'Not detected — tap "EAF" above to connect';
+        case 'fault': return 'Fault — check the focuser driver';
+        case 'power': return 'Power / driver unavailable — check the 12 V supply';
+        case 'disabled': return 'Disabled';
+        case 'moving': return 'Moving';
+        default: return 'Ok';
+    }
 }
 
 function eafStatusClass(eaf) {
-    if (!eaf.detected || eaf.health === 'fault') return 'status-error';
-    if (!eaf.focuser.enabled) return 'status-warn';
-    return 'status-ok';
-}
-
-function focusMoveDisabled(eaf) {
-    if (!eaf.detected) return true;
-    if (eaf.health === 'fault') return true;
-    if (!eaf.power) return true;
-    if (!eaf.focuser.enabled) return true;
-    if (eaf.focuser.is_moving) return true;
-    return false;
+    switch (focuserState(eaf)) {
+        case 'disconnected':
+        case 'fault':
+        case 'power':
+            return 'status-error';
+        case 'disabled':
+            return 'status-warn';
+        default:
+            return 'status-ok';
+    }
 }
 
 function focuserHeaderState(eaf) {
-    if (!eaf.detected) return '—';
-    if (eaf.health === 'fault') return 'Fault';
-    if (!eaf.focuser.enabled) return 'Disabled';
-    if (eaf.focuser.is_moving) return 'Moving';
-    return 'Ok';
+    switch (focuserState(eaf)) {
+        case 'disconnected': return '—';
+        case 'fault': return 'Fault';
+        case 'power': return 'Power';
+        case 'disabled': return 'Disabled';
+        case 'moving': return 'Moving';
+        default: return 'Ok';
+    }
+}
+
+/* Movement admission: any non-operational state blocks motion, and an invalid
+ * position reference (counter_valid=false) blocks it defensively too, so a move
+ * is never offered while the reference is unknown. */
+function focusMoveDisabled(eaf) {
+    if (focuserState(eaf) !== 'ok') return true;
+    return eaf.focuser.counter_valid === false;
+}
+
+/* The ENABLE/DISABLE toggle: DISABLE is always available (a safe operation),
+ * while ENABLE is blocked when the motor hardware is unavailable so the control
+ * cannot suggest the motor can become operational. */
+function focusEnableDisabled(eaf) {
+    if (!eaf.detected) return true;
+    if (eaf.focuser.enabled) return false; // the button shows DISABLE → safe
+    const state = focuserState(eaf);
+    return state === 'fault' || state === 'power';
 }
 
 /* The firmware reports counter_valid=false after a disable, power loss or reboot. */
@@ -236,7 +275,9 @@ const AppLogic = {
     statusHeader: statusHeader,
     eafStatusText: eafStatusText,
     eafStatusClass: eafStatusClass,
+    focuserState: focuserState,
     focusMoveDisabled: focusMoveDisabled,
+    focusEnableDisabled: focusEnableDisabled,
     focuserHeaderState: focuserHeaderState,
     focusReferenceMissing: focusReferenceMissing,
     sensorOk: sensorOk,

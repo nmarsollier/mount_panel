@@ -71,6 +71,8 @@ initiative out of order.
 | AST02 | Multi-point alignment model | AST01 | Pending |
 | AST04 | Comet tracking | — | Pending |
 | AST05 | Satellites and ISS (incl. "Tracking ISS v2" dynamic satellite tracking) | MA08 | Pending |
+| STOW01 | Configurable storage position (mechanical stow) | — | Planned — documented, not implemented |
+| SW02 | Unified Alpaca Switch Device | - | Planned — documented, not implemented |
 
 ## Post-ASTRO01 initiatives
 
@@ -139,6 +141,110 @@ J2000.0 (SIMBAD / Yale Bright Star Catalogue), precessed to mean-of-date with pr
 nearby high-proper-motion stars; filtering (≥30° altitude) and ordering (hemisphere/meridian
 preference, then brightness, then altitude) run in the gateway. Implemented independently of MA09,
 AST01 and AST02; no Sync, alignment, autofocus or new Alpaca commands.
+
+## STOW01 — Configurable Storage Position
+
+**Status: Planned.** Documented future initiative; implementation is not authorized at this stage.
+
+### Motivation
+
+The BFT telescope uses a plastic optical tube. Leaving the tube horizontal during prolonged storage may
+contribute to mechanical deformation under its own weight. The owner wants a convenient storage
+position — preferably with the optical tube vertical — to which the mount can be returned before
+powering it off and storing it. The capability applies to all supported mount profiles, not only BFT.
+
+### Functional scope
+
+**Set Stow** — store the current mechanical position of both axes as the configured storage position;
+one configurable storage position per mount; persisted across application and device restarts; no
+movement is initiated; HOME, PARK and the astronomical synchronization reference are not modified.
+
+**Go to Stow** — move the mount to the previously configured mechanical storage position; tracking is
+not resumed after arrival; the mount is left stationary and operational; normal operation continues
+immediately without Unpark or any additional state transition; reject the operation safely if no valid
+storage position has been configured. The user may then power off and store the mount, or continue
+using it normally.
+
+### Architectural constraints
+
+STOW is a stored mechanical position, not a new operational state. It preserves the existing behavior
+and semantics of HOME, SET HOME, FIND HOME, PARK, UNPARK, STOP, SYNC, tracking, manual movement and
+standard astronomical GOTO. In particular:
+
+- STOW is independent of PARK, and going to STOW does not mark the mount as parked.
+- STOW coordinates are mechanical axis coordinates, not celestial RA/DEC; they are independent of
+  astronomical time, geographic location and synchronization corrections.
+- Reuse the existing mechanical movement capabilities (preferably SLEW_TO, where sufficient); preserve
+  mechanical position authority in the firmware; introduce no new motion engine.
+- Do not introduce new firmware protocol commands unless a demonstrated requirement makes them
+  necessary.
+- Do not extend or modify the standard Alpaca contract.
+- Preserve the existing AST01 synchronization reference during ordinary STOW movement.
+- Respect the existing operation admission, serialization and safety mechanisms.
+
+### Safety requirements
+
+- Respect all configured mechanical limits; never bypass existing motion protections.
+- Preserve STOP and movement cancellation behavior.
+- Do not execute movement automatically at startup, shutdown or disconnection.
+- Do not redefine the mechanical HOME reference.
+- A stored position must not be used when the mechanical position reference is invalid or uncertain.
+- The future design must establish how stored STOW coordinates are handled after mechanical reference
+  changes or configuration changes that affect their validity.
+
+### Independence from HOME, PARK and UNPARK
+
+STOW does not redefine HOME, does not reuse the PARK mechanism, does not mark the mount parked, and
+does not require Unpark to resume normal operation after arriving at the storage position.
+
+### Design decisions deferred
+
+The following belong to a future STOW01 design checkpoint and must not be decided prematurely:
+
+- Configuration persistence ownership and storage format.
+- Mount-specific configuration identity.
+- Mechanical reference compatibility and invalidation rules.
+- User interface placement and control presentation.
+- Tracking termination and movement sequencing using existing operations.
+- Integration and hardware acceptance scenarios.
+
+## SW02 — Unified Alpaca Switch Device
+
+Register the following future initiative in `mount_panel/docs/ROADMAP.md`.
+
+**ID:** SW01  
+**Name:** Unified Alpaca Switch Device  
+**Status:** Planned
+
+### Future scope
+
+- Review all project firmwares and identify every available switch and its supported values.
+- Consolidate all switches into a single logical Alpaca Switch device.
+- Preserve individual switch names, values and capabilities.
+- Keep switch identifiers stable regardless of physical device availability.
+- When a physical device is disconnected or unavailable, its associated switches should appear disabled or unavailable in NINA, without affecting the remaining switches.
+- When the physical device becomes available again, its associated switches should become operational.
+- Validate switch activation, deactivation, value changes and physical state readback.
+- Validate that unavailable switches cannot be operated.
+- Validate availability transitions and interoperability with NINA.
+- Preserve existing firmware responsibilities and comply with the standard Alpaca interface.
+
+### Restrictions
+
+This task is strictly limited to registering the future initiative in the roadmap.
+
+- Do not perform the firmware inventory now.
+- Do not investigate technical solutions.
+- Do not perform architectural design.
+- Do not implement anything.
+- Do not modify production code, firmware, protocols or tests.
+- Do not execute builds or validations.
+- Do not change existing roadmap priorities.
+- Do not perform Git operations.
+
+All analysis, design, implementation and validation will be performed when the owner explicitly authorizes SW01.
+
+Update the roadmap and stop.
 
 ## Current checkpoint
 

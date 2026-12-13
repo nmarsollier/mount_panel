@@ -71,7 +71,8 @@
       <button x-show="eaf.fan_detected" :class="{ active: tab === 'fan' }" @click="tab = 'fan'">Fan</button>
       <button x-show="eaf.amb_detected" :class="{ active: tab === 'ambiente' }"
         @click="tab = 'ambiente'">Environment</button>
-      <button x-show="eaf.amb_detected" :class="{ active: tab === 'vibraciones' }"
+      <button x-show="eaf.detected || eaf.fan_detected || eaf.amb_detected"
+        :class="{ active: tab === 'vibraciones' }"
         @click="tab = 'vibraciones'">Statistics</button>
     </nav>
 
@@ -260,6 +261,13 @@
             <span class="metric-label">Position</span>
             <span class="metric-value" x-text="eaf.detected ? eaf.focuser.counter_steps : '—'"></span>
           </div>
+          <div class="metric">
+            <span class="metric-label">Temperature</span>
+            <span class="metric-value" x-text="fmt(eaf.focuser.temp_c, 2, ' °C')"></span>
+          </div>
+          <span class="sensor-error" x-show="eaf.detected && eaf.focuser.sensor_fault">
+            Temperature sensor fault
+          </span>
           <div class="status status-warn" x-show="focusReferenceMissing()">
             No position reference — toggle ENABLE to re-establish the focuser's reference.
           </div>
@@ -285,7 +293,7 @@
           <div class="row">
             <button class="danger" @click="focusStop()"
               :disabled="!eaf.detected || !eaf.focuser.is_moving">STOP</button>
-            <button @click="focusToggleEnabled()" :disabled="!eaf.detected"
+            <button @click="focusToggleEnabled()" :disabled="focusEnableDisabled()"
               x-text="eaf.focuser.enabled ? 'DISABLE' : 'ENABLE'"></button>
           </div>
         </div>
@@ -438,8 +446,10 @@
     <!-- ═══ Vibrations ═══ -->
     <section class="tab-content" x-show="tab === 'vibraciones'">
 
-      <!-- Charts: one panel per chart, stacked as rows below each other. -->
-      <div class="panel">
+      <!-- Charts: one panel per chart, stacked as rows below each other. The
+           vibration chart depends on AMB; the temperature chart aggregates all
+           three accessory sensors and stays available without AMB. -->
+      <div class="panel" x-show="eaf.amb_detected">
         <div class="panel-header"><strong>Vibration</strong><span class="hint">last 5 minutes</span></div>
         <div class="vib-wrap" @mousemove="vibHoverAt($event)" @mouseleave="vibHoverClear()">
           <div class="vib-chart">
@@ -480,7 +490,9 @@
       </div>
 
       <!-- Temperature, on the same 5-minute time axis as the vibration chart
-           above. Two sensors: ambient (amb module) and primary mirror (fan). -->
+           above. Three sensors: ambient (amb module), primary mirror (fan) and
+           focuser (eaf). Each series is split into contiguous segments so a
+           null gap is never bridged. -->
       <div class="panel">
         <div class="panel-header"><strong>Temperature</strong><span class="hint">last 5 minutes</span></div>
         <div class="vib-wrap" @mousemove="tempHoverAt($event)" @mouseleave="tempHoverClear()">
@@ -491,8 +503,9 @@
               </div>
             </template>
             <svg viewBox="0 0 600 220" preserveAspectRatio="none">
-              <polyline class="temp-line-mirror" :points="tempMirrorPoints()"></polyline>
-              <polyline class="temp-line-ambient" :points="tempAmbientPoints()"></polyline>
+              <path class="temp-line-focuser" :d="tempFocuserPath()"></path>
+              <path class="temp-line-mirror" :d="tempMirrorPath()"></path>
+              <path class="temp-line-ambient" :d="tempAmbientPath()"></path>
             </svg>
             <div class="vib-empty" x-show="tempSamples().length < 2">Collecting samples…</div>
           </div>
@@ -501,6 +514,7 @@
             <span class="vib-legend">
               <i class="temp-dot temp-dot-ambient"></i> Ambient
               <i class="temp-dot temp-dot-mirror"></i> Mirror
+              <i class="temp-dot temp-dot-focuser"></i> Focuser
             </span>
           </div>
         </div>

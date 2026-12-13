@@ -4,33 +4,45 @@ import (
 	"errors"
 
 	"github.com/nmarsollier/mount_panel/internal/amb"
+	"github.com/nmarsollier/mount_panel/internal/eaf"
 	"github.com/nmarsollier/mount_panel/internal/fan"
 )
 
-// The focuser has no temperature sensor of its own: the ASCOM Temperature it
-// publishes for temperature-compensated focus is derived from the two sensors
-// the mount does expose — the ambient SHT31 (amb module) and the primary-mirror
-// DS18B20 (fan module). The published value is the average of both when both
-// are available, the single available reading when only one is, and nothing
-// when neither is.
+// The focuser publishes the ASCOM Temperature for temperature-compensated focus
+// as the average of the valid temperatures the system exposes: the ambient
+// SHT31 (amb module), the primary-mirror DS18B20 (fan module) and the focuser
+// DS18B20 (eaf module, PROTO01 v3). Only valid readings participate, each with
+// equal weight, and the result is divided by the count of valid sources — never
+// by the total number of sources, so an unavailable reading is not silently
+// turned into zero. When none of the three has a valid reading there is no
+// temperature to publish.
 
-// errNoTemperature reports that neither the ambient nor the mirror sensor
-// produced a reading, so the focuser has no temperature to publish.
+// errNoTemperature reports that none of the temperature sources produced a
+// reading, so the focuser has no temperature to publish.
 var errNoTemperature = errors.New("no temperature sensor available")
 
-// reportedTemperature returns the focuser temperature in Celsius.
+// reportedTemperature returns the focuser temperature in Celsius: the average of
+// the currently valid temperatures across the ambient, mirror and focuser
+// sensors.
 func reportedTemperature() (float64, error) {
-	ambientC, ambientErr := amb.Get().AmbientTemperature()
-	mirrorC, mirrorErr := fan.Get().MirrorTemperature()
+	var sum float64
+	var count int
 
-	switch {
-	case ambientErr == nil && mirrorErr == nil:
-		return (ambientC + mirrorC) / 2, nil
-	case ambientErr == nil:
-		return ambientC, nil
-	case mirrorErr == nil:
-		return mirrorC, nil
-	default:
+	if v, err := amb.Get().AmbientTemperature(); err == nil {
+		sum += v
+		count++
+	}
+	if v, err := fan.Get().MirrorTemperature(); err == nil {
+		sum += v
+		count++
+	}
+	if v, err := eaf.Get().Temperature(); err == nil {
+		sum += v
+		count++
+	}
+
+	if count == 0 {
 		return 0, errNoTemperature
 	}
+	return sum / float64(count), nil
 }

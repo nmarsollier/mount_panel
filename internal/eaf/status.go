@@ -6,14 +6,19 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-// FocuserView is the focuser subset shown in the UI.
+// FocuserView is the focuser subset shown in the UI. TempC is nil when the
+// firmware reports no valid temperature (temp_valid=false), so the frontend can
+// render a valid 0 °C and an absent reading differently; SensorFault is the
+// DS18B20 persistent fault, independent of the motor state.
 type FocuserView struct {
-	CounterSteps int64  `json:"counter_steps"`
-	CounterValid bool   `json:"counter_valid"`
-	IsMoving     bool   `json:"is_moving"`
-	OpStatus     string `json:"op_status"`
-	DriverOK     bool   `json:"driver_ok"`
-	Enabled      bool   `json:"enabled"`
+	CounterSteps int64    `json:"counter_steps"`
+	CounterValid bool     `json:"counter_valid"`
+	IsMoving     bool     `json:"is_moving"`
+	OpStatus     string   `json:"op_status"`
+	DriverOK     bool     `json:"driver_ok"`
+	Enabled      bool     `json:"enabled"`
+	TempC        *float64 `json:"temp_c"`
+	SensorFault  bool     `json:"sensor_fault"`
 }
 
 // Status is the focuser snapshot: connection state plus the focuser reading.
@@ -58,6 +63,11 @@ func (e *EAF) Status() Status {
 	st.BootID = proto.BootIDHex(s.BootID)
 	st.Power = s.Power
 	st.Health = healthFor(s.Fault)
+
+	var tempC *float64
+	if s.TempValid {
+		tempC = &s.TempC
+	}
 	st.Focuser = FocuserView{
 		CounterSteps: s.CounterSteps,
 		CounterValid: s.CounterValid,
@@ -65,6 +75,8 @@ func (e *EAF) Status() Status {
 		OpStatus:     s.OpStatus,
 		DriverOK:     s.DriverOK,
 		Enabled:      s.Enabled,
+		TempC:        tempC,
+		SensorFault:  s.SensorFault,
 	}
 
 	events.Record(events.Event{
@@ -81,6 +93,9 @@ func (e *EAF) Status() Status {
 			OpStatus:     st.Focuser.OpStatus,
 			DriverOK:     st.Focuser.DriverOK,
 			Enabled:      st.Focuser.Enabled,
+			TempValid:    s.TempValid,
+			TempC:        st.Focuser.TempC,
+			SensorFault:  s.SensorFault,
 		},
 	})
 

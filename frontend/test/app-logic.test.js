@@ -16,12 +16,24 @@ function eaf(overrides) {
         health: 'ok',
         amb_detected: true,
         fan_detected: true,
-        focuser: { counter_steps: 0, counter_valid: true, is_moving: false, enabled: true },
+        focuser: { counter_steps: 0, counter_valid: true, is_moving: false, enabled: true, driver_ok: true },
         fan: { mode: 'off', power: false, speed: 0, rpm: null },
         mirror: { error: null, mirror_c: null },
         environment: { error: null, ambient_c: null, humidity_pct: null, dew_point_c: null },
         vibration: { error: null, rms_total: null },
         orientation: {},
+    }, overrides);
+}
+
+/* A complete focuser view with the authoritative fields, for overriding one
+ * field while keeping the others at their defaults. */
+function focuser(overrides) {
+    return Object.assign({
+        counter_steps: 0,
+        counter_valid: true,
+        is_moving: false,
+        enabled: true,
+        driver_ok: true,
     }, overrides);
 }
 
@@ -529,4 +541,183 @@ test('sensorError joins the environment and vibration errors', () => {
         AppLogic.sensorError(eaf({ environment: { error: 'env-err' }, vibration: { error: 'vib-err' } })),
         'env-err · vib-err');
     assert.strictEqual(AppLogic.sensorError(eaf()), '');
+});
+
+// ── Temperature chart path generation (R01: M/L segments, no bridge) ────────
+
+// Count the M and L command letters in an SVG path data string. Coordinates are
+// numeric (digits, '.', '-'), so the command letters are the only alphabetic
+// characters and can be counted directly.
+function pathCommands(d) {
+    return {
+        m: (d.match(/M/g) || []).length,
+        l: (d.match(/L/g) || []).length,
+    };
+}
+
+// A fresh mountApp instance with a fixed temperature window for path tests.
+function tempPathHarness(samples) {
+    const h = mountAppHarness({});
+    const a = h.mount;
+    a.tempHistory = { samples };
+    return a;
+}
+
+function sample(ageMs, values) {
+    return Object.assign({ ts_ms: Date.now() - ageMs }, values);
+}
+
+test('tempPath joins contiguous valid samples with L commands', () => {
+    const a = tempPathHarness([
+        sample(4000, { ambient_c: 18 }),
+        sample(3000, { ambient_c: 19 }),
+        sample(2000, { ambient_c: 20 }),
+    ]);
+    const cmd = pathCommands(a.tempPath('ambient_c'));
+    assert.strictEqual(cmd.m, 1, 'one contiguous segment → one M');
+    assert.strictEqual(cmd.l, 2, 'three valid samples → two L');
+});
+
+test('tempPath starts a new segment after a null gap', () => {
+    const a = tempPathHarness([
+        sample(4000, { ambient_c: 18 }),
+        sample(3000, { ambient_c: null }),
+        sample(2000, { ambient_c: 20 }),
+    ]);
+    const cmd = pathCommands(a.tempPath('ambient_c'));
+    assert.strictEqual(cmd.m, 2, 'a null gap breaks the segment into two M commands');
+    assert.strictEqual(cmd.l, 0, 'two single-point segments have no L commands');
+});
+
+test('tempPath handles multiple gaps', () => {
+    const a = tempPathHarness([
+        sample(6000, { ambient_c: 18 }),
+        sample(5000, { ambient_c: 19 }), // segment 1: M L
+        sample(4000, { ambient_c: null }), // gap
+        sample(3000, { ambient_c: 20 }), // segment 2: M
+        sample(2000, { ambient_c: null }), // gap
+        sample(1000, { ambient_c: null }), // gap
+        sample(0, { ambient_c: 21 }), // segment 3: M
+    ]);
+    const cmd = pathCommands(a.tempPath('ambient_c'));
+    assert.strictEqual(cmd.m, 3, 'three contiguous runs → three M commands');
+    assert.strictEqual(cmd.l, 1, 'only the first two-point run contributes an L');
+});
+
+test('tempPath preserves zero and negative values', () => {
+    const a = tempPathHarness([
+        sample(3000, { ambient_c: 0 }),
+        sample(2000, { ambient_c: -5 }),
+    ]);
+    const d = a.tempPath('ambient_c');
+    const cmd = pathCommands(d);
+    assert.strictEqual(cmd.m, 1, 'zero and negative are valid, contiguous samples');
+    assert.strictEqual(cmd.l, 1, 'two valid samples join with an L');
+    assert.ok(!d.includes('NaN') && !d.includes('undefined'), 'coordinates must be finite');
+});
+
+test('tempPath returns an empty path when every sample is null', () => {
+    const a = tempPathHarness([
+        sample(2000, { ambient_c: null }),
+        sample(1000, { ambient_c: null }),
+    ]);
+    assert.strictEqual(a.tempPath('ambient_c'), '');
+});
+
+// ── Focuser operational state (frontend correction) ─────────────────────────
+
+// Assert the five frontend functions agree for one eaf state.
+function assertFocuser(eafState, expected) {
+    assert.strictEqual(AppLogic.eafStatusText(eafState), expected.text);
+    assert.strictEqual(AppLogic.eafStatusClass(eafState), expected.cls);
+    assert.strictEqual(AppLogic.focuserHeaderState(eafState), expected.header);
+    assert.strictEqual(AppLogic.focusMoveDisabled(eafState), expected.moveDisabled);
+    assert.strictEqual(AppLogic.focusEnableDisabled(eafState), expected.enableDisabled);
+}
+
+test('focuser operational state: normal', () => {
+    assertFocuser(eaf(), {
+        text: 'Ok', cls: 'status-ok', header: 'Ok', moveDisabled: false, enableDisabled: false,
+    });
+});
+
+test('focuser operational state: connected with power=false', () => {
+    assertFocuser(eaf({ power: false }), {
+        text: 'Power / driver unavailable — check the 12 V supply', cls: 'status-error', header: 'Power',
+        moveDisabled: true, enableDisabled: false, // enabled=true → DISABLE remains available
+    });
+});
+
+test('focuser operational state: connected with health="power"', () => {
+    assertFocuser(eaf({ health: 'power' }), {
+        text: 'Power / driver unavailable — check the 12 V supply', cls: 'status-error', header: 'Power',
+        moveDisabled: true, enableDisabled: false,
+    });
+});
+
+test('focuser operational state: startup with unavailable driver', () => {
+    assertFocuser(eaf({ focuser: focuser({ driver_ok: false }) }), {
+        text: 'Power / driver unavailable — check the 12 V supply', cls: 'status-error', header: 'Power',
+        moveDisabled: true, enableDisabled: false,
+    });
+});
+
+test('focuser operational state: latched motor fault', () => {
+    assertFocuser(eaf({ health: 'fault' }), {
+        text: 'Fault — check the focuser driver', cls: 'status-error', header: 'Fault',
+        moveDisabled: true, enableDisabled: false,
+    });
+});
+
+test('focuser operational state: disabled motor with valid power', () => {
+    assertFocuser(eaf({ focuser: focuser({ enabled: false, counter_valid: false }) }), {
+        text: 'Disabled', cls: 'status-warn', header: 'Disabled',
+        moveDisabled: true, enableDisabled: false, // ENABLE is legitimately available
+    });
+});
+
+test('focuser operational state: invalid position reference blocks movement', () => {
+    // A synthetic "enabled but no reference" state: movement is blocked defensively.
+    const st = eaf({ focuser: focuser({ counter_valid: false }) });
+    assert.strictEqual(AppLogic.focuserState(st), 'ok'); // primary state is not a fault
+    assert.strictEqual(AppLogic.focusMoveDisabled(st), true); // but movement is blocked
+    assert.strictEqual(AppLogic.focusEnableDisabled(st), false);
+});
+
+test('focuser operational state: power restoration', () => {
+    // Fault state first, then the same fields restored.
+    const faulted = eaf({ power: false, health: 'power' });
+    assert.strictEqual(AppLogic.focuserState(faulted), 'power');
+    const recovered = eaf({ power: true, health: 'ok', focuser: focuser({ driver_ok: true, counter_valid: true }) });
+    assertFocuser(recovered, {
+        text: 'Ok', cls: 'status-ok', header: 'Ok', moveDisabled: false, enableDisabled: false,
+    });
+});
+
+test('focuser operational state: independent thermal sensor fault', () => {
+    // A DS18B20 fault alone must not disable the motor.
+    assertFocuser(eaf({ focuser: focuser({ sensor_fault: true }) }), {
+        text: 'Ok', cls: 'status-ok', header: 'Ok', moveDisabled: false, enableDisabled: false,
+    });
+});
+
+test('focuser operational state: simultaneous motor and thermal faults', () => {
+    // Both reported independently: the motor fault drives the status; the thermal
+    // fault is a separate field.
+    const st = eaf({ power: false, health: 'power', focuser: focuser({ sensor_fault: true }) });
+    assert.strictEqual(AppLogic.focuserState(st), 'power');
+    assert.strictEqual(AppLogic.focusMoveDisabled(st), true);
+    assert.strictEqual(st.focuser.sensor_fault, true);
+});
+
+test('focuser ENABLE is blocked while the motor hardware is unavailable', () => {
+    // enabled=false and a power fault → ENABLE must not be offered.
+    const st = eaf({ power: false, health: 'power', focuser: focuser({ enabled: false }) });
+    assert.strictEqual(AppLogic.focusEnableDisabled(st), true);
+    // DISABLE with valid power → ENABLE is offered (recovery is supported).
+    const disabled = eaf({ focuser: focuser({ enabled: false, counter_valid: false }) });
+    assert.strictEqual(AppLogic.focusEnableDisabled(disabled), false);
+    // DISABLE remains available even during a fault (enabled=true).
+    const faultedEnabled = eaf({ power: false, health: 'power' });
+    assert.strictEqual(AppLogic.focusEnableDisabled(faultedEnabled), false);
 });

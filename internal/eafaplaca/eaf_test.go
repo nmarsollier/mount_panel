@@ -13,9 +13,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/nmarsollier/mount_panel/internal/alpaca"
 	"github.com/nmarsollier/mount_panel/internal/amb"
+	"github.com/nmarsollier/mount_panel/internal/ambproto"
 	"github.com/nmarsollier/mount_panel/internal/eaf"
 	"github.com/nmarsollier/mount_panel/internal/eafproto"
 	"github.com/nmarsollier/mount_panel/internal/fan"
+	"github.com/nmarsollier/mount_panel/internal/fanproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
@@ -127,7 +129,7 @@ func TestGetMaxStepMaxIncrementConnected(t *testing.T) {
 }
 
 func TestGetPositionConnected(t *testing.T) {
-	newConnectedEAF(t, "2,1,0,12345,0,200000,1,1,1,1,0,0\n") // STATE: counter 200000
+	newConnectedEAF(t, "2,1,0,12345,0,200000,1,1,1,1,0,0,0,0.00,0\n") // STATE: counter 200000
 	r := do(t, "GET", "/", getPosition)
 	if r.ErrorNumber != 0 {
 		t.Fatalf("Position ErrorNumber=%d, want 0", r.ErrorNumber)
@@ -138,7 +140,7 @@ func TestGetPositionConnected(t *testing.T) {
 }
 
 func TestGetIsMovingConnected(t *testing.T) {
-	newConnectedEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,1\n") // state=busy
+	newConnectedEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,1,0,0.00,0\n") // state=busy
 	r := do(t, "GET", "/", getIsMoving)
 	if r.ErrorNumber != 0 {
 		t.Fatalf("IsMoving ErrorNumber=%d, want 0", r.ErrorNumber)
@@ -150,8 +152,8 @@ func TestGetIsMovingConnected(t *testing.T) {
 
 func TestPutMoveConnected(t *testing.T) {
 	p := newConnectedEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n", // STATE: counter 100000
-		"18,2,0\n",                           // MOVE: OK
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", // STATE: counter 100000
+		"18,2,0\n", // MOVE: OK
 	)
 	r := do(t, "PUT", "/?Position=110000", putMove)
 	if r.ErrorNumber != 0 {
@@ -176,7 +178,7 @@ func TestPutMoveOutOfInt32Range(t *testing.T) {
 }
 
 func TestPutMoveNoReference(t *testing.T) {
-	newConnectedEAF(t, "2,1,0,12345,0,100000,0,1,1,1,0,0\n") // counter_valid=0
+	newConnectedEAF(t, "2,1,0,12345,0,100000,0,1,1,1,0,0,0,0.00,0\n") // counter_valid=0
 	r := do(t, "PUT", "/?Position=110000", putMove)
 	if r.ErrorNumber != alpaca.ErrInvalidOperation {
 		t.Fatalf("ErrorNumber=%d, want %d (InvalidOperation)", r.ErrorNumber, alpaca.ErrInvalidOperation)
@@ -217,6 +219,7 @@ func TestErrorNumber(t *testing.T) {
 		want int
 	}{
 		{"no reference", eaf.ErrNoReference, alpaca.ErrInvalidOperation},
+		{"motor error", eaf.ErrMotorError, alpaca.ErrDriverError},
 		{"not connected", eaf.ErrNotConnected, alpaca.ErrNotConnected},
 		{"local position range", eaf.ErrPositionRange, alpaca.ErrInvalidValue},
 		{"local counter exhausted", eaf.ErrCounterChanged, alpaca.ErrInvalidValue},
@@ -224,7 +227,7 @@ func TestErrorNumber(t *testing.T) {
 		{"domain busy", &eafproto.Error{Code: eafproto.ResultBusy}, alpaca.ErrInvalidValue},
 		{"domain disabled", &eafproto.Error{Code: eafproto.ResultDisabled}, alpaca.ErrInvalidValue},
 		{"domain counter-changed", &eafproto.Error{Code: eafproto.ResultCounterChanged}, alpaca.ErrInvalidValue},
-		{"domain error-state", &eafproto.Error{Code: eafproto.ResultErrorState}, alpaca.ErrInvalidValue},
+		{"domain error-state", &eafproto.Error{Code: eafproto.ResultErrorState}, alpaca.ErrDriverError},
 		{"handshake required", &eafproto.Error{Code: eafproto.ResultHandshakeRequired}, alpaca.ErrNotConnected},
 		{"incompatible protocol", &eafproto.Error{Code: eafproto.ResultIncompatibleProtocol}, alpaca.ErrNotConnected},
 		{"protocol error", &eafproto.ProtocolError{Msg: "malformed"}, alpaca.ErrInvalidValue},
@@ -249,6 +252,8 @@ func TestReadErrorNumber(t *testing.T) {
 	}{
 		{"position range", eaf.ErrPositionRange, alpaca.ErrInvalidValue},
 		{"counter exhausted", eaf.ErrCounterChanged, alpaca.ErrInvalidValue},
+		{"motor error", eaf.ErrMotorError, alpaca.ErrDriverError},
+		{"no reference", eaf.ErrNoReference, alpaca.ErrInvalidOperation},
 		{"not connected", eaf.ErrNotConnected, alpaca.ErrNotConnected},
 		{"transport error", errors.New("serial connection closed"), alpaca.ErrNotConnected},
 		{"domain error", &eafproto.Error{Code: eafproto.ResultInvalidRequest}, alpaca.ErrNotConnected},
@@ -265,7 +270,7 @@ func TestReadErrorNumber(t *testing.T) {
 // TestPutMoveOutOfRange verifies an absolute target outside the session limits
 // surfaces as 1025 (InvalidValue) with no MOVE transmitted (EAF-G10-B).
 func TestPutMoveOutOfRange(t *testing.T) {
-	p := newConnectedEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0\n")
+	p := newConnectedEAF(t, "2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n")
 	r := do(t, "PUT", "/?Position=200001", putMove)
 	if r.ErrorNumber != alpaca.ErrInvalidValue {
 		t.Fatalf("ErrorNumber=%d, want %d (InvalidValue)", r.ErrorNumber, alpaca.ErrInvalidValue)
@@ -279,11 +284,11 @@ func TestPutMoveOutOfRange(t *testing.T) {
 // reconciliation surfaces as 1025 (InvalidValue), never 1027.
 func TestPutMoveCounterChangedExhausted(t *testing.T) {
 	p := newConnectedEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n",
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n",
 		"18,2,31\n",
-		"2,3,0,12345,0,100100,1,1,1,1,0,0\n",
+		"2,3,0,12345,0,100100,1,1,1,1,0,0,0,0.00,0\n",
 		"18,4,31\n",
-		"2,5,0,12345,0,100200,1,1,1,1,0,0\n",
+		"2,5,0,12345,0,100200,1,1,1,1,0,0,0,0.00,0\n",
 		"18,6,31\n",
 	)
 	r := do(t, "PUT", "/?Position=110000", putMove)
@@ -299,7 +304,7 @@ func TestPutMoveCounterChangedExhausted(t *testing.T) {
 // 1025 (InvalidValue), not 1027.
 func TestPutMoveDomainError(t *testing.T) {
 	newConnectedEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n",
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n",
 		"18,2,20\n", // BUSY
 	)
 	r := do(t, "PUT", "/?Position=110000", putMove)
@@ -312,7 +317,7 @@ func TestPutMoveDomainError(t *testing.T) {
 // (InvalidValue, an unknown outcome) rather than a fabricated success.
 func TestPutMoveMalformed(t *testing.T) {
 	newConnectedEAF(t,
-		"2,1,0,12345,0,100000,1,1,1,1,0,0\n",
+		"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n",
 		"18,2,99\n", // unknown result code → ProtocolError
 	)
 	r := do(t, "PUT", "/?Position=110000", putMove)
@@ -327,7 +332,7 @@ func TestPutMoveMalformed(t *testing.T) {
 func TestGetPositionUnrepresentableCounter(t *testing.T) {
 	// STATE reports a counter (5000000000) beyond the external int32 range, so
 	// Position surfaces 1025 (InvalidValue), never a not-connected.
-	p := newScriptedPort("2,1,0,0,0,5000000000,1,1,1,1,0,0\n")
+	p := newScriptedPort("2,1,0,0,0,5000000000,1,1,1,1,0,0,0,0.00,0\n")
 	c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
 
@@ -357,7 +362,7 @@ func TestGetDeviceStateSharedSnapshot(t *testing.T) {
 	fan.SetInstance(fan.NewForTest(nil, 0, 0, 0, 0, 0))
 	t.Cleanup(func() { fan.SetInstance(prevFan) })
 
-	p := newConnectedEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,0\n") // state=busy, counter 100000
+	p := newConnectedEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,0,0,0.00,0\n") // state=busy, counter 100000
 	r := do(t, "GET", "/", getDeviceState)
 	if r.ErrorNumber != 0 {
 		t.Fatalf("DeviceState ErrorNumber=%d, want 0", r.ErrorNumber)
@@ -386,5 +391,275 @@ func TestGetDeviceStateSharedSnapshot(t *testing.T) {
 	// One STATE acquisition served both operational properties.
 	if got := p.sent(); got != "2,1\n" {
 		t.Fatalf("wire = %q, want a single STATE read for the aggregate", got)
+	}
+}
+
+// ── Focuser temperature average (MP07/MP08) ──────────────────────────────────
+
+// setTemperatureSources installs the ambient, fan and focuser singletons with
+// the given availability. An available source serves the nominal reading
+// (ambient 18, mirror 16, focuser 20) through a scripted port; an unavailable
+// source is a disconnected model. Each singleton is restored on cleanup.
+func setTemperatureSources(t *testing.T, ambOK, fanOK, eafOK bool) {
+	t.Helper()
+
+	prevAmb := amb.Get()
+	if ambOK {
+		p := newScriptedPort("3,1,0,0,1,18.00,55.10,9.31\n")
+		c := &ambproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+		t.Cleanup(func() { c.Close() })
+		amb.SetInstance(amb.NewForTest(c, 0))
+	} else {
+		amb.SetInstance(amb.NewForTest(nil, 0))
+	}
+	t.Cleanup(func() { amb.SetInstance(prevAmb) })
+
+	prevFan := fan.Get()
+	if fanOK {
+		p := newScriptedPort("2,1,0,0,1,1,100,100,2200,1,16.00,1,0,0,0\n")
+		c := &fanproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+		t.Cleanup(func() { c.Close() })
+		fan.SetInstance(fan.NewForTest(c, 0, 1, 100, 450, 2200))
+	} else {
+		fan.SetInstance(fan.NewForTest(nil, 0, 1, 100, 450, 2200))
+	}
+	t.Cleanup(func() { fan.SetInstance(prevFan) })
+
+	prevEAF := eaf.Get()
+	if eafOK {
+		p := newScriptedPort("2,1,0,0,0,100000,1,1,1,1,0,0,1,20.00,0\n")
+		c := &eafproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+		t.Cleanup(func() { c.Close() })
+		eaf.SetInstance(eaf.NewForTest(c, 0, 0, 200000))
+	} else {
+		eaf.SetInstance(eaf.NewForTest(nil, 0, 0, 200000))
+	}
+	t.Cleanup(func() { eaf.SetInstance(prevEAF) })
+}
+
+// TestReportedTemperatureAverages verifies the average across all eight
+// availability combinations of ambient (18), mirror (16) and focuser (20).
+func TestReportedTemperatureAverages(t *testing.T) {
+	cases := []struct {
+		name                string
+		ambOK, fanOK, eafOK bool
+		want                float64
+		wantErr             bool
+	}{
+		{"amb+fan+eaf", true, true, true, 18.0, false},
+		{"amb+fan", true, true, false, 17.0, false},
+		{"amb+eaf", true, false, true, 19.0, false},
+		{"fan+eaf", false, true, true, 18.0, false},
+		{"eaf only", false, false, true, 20.0, false},
+		{"fan only", false, true, false, 16.0, false},
+		{"amb only", true, false, false, 18.0, false},
+		{"none", false, false, false, 0, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setTemperatureSources(t, tc.ambOK, tc.fanOK, tc.eafOK)
+			v, err := reportedTemperature()
+			if tc.wantErr {
+				if !errors.Is(err, errNoTemperature) {
+					t.Fatalf("want errNoTemperature, got %v", err)
+				}
+				return
+			}
+			if err != nil || v != tc.want {
+				t.Fatalf("reportedTemperature() = %v, %v; want %v, nil", v, err, tc.want)
+			}
+		})
+	}
+}
+
+// TestReportedTemperatureValidZeroAndNegative verifies a valid zero and negative
+// readings participate with their exact values (never treated as unavailable).
+func TestReportedTemperatureValidZeroAndNegative(t *testing.T) {
+	// Mirror reports a valid 0 °C, focuser 12 °C → (18+0+12)/3 = 10.
+	prevAmb := amb.Get()
+	pA := newScriptedPort("3,1,0,0,1,18.00,55.10,9.31\n")
+	cA := &ambproto.Client{CSVClient: proto.NewCSVClient(pA, "fake", time.Second)}
+	t.Cleanup(func() { cA.Close() })
+	amb.SetInstance(amb.NewForTest(cA, 0))
+	t.Cleanup(func() { amb.SetInstance(prevAmb) })
+
+	prevFan := fan.Get()
+	pF := newScriptedPort("2,1,0,0,1,1,100,100,2200,1,0.00,1,0,0,0\n") // valid 0
+	cF := &fanproto.Client{CSVClient: proto.NewCSVClient(pF, "fake", time.Second)}
+	t.Cleanup(func() { cF.Close() })
+	fan.SetInstance(fan.NewForTest(cF, 0, 1, 100, 450, 2200))
+	t.Cleanup(func() { fan.SetInstance(prevFan) })
+
+	prevEAF := eaf.Get()
+	pE := newScriptedPort("2,1,0,0,0,100000,1,1,1,1,0,0,1,12.00,0\n")
+	cE := &eafproto.Client{CSVClient: proto.NewCSVClient(pE, "fake", time.Second)}
+	t.Cleanup(func() { cE.Close() })
+	eaf.SetInstance(eaf.NewForTest(cE, 0, 0, 200000))
+	t.Cleanup(func() { eaf.SetInstance(prevEAF) })
+
+	v, err := reportedTemperature()
+	if err != nil || v != 10.0 {
+		t.Fatalf("reportedTemperature() = %v, %v; want 10 (valid zero + focuser 12), nil", v, err)
+	}
+}
+
+// TestReportedTemperatureNegativeValues verifies negative readings average
+// correctly (the focuser sensor can report below freezing).
+func TestReportedTemperatureNegativeValues(t *testing.T) {
+	prevAmb := amb.Get()
+	amb.SetInstance(amb.NewForTest(nil, 0))
+	t.Cleanup(func() { amb.SetInstance(prevAmb) })
+
+	prevFan := fan.Get()
+	fan.SetInstance(fan.NewForTest(nil, 0, 1, 100, 450, 2200))
+	t.Cleanup(func() { fan.SetInstance(prevFan) })
+
+	prevEAF := eaf.Get()
+	pE := newScriptedPort("2,1,0,0,0,100000,1,1,1,1,0,0,1,-10.00,0\n")
+	cE := &eafproto.Client{CSVClient: proto.NewCSVClient(pE, "fake", time.Second)}
+	t.Cleanup(func() { cE.Close() })
+	eaf.SetInstance(eaf.NewForTest(cE, 0, 0, 200000))
+	t.Cleanup(func() { eaf.SetInstance(prevEAF) })
+
+	// Only the focuser is available → the average is its reading, −10.
+	v, err := reportedTemperature()
+	if err != nil || v != -10.0 {
+		t.Fatalf("reportedTemperature() = %v, %v; want -10, nil", v, err)
+	}
+}
+
+// TestReportedTemperatureDeviceStateConsistency verifies the DeviceState
+// Temperature entry and the standalone property derive from the same function,
+// so both report the identical value.
+func TestReportedTemperatureDeviceStateConsistency(t *testing.T) {
+	setTemperatureSources(t, true, true, true) // 18+16+20 → 18
+
+	var standalone float64
+	if r := do(t, "GET", "/", getTemperature); r.ErrorNumber != 0 {
+		t.Fatalf("getTemperature ErrorNumber=%d, want 0", r.ErrorNumber)
+	} else if err := json.Unmarshal(r.Value, &standalone); err != nil || standalone != 18.0 {
+		t.Fatalf("getTemperature Value=%s, want 18 (err %v)", r.Value, err)
+	}
+
+	r := do(t, "GET", "/", getDeviceState)
+	if r.ErrorNumber != 0 {
+		t.Fatalf("DeviceState ErrorNumber=%d, want 0", r.ErrorNumber)
+	}
+	var entries []struct {
+		Name  string          `json:"Name"`
+		Value json.RawMessage `json:"Value"`
+	}
+	if err := json.Unmarshal(r.Value, &entries); err != nil {
+		t.Fatalf("DeviceState value: %v", err)
+	}
+
+	// The Temperature entry must be present exactly once and agree with the
+	// standalone property (both read the same function under the same snapshot).
+	var temperatureSeen int
+	for _, e := range entries {
+		if e.Name != "Temperature" {
+			continue
+		}
+		temperatureSeen++
+		var v float64
+		if err := json.Unmarshal(e.Value, &v); err != nil || v != 18.0 {
+			t.Fatalf("DeviceState Temperature = %s, want 18 (err %v)", e.Value, err)
+		}
+	}
+	if temperatureSeen != 1 {
+		t.Fatalf("DeviceState Temperature entries = %d, want exactly 1", temperatureSeen)
+	}
+	if standalone != 18.0 {
+		t.Fatalf("standalone Temperature = %v, want 18", standalone)
+	}
+}
+
+// TestTempCompUnchanged verifies the temperature-compensation properties keep
+// their existing (false) behaviour after the sensor integration.
+func TestTempCompUnchanged(t *testing.T) {
+	if r := do(t, "GET", "/", getTempComp); r.ErrorNumber != 0 || string(r.Value) != "false" {
+		t.Fatalf("TempComp = %s (err %d), want false", r.Value, r.ErrorNumber)
+	}
+	if r := do(t, "GET", "/", getTempCompAvailable); r.ErrorNumber != 0 || string(r.Value) != "false" {
+		t.Fatalf("TempCompAvailable = %s (err %d), want false", r.Value, r.ErrorNumber)
+	}
+}
+
+// ── Operational fault propagation through the Alpaca handlers (R01–R06) ──────
+
+// motorErrorState is a STATE response with the motor in an error state
+// (external power lost): state=error, counter_valid=false, fault=1, op=failed.
+const motorErrorState = "2,1,0,12345,3,100000,0,1,0,0,1,4,0,0.00,0\n"
+
+func TestPutMoveMotorError(t *testing.T) {
+	p := newConnectedEAF(t, motorErrorState)
+	r := do(t, "PUT", "/?Position=110000", putMove)
+	if r.ErrorNumber != alpaca.ErrDriverError {
+		t.Fatalf("ErrorNumber=%d, want %d (driver error)", r.ErrorNumber, alpaca.ErrDriverError)
+	}
+	if got := p.sent(); got != "2,1\n" {
+		t.Fatalf("wire = %q, want only the STATE prerequisite (no MOVE)", got)
+	}
+}
+
+func TestGetIsMovingMotorError(t *testing.T) {
+	newConnectedEAF(t, motorErrorState)
+	r := do(t, "GET", "/", getIsMoving)
+	if r.ErrorNumber != alpaca.ErrDriverError {
+		t.Fatalf("ErrorNumber=%d, want %d (driver error)", r.ErrorNumber, alpaca.ErrDriverError)
+	}
+}
+
+func TestGetPositionMotorError(t *testing.T) {
+	newConnectedEAF(t, motorErrorState)
+	r := do(t, "GET", "/", getPosition)
+	if r.ErrorNumber != alpaca.ErrDriverError {
+		t.Fatalf("ErrorNumber=%d, want %d (driver error)", r.ErrorNumber, alpaca.ErrDriverError)
+	}
+}
+
+func TestGetPositionInvalidReference(t *testing.T) {
+	// state=disabled, counter_valid=false, no motor fault → invalid operation.
+	newConnectedEAF(t, "2,1,0,12345,2,100000,0,0,1,1,0,0,0,0.00,0\n")
+	r := do(t, "GET", "/", getPosition)
+	if r.ErrorNumber != alpaca.ErrInvalidOperation {
+		t.Fatalf("ErrorNumber=%d, want %d (invalid reference)", r.ErrorNumber, alpaca.ErrInvalidOperation)
+	}
+}
+
+func TestPutHaltMotorError(t *testing.T) {
+	// The firmware answers ERROR_STATE (13) when the motor is already in error;
+	// Halt must surface the hardware error, never InvalidValue.
+	newConnectedEAF(t, "10,1,13\n")
+	r := do(t, "PUT", "/", putHalt)
+	if r.ErrorNumber != alpaca.ErrDriverError {
+		t.Fatalf("ErrorNumber=%d, want %d (driver error, not invalid value)", r.ErrorNumber, alpaca.ErrDriverError)
+	}
+}
+
+func TestGetDeviceStateOmitsOnFault(t *testing.T) {
+	prevAmb := amb.Get()
+	amb.SetInstance(amb.NewForTest(nil, 0))
+	t.Cleanup(func() { amb.SetInstance(prevAmb) })
+	prevFan := fan.Get()
+	fan.SetInstance(fan.NewForTest(nil, 0, 1, 100, 450, 2200))
+	t.Cleanup(func() { fan.SetInstance(prevFan) })
+
+	newConnectedEAF(t, motorErrorState)
+	r := do(t, "GET", "/", getDeviceState)
+	if r.ErrorNumber != 0 {
+		t.Fatalf("DeviceState ErrorNumber=%d, want 0", r.ErrorNumber)
+	}
+	var entries []struct {
+		Name  string          `json:"Name"`
+		Value json.RawMessage `json:"Value"`
+	}
+	if err := json.Unmarshal(r.Value, &entries); err != nil {
+		t.Fatalf("DeviceState value: %v", err)
+	}
+	for _, e := range entries {
+		if e.Name == "IsMoving" || e.Name == "Position" {
+			t.Fatalf("DeviceState must omit %s during a motor fault", e.Name)
+		}
 	}
 }

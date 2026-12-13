@@ -285,9 +285,11 @@ cd ~/Dev/mount_firmware && make -C test/host test
 
 - JSON configuration tests use temporary directories (the test `configFile` seam);
   they never touch the operational `config.json`.
-- The SQLite event log is disposable: a `schemaVersion` bump drops and rebuilds the
-  event tables (audit trail, not durable state). Before first start with a new
-  schema, the owner deletes the obsolete `events.db`; no migration is provided.
+- The SQLite event log is versioned via `schemaVersion`. A schema change that
+  reshapes tables drops and rebuilds the event tables (audit trail, not durable
+  state); the v3→v4 transition (EAF DS18B20 temperature columns) is an
+  **additive** migration that preserves all existing rows — see
+  `internal/events/schema.go` `migrateV3toV4`.
 
 ## Diagnostic procedures
 

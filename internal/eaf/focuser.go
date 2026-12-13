@@ -66,6 +66,13 @@ func (e *EAF) moveWith(destFor func(counter int64) (int64, error)) error {
 		if err != nil {
 			return err
 		}
+		// A motor error (external power absent, driver unavailable, or a
+		// hardware fault) is the primary operational failure and takes
+		// precedence over the secondary invalid-reference consequence: report
+		// the hardware fault, not "no reference".
+		if s.State == "error" {
+			return ErrMotorError
+		}
 		if !s.CounterValid {
 			return ErrNoReference
 		}

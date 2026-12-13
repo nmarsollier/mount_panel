@@ -259,6 +259,7 @@ func childInsert(s *statements, r row) (*sql.Stmt, []any) {
 			return s.sensorEAF, []any{
 				d.Detected, d.BootID, d.Power, d.Health,
 				d.CounterSteps, d.IsMoving, d.OpStatus, d.DriverOK, d.Enabled,
+				d.TempValid, d.TempC, d.SensorFault,
 			}
 		case SourceFan:
 			d := r.details.(SensorFan)

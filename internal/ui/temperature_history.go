@@ -3,19 +3,22 @@ package ui
 import "time"
 
 // Rolling temperature history for the UI chart. EAFStatus() is polled at 1 Hz
-// by the UI; each poll appends one sample carrying both temperature sensors
-// (ambient from the amb module, mirror from the fan module) and prunes anything
-// older than temperatureWindow, mirroring the vibration history in internal/amb.
+// by the UI; each poll appends one sample carrying the three temperature sensors
+// (ambient from the amb module, mirror from the fan module, focuser from the eaf
+// module) and prunes anything older than temperatureWindow, mirroring the
+// vibration history in internal/amb.
 
 // temperatureWindow is how long a sample stays in the rolling buffer.
 const temperatureWindow = 5 * time.Minute
 
-// TemperatureSample is one poll of the two temperature sensors. A field is nil
-// when its sensor (or device) is absent; the frontend renders it as a gap.
+// TemperatureSample is one poll of the three temperature sensors. A field is nil
+// when its sensor (or device) is absent or has no valid reading; the frontend
+// renders it as a gap.
 type TemperatureSample struct {
 	TsMs    int64    `json:"ts_ms"`
 	Ambient *float64 `json:"ambient_c"`
 	Mirror  *float64 `json:"mirror_c"`
+	EAFC    *float64 `json:"eaf_c"`
 }
 
 // TemperatureHistory is the rolling temperature window for the chart.

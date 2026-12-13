@@ -88,7 +88,8 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
   `state`, `config`, `control`, `action`, `query`) as typed CSV requests, plus
   the mount handshake (device identity validation).
 - **eafproto/** — the focuser message contract: typed CSV requests/responses,
-  `device_type=1` (accessory); the handshake validates `device_id="eaf"`.
+  `device_type=1` (accessory); the handshake validates `device_id="eaf"`. STATE
+  carries the DS18B20 temperature (`temp_valid`, `temp_c`, `sensor_fault`).
 - **fanproto/** — the fan + mirror-temperature message contract: typed CSV
   requests/responses, `device_type=1`; the handshake validates `device_id="fan"`.
 - **ambproto/** — the ambient/humidity/vibration message contract: typed CSV
@@ -120,12 +121,13 @@ Desktop UI (Wails) ──bindings──▶ ui ───────────�
   Alpaca → `mount` → `mountproto`. `Start()` builds the router and registers
   both the telescope and the accessory devices.
 - **eafaplaca/** — Alpaca REST server for the focuser: IFocuserV4 (→ `eaf` +
-  `amb` + `fan`; the focuser Temperature is derived from the ambient and mirror
-  sensors).
+  `amb` + `fan`; the focuser Temperature is the average of the valid ambient,
+  mirror and focuser DS18B20 readings).
 - **ambaplaca/** — Alpaca REST server for the ambient controller:
   ObservingConditions V2 (→ `amb`).
 - **fanaplaca/** — Alpaca REST server for the fan controller: Switch V3
-  (→ `fan` + `amb`).
+  (→ `fan` + `amb` + `eaf`; the focuser DS18B20 temperature is exposed as a
+  read-only channel).
 - **ui/** — Wails binding (`App`): exposes `mount`, `eaf`, `fan` and `amb` to the
   desktop UI.
 - **frontend/** — web assets (HTML/CSS/JS Alpine.js) served by Wails, which call
