@@ -89,6 +89,7 @@
           <div class="panel-header"><strong>Actions</strong></div>
           <div class="row">
             <button @click="home()" :disabled="isError || isPositionUncertain">HOME</button>
+            <button @click="goToStow()" :disabled="isError || isPositionUncertain">STOW</button>
             <button @click="park()" x-show="!isParked" :disabled="isError">PARK</button>
             <button @click="unpark()" x-show="isParked" :disabled="isError">UNPARK</button>
             <button class="danger" @click="stop()" :disabled="isError">STOP</button>
@@ -240,6 +241,7 @@
         <div class="panel-header"><strong>Set current position as</strong></div>
         <div class="row">
           <button @click="setLimit('set_home')" :disabled="isError">HOME</button>
+          <button @click="setStow()" :disabled="isError">STOW</button>
           <button @click="setLimit('set_ra_left')" :disabled="isError">RA Left</button>
           <button @click="setLimit('set_ra_right')" :disabled="isError">RA Right</button>
           <button @click="setLimit('set_dec_left')" :disabled="isError">DEC Left</button>

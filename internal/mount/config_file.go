@@ -43,13 +43,25 @@ func configPath() string {
 
 // config is the persistent gateway-owned astronomical configuration (D08), stored
 // as JSON. Site latitude/longitude are nullable so a missing coordinate is
-// distinguished from a valid zero; guide rates default to defaultGuideRate.
+// distinguished from a valid zero; guide rates default to defaultGuideRate. Stow
+// holds one mechanical storage position per mount, keyed by the mount's handshake
+// device_id (profile id); its coordinates are nullable so an explicit zero is
+// distinguished from a missing coordinate.
 type config struct {
-	SiteLat       *float64 `json:"site_lat"`
-	SiteLon       *float64 `json:"site_lon"`
-	SiteElevation *float64 `json:"site_elevation"`
-	GuideRateRa   *float64 `json:"guide_rate_ra"`
-	GuideRateDec  *float64 `json:"guide_rate_dec"`
+	SiteLat       *float64               `json:"site_lat"`
+	SiteLon       *float64               `json:"site_lon"`
+	SiteElevation *float64               `json:"site_elevation"`
+	GuideRateRa   *float64               `json:"guide_rate_ra"`
+	GuideRateDec  *float64               `json:"guide_rate_dec"`
+	Stow          map[string]StowAxisDeg `json:"stow"`
+}
+
+// StowAxisDeg is one stored mechanical storage position in axis degrees. The
+// fields are pointers so an explicit (0,0) is distinguishable from a missing or
+// null coordinate (STOW01/F06).
+type StowAxisDeg struct {
+	RaDeg  *float64 `json:"ra_deg"`
+	DecDeg *float64 `json:"dec_deg"`
 }
 
 // loadConfigFrom reads and validates the configuration at path. A missing file yields the
@@ -107,6 +119,10 @@ func loadConfigFrom(path string) (config, error) {
 	if cfg.GuideRateDec == nil {
 		cfg.GuideRateDec = float64Ptr(defaultGuideRate)
 	}
+	// A stored STOW position must be complete (both coordinates present) and finite.
+	// An incomplete or non-finite entry is retained as-is — rather than failing the
+	// whole load and discarding an otherwise valid site and guide-rate — and rejected
+	// when accessed, never silently treated as a different position (STOW01/F06).
 	return cfg, nil
 }
 
@@ -155,6 +171,7 @@ func (m *Mount) currentConfig() config {
 		SiteElevation: float64Ptr(m.site.elevation),
 		GuideRateRa:   float64Ptr(m.guideRateRa),
 		GuideRateDec:  float64Ptr(m.guideRateDec),
+		Stow:          m.stow,
 	}
 }
 
@@ -182,6 +199,9 @@ func (m *Mount) updateConfig(next config) error {
 	}
 	if next.GuideRateDec != nil {
 		m.guideRateDec = *next.GuideRateDec
+	}
+	if next.Stow != nil {
+		m.stow = next.Stow
 	}
 	if latChanged || lonChanged {
 		m.sync = nil

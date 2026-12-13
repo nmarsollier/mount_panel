@@ -539,6 +539,14 @@ different profile flashed on the same board. Legacy limits from the pre-isolatio
 an upgraded mount must have its custom operational limits reviewed and re-established
 before use. Never widen operational limits silently.
 
+**CFG-003 — Storage position (STOW01).** The gateway owns a per-mount mechanical storage
+position (axis degrees, `ra_deg`/`dec_deg`) persisted alongside the site in the gateway's
+`config.json`, keyed by the mount's handshake `device_id` (profile-level isolation). It is a
+mechanical convenience position with no astronomical meaning: SET STOW captures the current
+mechanical position; GO TO STOW is an `opMu`-serialized composite (UNPARK if parked → TRACKING_STOP
+if tracking → `SLEW_TO`) that leaves the mount stationary without tracking. It never modifies HOME,
+PARK or SYNC. See [`analysis/STOW01_CP0_DESIGN.md`](analysis/STOW01_CP0_DESIGN.md).
+
 Concrete pending items: migration of positions/origins from older canonical scales;
 full atomicity if applying UTC fails after other fields were validated/applied. Do
 not present these as resolved.

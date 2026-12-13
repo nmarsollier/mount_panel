@@ -110,6 +110,12 @@ function mountApp() {
         home() {
             this.run(app().Home());
         },
+        setStow() {
+            this.run(app().SetStow());
+        },
+        goToStow() {
+            this.run(app().GoToStow());
+        },
 
         /* Header chips toggle the connection: connect when down (immediate),
          * disconnect when up (requires confirmation identifying the device, UI01). */

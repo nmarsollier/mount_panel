@@ -105,6 +105,14 @@ type Mount struct {
 	bootID               uint32 // firmware boot identity, for restart detection
 	bootIDSet            bool   // bootID is valid (boot_id may legitimately be zero)
 
+	// stow holds the configured mechanical storage positions, keyed by the mount's
+	// handshake device_id (STOW01). configLoadFailed records that the persisted
+	// configuration could not be read at startup, so a stored position is known to
+	// be unavailable rather than silently defaulted; only an explicit SET STOW
+	// clears it.
+	stow             map[string]StowAxisDeg
+	configLoadFailed bool
+
 	// manualUTCOffset is nonzero when the client set an explicit clock value: it is
 	// the offset applied to the host clock for gateway-side astronomy, so the manual
 	// time advances with the host clock instead of freezing (D08).
@@ -157,9 +165,14 @@ func Init() {
 	once.Do(func() {
 		path := configPath()
 		cfg, err := loadConfigFrom(path)
-		if err != nil {
+		loadFailed := err != nil
+		if loadFailed {
 			log.Printf("WARN Mount: config load failed: %v", err)
 			cfg = config{GuideRateRa: float64Ptr(defaultGuideRate), GuideRateDec: float64Ptr(defaultGuideRate)}
+		}
+		stow := cfg.Stow
+		if stow == nil {
+			stow = map[string]StowAxisDeg{}
 		}
 		inst = &Mount{
 			configFile:           path,
@@ -167,6 +180,8 @@ func Init() {
 			meridianFlip:         true,
 			guideRateRa:          *cfg.GuideRateRa,
 			guideRateDec:         *cfg.GuideRateDec,
+			stow:                 stow,
+			configLoadFailed:     loadFailed,
 			stateCache:           statecache.New[*mountproto.StateResponse](),
 			configCache:          statecache.New[*mountproto.ConfigResponse](),
 		}
@@ -193,6 +208,7 @@ func NewForTest(conn *mountproto.Client, bootID uint32, meridianFlip bool, caps 
 		caps:         caps,
 		guideRateRa:  0.25,
 		guideRateDec: 0.25,
+		stow:         map[string]StowAxisDeg{},
 		stateCache:   statecache.New[*mountproto.StateResponse](),
 		configCache:  statecache.New[*mountproto.ConfigResponse](),
 	}

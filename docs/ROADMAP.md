@@ -70,12 +70,12 @@ initiative out of order.
 | AST01 | Sync and astronomical reference | geometry contracts | **Technically closed (owner decision)** — production implementation complete; host regression + race passed; automated physical integration passed on H300/BFT/Monturita (owner-confirmed); NINA interoperability deferred (not failed). See [`analysis/AST01_CP0_DESIGN.md`](analysis/AST01_CP0_DESIGN.md) and [`analysis/AST01_VALIDATION_MATRIX.md`](analysis/AST01_VALIDATION_MATRIX.md) |
 | SW01/SW02 | Unified Alpaca Switch Device | — | Consolidated into ALP01 (below) |
 | ALP01 | Logical Alpaca device architecture (package rename + common-infrastructure independence + unified Switch) | CP0 design approved | **CLOSED — owner-accepted** (CP0–CP8 complete; Monturita CDC + Alpaca + NINA owner-confirmed; ConformU NOT RUN, deferred) |
+| STOW01 | Configurable storage position (mechanical stow) | — | **Completed — owner-accepted and closed** (CP0 approved; CP1 implemented and reviewed; CP2 physically validated and owner-accepted) — see [`analysis/STOW01_CP0_DESIGN.md`](analysis/STOW01_CP0_DESIGN.md) |
 
 ## Pending Initiatives
 
 | ID | Scope | Dependency / exit criterion | Status |
 | --------- | --- | ----------------------------- | -------- |
-| STOW01 | Configurable storage position (mechanical stow) | — | Planned — documented, not implemented |
 | AST02 | Multi-point alignment model | AST01 | Pending |
 | AST04 | Comet tracking | — | Pending |
 | AST05 | Satellites and ISS (incl. "Tracking ISS v2" dynamic satellite tracking) | MA08 | Pending |
@@ -150,7 +150,10 @@ AST01 and AST02; no Sync, alignment, autofocus or new Alpaca commands.
 
 ## STOW01 — Configurable Storage Position
 
-**Status: Planned.** Documented future initiative; implementation is not authorized at this stage.
+**Status: Completed — owner-accepted and closed.** CP0 (design) approved; CP1 (implementation)
+completed and independently reviewed; CP2 (physical validation and owner acceptance) completed. The
+approved functional and architectural contract and the implementation record live in
+[`analysis/STOW01_CP0_DESIGN.md`](analysis/STOW01_CP0_DESIGN.md).
 
 ### Motivation
 
@@ -166,10 +169,10 @@ one configurable storage position per mount; persisted across application and de
 movement is initiated; HOME, PARK and the astronomical synchronization reference are not modified.
 
 **Go to Stow** — move the mount to the previously configured mechanical storage position; tracking is
-not resumed after arrival; the mount is left stationary and operational; normal operation continues
-immediately without Unpark or any additional state transition; reject the operation safely if no valid
-storage position has been configured. The user may then power off and store the mount, or continue
-using it normally.
+not resumed after arrival; the mount is left stationary and operational. It is allowed from PARKED
+(UNPARK is issued automatically), terminates a maintained tracking session, and reuses the existing
+mechanical `SLEW_TO`. It rejects active motion, a fault and an uncertain reference, and defaults to
+(0,0) only when no position has ever been configured.
 
 ### Architectural constraints
 
@@ -180,10 +183,9 @@ standard astronomical GOTO. In particular:
 - STOW is independent of PARK, and going to STOW does not mark the mount as parked.
 - STOW coordinates are mechanical axis coordinates, not celestial RA/DEC; they are independent of
   astronomical time, geographic location and synchronization corrections.
-- Reuse the existing mechanical movement capabilities (preferably SLEW_TO, where sufficient); preserve
+- Reuse the existing mechanical movement capabilities (SLEW_TO); preserve
   mechanical position authority in the firmware; introduce no new motion engine.
-- Do not introduce new firmware protocol commands unless a demonstrated requirement makes them
-  necessary.
+- Do not introduce new firmware protocol commands.
 - Do not extend or modify the standard Alpaca contract.
 - Preserve the existing AST01 synchronization reference during ordinary STOW movement.
 - Respect the existing operation admission, serialization and safety mechanisms.
@@ -195,24 +197,24 @@ standard astronomical GOTO. In particular:
 - Do not execute movement automatically at startup, shutdown or disconnection.
 - Do not redefine the mechanical HOME reference.
 - A stored position must not be used when the mechanical position reference is invalid or uncertain.
-- The future design must establish how stored STOW coordinates are handled after mechanical reference
-  changes or configuration changes that affect their validity.
 
 ### Independence from HOME, PARK and UNPARK
 
 STOW does not redefine HOME, does not reuse the PARK mechanism, does not mark the mount parked, and
-does not require Unpark to resume normal operation after arriving at the storage position.
+does not require Unpark to resume normal operation after arriving at the storage position. SET HOME
+does not invalidate, clear or modify stored STOW coordinates.
 
-### Design decisions deferred
+### Design decisions (resolved in CP0)
 
-The following belong to a future STOW01 design checkpoint and must not be decided prematurely:
-
-- Configuration persistence ownership and storage format.
-- Mount-specific configuration identity.
-- Mechanical reference compatibility and invalidation rules.
-- User interface placement and control presentation.
-- Tracking termination and movement sequencing using existing operations.
-- Integration and hardware acceptance scenarios.
+- **Persistence** — the existing `mount_panel/config.json` (site/guide-rate file); STOW positions in a
+  `map` keyed by the handshake `DeviceID` (profile-level isolation; no physical-device registry).
+- **Identity** — the session-bound `captureSession().caps.DeviceID`; empty identity rejected.
+- **Coordinates** — mechanical axis degrees, nullable fields so an explicit (0,0) is distinguishable
+  from missing; default (0,0) only when unconfigured, never on a failed config load.
+- **UI** — SET STOW next to SET HOME in Settings; GO TO STOW next to HOME in Actions.
+- **Movement** — a single `opMu`-serialized composite: UNPARK (if parked) → TRACKING_STOP (if
+  tracking) → SLEW_TO.
+- **No firmware changes.**
 
 ## ALP01 — Logical Alpaca Device Architecture
 

@@ -51,6 +51,11 @@ documentation — the ASTRO01 audit and the protocol specifications — lives in
 `mount_firmware/docs/`. Place or move documentation by who
 owns it, regardless of the current working directory.
 
+**Persistent roadmap task context.** Every planned task listed in `docs/ROADMAP.md` must maintain a
+corresponding reference document under `docs/analysis/` — created during the initial analysis and
+updated incrementally throughout the task, so work can resume from a fresh session. This does not
+apply to minor bug fixes or small localized changes. See `docs/WORKFLOW.md` §13.1.
+
 ## Project definition
 
 - Desktop gateway and UI for the mount (the `mount_firmware` firmware), which

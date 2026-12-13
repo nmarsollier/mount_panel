@@ -84,6 +84,16 @@ func (a *App) Home() error {
 	return mount.Get().FindHome()
 }
 
+// SetStow captures the current mechanical position as the storage position.
+func (a *App) SetStow() error {
+	return mount.Get().SetStow()
+}
+
+// GoToStow moves the mount to the configured storage position.
+func (a *App) GoToStow() error {
+	return mount.Get().GoToStow()
+}
+
 // Park moves the mount to the park position.
 func (a *App) Park() error {
 	return mount.Get().Park()

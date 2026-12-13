@@ -51,7 +51,9 @@ decision. Tests verify the product; they do not redefine it.
 6. **Owner-side execution.** Néstor runs the tests/builds/flashing and reports the
    results; the assistant never claims a pass it did not execute.
 7. **Documentation consolidation.** On closing an increment, consolidate the
-   relevant decisions into the definitive documentation.
+   relevant decisions into the definitive documentation. The task's
+   `docs/analysis/` record is maintained incrementally throughout the task
+   (see §13.1), not only at closure.
 8. **Owner-authorized closure.** The increment closes only with the owner's
    explicit approval; the next increment is not begun before closure.
 
@@ -162,6 +164,35 @@ and the shared roadmap (`mount_panel/docs/ROADMAP.md`) remain authoritative.
 - Do not duplicate configurable values; reference the real field/macro.
 - Consolidate temporary reports into the definitive documentation when an
   increment closes; delete them only when the owner requests it.
+
+### 13.1 Persistent roadmap task context
+
+Every planned development task listed in `docs/ROADMAP.md` must create or update a corresponding
+reference document under `docs/analysis/` (reuse an existing document rather than adding a new
+file). This requirement does **not** apply to minor bug fixes, small UI adjustments, localized code
+corrections or minor documentation changes — do not introduce unnecessary bureaucracy for small
+maintenance tasks.
+
+The document exists so development can resume from a fresh session without access to prior
+conversations. It is created during the initial analysis and maintained incrementally throughout the
+task — never postponed until implementation is complete. Record, as applicable: objective and scope;
+functional requirements; source-investigation findings; architectural decisions; owner-approved
+decisions; independent-review findings and resolutions; the implementation plan; the current
+checkpoint and authorization status; implementation progress and pending work; validation results;
+and the next actionable step. Update it on every significant decision, review correction or
+checkpoint transition.
+
+An analysis checkpoint authorizes the creation and maintenance of the corresponding
+`docs/analysis/` document only — not production implementation or any other restricted operation.
+Clearly distinguish proposals from approved decisions, and completed work from pending work.
+
+When resuming an interrupted ROADMAP task: read the repository development rules, read the
+corresponding analysis document, inspect the current implementation, recover the approved decisions
+and checkpoint status, and continue without repeating the prior analysis.
+
+This incremental `docs/analysis/` record complements, and does not replace, the closure-time
+consolidation into the definitive normative documentation (§3 step 7): the analysis document is the
+living working record; the definitive documentation is updated at closure.
 
 ## 14. Context continuity
 
