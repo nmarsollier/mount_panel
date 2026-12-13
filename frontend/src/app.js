@@ -31,7 +31,7 @@ function mountApp() {
         trackingOptions: ['none', 'sidereal', 'lunar', 'solar'],
         joyRates: {ra: 0, dec: 0},
         eaf: {detected: false, power: false, health: 'unknown',
-              focuser: {counter_steps: 0, counter_valid: true, is_moving: false, enabled: true, driver_ok: true},
+              focuser: {counter_steps: 0, counter_valid: true, state: 'ready', is_moving: false, enabled: true, driver_ok: true},
               fan: {mode: 'off', power: false, speed: 0, rpm: null},
               mirror: {error: null, mirror_c: null},
               environment: {error: null, ambient_c: null, humidity_pct: null, dew_point_c: null},
@@ -259,6 +259,10 @@ function mountApp() {
                 if (j) this.eaf = j;
                 this.normalizeTab();
             }).catch(() => {
+                // A failed acquisition must not leave a stale snapshot looking
+                // operational: mark the focuser undetected until the next poll.
+                this.eaf.detected = false;
+                this.normalizeTab();
             });
         },
 
@@ -359,9 +363,8 @@ function mountApp() {
             return AppLogic.focuserHeaderState(this.eaf);
         },
 
-        /* The firmware reports counter_valid=false after a disable, power loss
-         * or reboot — N.I.N.A. must not autofocus until the focuser is
-         * re-enabled. */
+        /* The reference is re-established by ENABLE, which is offered only from
+         * the voluntary-disabled state (see AppLogic.focusReferenceMissing). */
         focusReferenceMissing() {
             return AppLogic.focusReferenceMissing(this.eaf);
         },

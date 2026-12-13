@@ -83,7 +83,7 @@ func getTemperature(c *gin.Context) {
 }
 
 // writeEnvironmentError maps a temperature read failure to Alpaca: no sensor
-// available is 1024 (not implemented), a broken serial link is 1027 (not
+// available is 1024 (not implemented), a broken serial link is 1031 (not
 // connected).
 func writeEnvironmentError(c *gin.Context, err error, cid, stx uint32) {
 	if errors.Is(err, errNoTemperature) {

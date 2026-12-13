@@ -6,13 +6,17 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-// FocuserView is the focuser subset shown in the UI. TempC is nil when the
-// firmware reports no valid temperature (temp_valid=false), so the frontend can
-// render a valid 0 °C and an absent reading differently; SensorFault is the
-// DS18B20 persistent fault, independent of the motor state.
+// FocuserView is the focuser subset shown in the UI. State is the
+// firmware-authoritative motor operational state (ready/busy/disabled/error);
+// the frontend must consume it directly rather than reconstructing readiness
+// from the other flags. TempC is nil when the firmware reports no valid
+// temperature (temp_valid=false), so the frontend can render a valid 0 °C and
+// an absent reading differently; SensorFault is the DS18B20 persistent fault,
+// independent of the motor state.
 type FocuserView struct {
 	CounterSteps int64    `json:"counter_steps"`
 	CounterValid bool     `json:"counter_valid"`
+	State        string   `json:"state"`
 	IsMoving     bool     `json:"is_moving"`
 	OpStatus     string   `json:"op_status"`
 	DriverOK     bool     `json:"driver_ok"`
@@ -71,6 +75,7 @@ func (e *EAF) Status() Status {
 	st.Focuser = FocuserView{
 		CounterSteps: s.CounterSteps,
 		CounterValid: s.CounterValid,
+		State:        s.State,
 		IsMoving:     s.State == "busy",
 		OpStatus:     s.OpStatus,
 		DriverOK:     s.DriverOK,

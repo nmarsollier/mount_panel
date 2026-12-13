@@ -680,13 +680,31 @@ func TestStatusHealthMapping(t *testing.T) {
 }
 
 func TestStatusFocuserView(t *testing.T) {
-	// state=1 (busy) → IsMoving; op_status=2 (completed).
+	// state=1 (busy) → State "busy" and IsMoving; op_status=2 (completed).
 	e, _ := newTestEAF(t, "2,1,0,12345,1,100000,1,1,1,1,0,2,0,0.00,0\n")
 	st := e.Status()
-	if !st.Focuser.IsMoving || st.Focuser.CounterSteps != 100000 ||
+	if st.Focuser.State != "busy" || !st.Focuser.IsMoving || st.Focuser.CounterSteps != 100000 ||
 		!st.Focuser.CounterValid || st.Focuser.OpStatus != "completed" ||
 		!st.Focuser.DriverOK || !st.Focuser.Enabled {
 		t.Fatalf("bad focuser view: %+v", st.Focuser)
+	}
+}
+
+// TestStatusPropagatesAuthoritativeState verifies the firmware motor state is
+// carried through FocuserView for each of the four wire enum values (R01), so the
+// frontend can consume it rather than reconstructing readiness from the flags.
+func TestStatusPropagatesAuthoritativeState(t *testing.T) {
+	cases := []struct{ line, want string }{
+		{"2,1,0,12345,0,100000,1,1,1,1,0,0,0,0.00,0\n", "ready"},
+		{"2,1,0,12345,1,100000,1,1,1,1,0,0,0,0.00,0\n", "busy"},
+		{"2,1,0,12345,2,100000,0,0,1,1,0,0,0,0.00,0\n", "disabled"},
+		{"2,1,0,12345,3,100000,0,1,0,1,1,0,0,0.00,0\n", "error"},
+	}
+	for _, tc := range cases {
+		e, _ := newTestEAF(t, tc.line)
+		if st := e.Status(); st.Focuser.State != tc.want {
+			t.Fatalf("State = %q, want %q (line %q)", st.Focuser.State, tc.want, tc.line)
+		}
 	}
 }
 

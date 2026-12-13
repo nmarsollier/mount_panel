@@ -259,7 +259,7 @@
           <div class="status" :class="eafStatusClass()" x-text="eafStatusText()"></div>
           <div class="metric">
             <span class="metric-label">Position</span>
-            <span class="metric-value" x-text="eaf.detected ? eaf.focuser.counter_steps : '—'"></span>
+            <span class="metric-value" x-text="(eaf.detected && eaf.focuser.counter_valid) ? eaf.focuser.counter_steps : '—'"></span>
           </div>
           <div class="metric">
             <span class="metric-label">Temperature</span>

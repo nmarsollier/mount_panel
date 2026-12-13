@@ -160,19 +160,28 @@ function statusHeader(j) {
 }
 
 /* Centralized classification of the focuser's operational condition, derived
- * from the authoritative STATE fields (detected, power, health, driver_ok,
- * enabled, counter_valid, is_moving). Every presentation and control-admission
- * function below routes through this single decision so the fault rules live in
- * one place. 'power' covers both an unavailable external rail and an
- * unavailable driver — the firmware cannot distinguish them, so the UI does not
- * either (accurate combined message). */
+ * from the firmware-authoritative motor state (focuser.state) together with the
+ * connection (detected), the fault code (health), the power rail and the driver
+ * availability. Every presentation and control-admission function below routes
+ * through this single decision so the fault rules live in one place. The state
+ * enum is the single source for the motor's readiness; the remaining signals
+ * corroborate it because a STATE snapshot is not acquired under one firmware
+ * lock, so a transitional snapshot may still report the motor ready. 'power'
+ * covers both an unavailable external rail and an unavailable driver (the
+ * firmware reports state=error for either); 'disabled' is the voluntary
+ * EN-release state; 'reference' is a ready motor whose position reference is not
+ * established. */
 function focuserState(eaf) {
     if (!eaf.detected) return 'disconnected';
-    if (eaf.health === 'fault') return 'fault';                       // latched motor fault
-    if (eaf.health === 'power' || eaf.power === false
-        || eaf.focuser.driver_ok === false) return 'power';           // recoverable power/driver fault
-    if (!eaf.focuser.enabled) return 'disabled';
-    if (eaf.focuser.is_moving) return 'moving';
+    // A latched driver fault outranks a recoverable one (D2).
+    if (eaf.health === 'fault') return 'fault';
+    if (eaf.focuser.state === 'error' || eaf.health === 'power'
+        || eaf.power === false || eaf.focuser.driver_ok === false) {
+        return 'power';                                          // recoverable power/driver fault
+    }
+    if (eaf.focuser.state === 'disabled') return 'disabled';     // voluntary motor disable
+    if (eaf.focuser.state === 'busy') return 'moving';
+    if (eaf.focuser.counter_valid === false) return 'reference'; // ready but no position reference
     return 'ok';
 }
 
@@ -182,6 +191,7 @@ function eafStatusText(eaf) {
         case 'fault': return 'Fault — check the focuser driver';
         case 'power': return 'Power / driver unavailable — check the 12 V supply';
         case 'disabled': return 'Disabled';
+        case 'reference': return 'No position reference';
         case 'moving': return 'Moving';
         default: return 'Ok';
     }
@@ -194,6 +204,7 @@ function eafStatusClass(eaf) {
         case 'power':
             return 'status-error';
         case 'disabled':
+        case 'reference':
             return 'status-warn';
         default:
             return 'status-ok';
@@ -206,32 +217,35 @@ function focuserHeaderState(eaf) {
         case 'fault': return 'Fault';
         case 'power': return 'Power';
         case 'disabled': return 'Disabled';
+        case 'reference': return 'No reference';
         case 'moving': return 'Moving';
         default: return 'Ok';
     }
 }
 
-/* Movement admission: any non-operational state blocks motion, and an invalid
- * position reference (counter_valid=false) blocks it defensively too, so a move
- * is never offered while the reference is unknown. */
+/* Movement admission: any non-operational state blocks motion, so a move is
+ * never offered while the motor is not ready or the reference is unknown. */
 function focusMoveDisabled(eaf) {
-    if (focuserState(eaf) !== 'ok') return true;
-    return eaf.focuser.counter_valid === false;
+    return focuserState(eaf) !== 'ok';
 }
 
 /* The ENABLE/DISABLE toggle: DISABLE is always available (a safe operation),
- * while ENABLE is blocked when the motor hardware is unavailable so the control
- * cannot suggest the motor can become operational. */
+ * while ENABLE — the enable *intent* — is offered only from the genuine
+ * voluntary-disabled operational state (focuserState === 'disabled'). A
+ * transitional snapshot that reports state=disabled together with a power or
+ * driver fault is not a real disable, so ENABLE must not be offered. */
 function focusEnableDisabled(eaf) {
     if (!eaf.detected) return true;
     if (eaf.focuser.enabled) return false; // the button shows DISABLE → safe
-    const state = focuserState(eaf);
-    return state === 'fault' || state === 'power';
+    return focuserState(eaf) !== 'disabled';
 }
 
-/* The firmware reports counter_valid=false after a disable, power loss or reboot. */
+/* The reference is re-established by ENABLE, which is offered only from the
+ * voluntary-disabled operational state. During a power or driver fault the
+ * recovery action is different (restore power / reboot), so the banner must not
+ * recommend an unavailable ENABLE there. */
 function focusReferenceMissing(eaf) {
-    return eaf.detected && eaf.focuser.counter_valid === false;
+    return focuserState(eaf) === 'disabled';
 }
 
 function sensorOk(eaf, key) {

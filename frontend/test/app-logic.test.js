@@ -16,7 +16,7 @@ function eaf(overrides) {
         health: 'ok',
         amb_detected: true,
         fan_detected: true,
-        focuser: { counter_steps: 0, counter_valid: true, is_moving: false, enabled: true, driver_ok: true },
+        focuser: { counter_steps: 0, counter_valid: true, state: 'ready', is_moving: false, enabled: true, driver_ok: true },
         fan: { mode: 'off', power: false, speed: 0, rpm: null },
         mirror: { error: null, mirror_c: null },
         environment: { error: null, ambient_c: null, humidity_pct: null, dew_point_c: null },
@@ -31,6 +31,7 @@ function focuser(overrides) {
     return Object.assign({
         counter_steps: 0,
         counter_valid: true,
+        state: 'ready',
         is_moving: false,
         enabled: true,
         driver_ok: true,
@@ -503,24 +504,27 @@ test('AST06: refreshing the list preserves manually entered coordinates', async 
 test('eafStatusText reflects detection, fault, disabled and moving', () => {
     assert.strictEqual(AppLogic.eafStatusText(eaf({ detected: false })), 'Not detected — tap "EAF" above to connect');
     assert.strictEqual(AppLogic.eafStatusText(eaf({ health: 'fault' })), 'Fault — check the focuser driver');
-    assert.strictEqual(AppLogic.eafStatusText(eaf({ focuser: { enabled: false } })), 'Disabled');
-    assert.strictEqual(AppLogic.eafStatusText(eaf({ focuser: { is_moving: true, enabled: true } })), 'Moving');
+    assert.strictEqual(AppLogic.eafStatusText(eaf({ focuser: focuser({ state: 'disabled', enabled: false, counter_valid: false }) })), 'Disabled');
+    assert.strictEqual(AppLogic.eafStatusText(eaf({ focuser: focuser({ state: 'busy', is_moving: true }) })), 'Moving');
     assert.strictEqual(AppLogic.eafStatusText(eaf()), 'Ok');
 });
 
-test('focusMoveDisabled gates on detection, fault, power, enable and motion', () => {
+test('focusMoveDisabled gates on detection, fault, power, disable and motion', () => {
     assert.strictEqual(AppLogic.focusMoveDisabled(eaf({ detected: false })), true);
     assert.strictEqual(AppLogic.focusMoveDisabled(eaf({ health: 'fault' })), true);
     assert.strictEqual(AppLogic.focusMoveDisabled(eaf({ power: false })), true);
-    assert.strictEqual(AppLogic.focusMoveDisabled(eaf({ focuser: { enabled: false } })), true);
-    assert.strictEqual(AppLogic.focusMoveDisabled(eaf({ focuser: { is_moving: true, enabled: true } })), true);
+    assert.strictEqual(AppLogic.focusMoveDisabled(eaf({ focuser: focuser({ state: 'disabled', enabled: false, counter_valid: false }) })), true);
+    assert.strictEqual(AppLogic.focusMoveDisabled(eaf({ focuser: focuser({ state: 'busy', is_moving: true }) })), true);
     assert.strictEqual(AppLogic.focusMoveDisabled(eaf()), false);
 });
 
-test('focusReferenceMissing only when detected and counter invalid', () => {
-    assert.strictEqual(AppLogic.focusReferenceMissing(eaf({ focuser: { counter_valid: false } })), true);
-    assert.strictEqual(AppLogic.focusReferenceMissing(eaf({ focuser: { counter_valid: true } })), false);
-    assert.strictEqual(AppLogic.focusReferenceMissing(eaf({ detected: false, focuser: { counter_valid: false } })), false);
+test('focusReferenceMissing only in the voluntary-disabled state', () => {
+    // counter_valid=false alone is not enough: a power fault also invalidates the
+    // reference but must not recommend the (unavailable) ENABLE recovery.
+    assert.strictEqual(AppLogic.focusReferenceMissing(eaf({ focuser: focuser({ state: 'disabled', enabled: false, counter_valid: false }) })), true);
+    assert.strictEqual(AppLogic.focusReferenceMissing(eaf({ focuser: focuser({ state: 'ready', counter_valid: false }) })), false);
+    assert.strictEqual(AppLogic.focusReferenceMissing(eaf({ power: false, focuser: focuser({ state: 'error', counter_valid: false }) })), false);
+    assert.strictEqual(AppLogic.focusReferenceMissing(eaf({ detected: false, focuser: focuser({ state: 'disabled', enabled: false, counter_valid: false }) })), false);
 });
 
 test('sensorOk keys map to the correct availability conditions', () => {
@@ -648,6 +652,15 @@ test('focuser operational state: connected with power=false', () => {
     });
 });
 
+test('focuser operational state: startup without external power', () => {
+    // The authoritative state=error (from a power loss at startup) drives the
+    // classification; the power rail corroborates it.
+    assertFocuser(eaf({ power: false, focuser: focuser({ state: 'error' }) }), {
+        text: 'Power / driver unavailable — check the 12 V supply', cls: 'status-error', header: 'Power',
+        moveDisabled: true, enableDisabled: false,
+    });
+});
+
 test('focuser operational state: connected with health="power"', () => {
     assertFocuser(eaf({ health: 'power' }), {
         text: 'Power / driver unavailable — check the 12 V supply', cls: 'status-error', header: 'Power',
@@ -662,6 +675,15 @@ test('focuser operational state: startup with unavailable driver', () => {
     });
 });
 
+test('focuser operational state: firmware error state (failed operation)', () => {
+    // A failed operation leaves the motor in state=error; the UI reports the
+    // recoverable power fault and blocks movement.
+    assertFocuser(eaf({ focuser: focuser({ state: 'error', driver_ok: true }) }), {
+        text: 'Power / driver unavailable — check the 12 V supply', cls: 'status-error', header: 'Power',
+        moveDisabled: true, enableDisabled: false,
+    });
+});
+
 test('focuser operational state: latched motor fault', () => {
     assertFocuser(eaf({ health: 'fault' }), {
         text: 'Fault — check the focuser driver', cls: 'status-error', header: 'Fault',
@@ -669,19 +691,27 @@ test('focuser operational state: latched motor fault', () => {
     });
 });
 
+test('focuser operational state: latched fault outranks the authoritative error', () => {
+    // state=error plus a latched fault reports the reboot-only fault, not power.
+    assertFocuser(eaf({ health: 'fault', focuser: focuser({ state: 'error' }) }), {
+        text: 'Fault — check the focuser driver', cls: 'status-error', header: 'Fault',
+        moveDisabled: true, enableDisabled: false,
+    });
+});
+
 test('focuser operational state: disabled motor with valid power', () => {
-    assertFocuser(eaf({ focuser: focuser({ enabled: false, counter_valid: false }) }), {
+    assertFocuser(eaf({ focuser: focuser({ state: 'disabled', enabled: false, counter_valid: false }) }), {
         text: 'Disabled', cls: 'status-warn', header: 'Disabled',
         moveDisabled: true, enableDisabled: false, // ENABLE is legitimately available
     });
 });
 
-test('focuser operational state: invalid position reference blocks movement', () => {
-    // A synthetic "enabled but no reference" state: movement is blocked defensively.
+test('focuser operational state: invalid position reference is not operational OK', () => {
+    // A ready motor with no position reference must not report Ok.
     const st = eaf({ focuser: focuser({ counter_valid: false }) });
-    assert.strictEqual(AppLogic.focuserState(st), 'ok'); // primary state is not a fault
-    assert.strictEqual(AppLogic.focusMoveDisabled(st), true); // but movement is blocked
-    assert.strictEqual(AppLogic.focusEnableDisabled(st), false);
+    assert.strictEqual(AppLogic.focuserState(st), 'reference');
+    assert.strictEqual(AppLogic.focusMoveDisabled(st), true);
+    assert.strictEqual(AppLogic.focusEnableDisabled(st), false); // enabled=true → DISABLE available
 });
 
 test('focuser operational state: power restoration', () => {
@@ -711,13 +741,52 @@ test('focuser operational state: simultaneous motor and thermal faults', () => {
 });
 
 test('focuser ENABLE is blocked while the motor hardware is unavailable', () => {
-    // enabled=false and a power fault → ENABLE must not be offered.
-    const st = eaf({ power: false, health: 'power', focuser: focuser({ enabled: false }) });
+    // enabled=false and the motor in error → ENABLE must not be offered.
+    const st = eaf({ power: false, health: 'power', focuser: focuser({ state: 'error', enabled: false }) });
     assert.strictEqual(AppLogic.focusEnableDisabled(st), true);
-    // DISABLE with valid power → ENABLE is offered (recovery is supported).
-    const disabled = eaf({ focuser: focuser({ enabled: false, counter_valid: false }) });
+    // Voluntary disable with valid power → ENABLE is offered (recovery is supported).
+    const disabled = eaf({ focuser: focuser({ state: 'disabled', enabled: false, counter_valid: false }) });
     assert.strictEqual(AppLogic.focusEnableDisabled(disabled), false);
     // DISABLE remains available even during a fault (enabled=true).
     const faultedEnabled = eaf({ power: false, health: 'power' });
     assert.strictEqual(AppLogic.focusEnableDisabled(faultedEnabled), false);
+});
+
+test('transitional snapshots: ENABLE and reference recovery follow the centralized state', () => {
+    // A transitional snapshot reporting state=disabled together with a fault
+    // signal is not a genuine voluntary disable: ENABLE is not offered and the
+    // ENABLE-based reference-recovery banner is hidden.
+    const cases = [
+        ['power=false', eaf({ power: false, focuser: focuser({ state: 'disabled', enabled: false, counter_valid: false }) })],
+        ['health=power', eaf({ health: 'power', focuser: focuser({ state: 'disabled', enabled: false, counter_valid: false }) })],
+        ['health=fault', eaf({ health: 'fault', focuser: focuser({ state: 'disabled', enabled: false, counter_valid: false }) })],
+        ['driver_ok=false', eaf({ focuser: focuser({ state: 'disabled', enabled: false, driver_ok: false }) })],
+    ];
+    for (const [name, st] of cases) {
+        assert.strictEqual(AppLogic.focusEnableDisabled(st), true, `${name}: ENABLE must be blocked`);
+        assert.strictEqual(AppLogic.focusReferenceMissing(st), false, `${name}: no reference-recovery banner`);
+    }
+});
+
+test('transitional snapshots: genuine voluntary disable offers ENABLE and reference recovery', () => {
+    const st = eaf({ focuser: focuser({ state: 'disabled', enabled: false, counter_valid: false }) });
+    assert.strictEqual(AppLogic.focusEnableDisabled(st), false);
+    assert.strictEqual(AppLogic.focusReferenceMissing(st), true);
+});
+
+test('R05: a failed status acquisition does not keep a stale operational snapshot', async () => {
+    const h = mountAppHarness({
+        EAFStatus: () => Promise.reject(new Error('bridge down')),
+        Status: () => Promise.resolve({}),
+    });
+    const a = h.mount;
+    // Seed an operational snapshot; the next acquisition fails.
+    a.eaf = {
+        detected: true, power: true, health: 'ok',
+        focuser: { counter_steps: 0, counter_valid: true, state: 'ready', is_moving: false, enabled: true, driver_ok: true },
+    };
+    a.fetchEAFStatus();
+    await flush();
+    assert.strictEqual(a.eaf.detected, false, 'a failed acquisition must mark the focuser undetected');
+    assert.strictEqual(AppLogic.focuserState(a.eaf), 'disconnected');
 });

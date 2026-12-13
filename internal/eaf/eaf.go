@@ -21,7 +21,7 @@ import (
 
 // ErrNotConnected is returned when an operation is requested but the serial
 // link to the focuser is down. It is exported so the Alpaca layer maps it to the
-// NotConnected error number (1027).
+// NotConnected error number (1031).
 var ErrNotConnected = errors.New("focuser controller not connected")
 
 // uiFreshness is the UI Status snapshot freshness.
@@ -353,7 +353,7 @@ func (e *EAF) state(maxAge time.Duration) (*eafproto.StateResponse, error) {
 			// snapshot while the session stays valid) from an actual session loss.
 			// Only a session loss is a disconnection (E274). ErrCounterChanged is the
 			// closest existing operational error: readErrorNumber maps it to 1025
-			// (invalid value), not 1027, and — being a plain error, not the firmware's
+			// (invalid value), not 1031, and — being a plain error, not the firmware's
 			// *eafproto.Error{ResultCounterChanged} — it never triggers COUNTER_CHANGED
 			// recovery (isCounterChanged).
 			if e.current(c) && !sessionDead(c) {
