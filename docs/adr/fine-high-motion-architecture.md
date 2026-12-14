@@ -1,15 +1,16 @@
 # D38 — Fine/High motion architecture (MA10)
 
 - **Decision:** Accepted.
-- **Implementation:** CP1 (foundation — physical profile parameters + centralized capability
-  calculation), CP2 (TMC hybrid chopper + finite positioning in High), CP3 (velocity transitions +
-  controlled STOP), CP4 (MOUNT v6 protocol) and CP5 (cleanup + documentation consolidation)
-  implemented and focused-validated in `mount_firmware`.  CP6 (panel/UI/Alpaca integration)
-  implemented in `mount_panel` — CP6.1 MOUNT v6 protocol, CP6.2 gateway/mechanical-capability
-  integration, CP6.3 user interface, CP6.4 Alpaca integration (incl. the Fine/High policy channel
-  on the unified Switch).  CP7 (full regression + physical validation) pending.
-- **Validation:** CP1–CP5 focused host/protocol validation passed; CP6 focused Go and frontend
-  validation passed; full three-profile regression and physical validation pending (owner steps).
+- **Implementation:** CP0–CP7 implemented and owner-accepted.  CP1 (foundation — physical profile
+  parameters + centralized capability calculation), CP2 (TMC hybrid chopper + finite positioning in
+  High), CP3 (velocity transitions + controlled STOP), CP4 (MOUNT v6 protocol), CP5 (cleanup +
+  documentation consolidation), CP6 (panel/UI/Alpaca integration — MOUNT v6 protocol, gateway/
+  mechanical-capability integration, user interface, Alpaca integration incl. the Fine/High policy
+  channel on the unified Switch) and CP7 (full regression + final validation, owner-executed and
+  accepted).
+- **Validation:** Owner-reported final regression and integration testing passed: firmware Host,
+  Proto and CDC; panel Go, Frontend and CDC; Alpaca integration.  Independent review confirmed the
+  implementation against this ADR; no unresolved acceptance blocker remains.
 
 ## Context
 
