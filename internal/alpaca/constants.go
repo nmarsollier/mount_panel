@@ -33,6 +33,6 @@ const (
 // constants) so tests can bind an ephemeral port; the production values are
 // fixed.
 var (
-	Host = "0.0.0.0"
+	Host = "127.0.0.1"
 	Port = 11111
 )
