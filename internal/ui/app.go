@@ -149,6 +149,12 @@ func (a *App) MoveAxisSpeeds() ([]float64, error) {
 	return mount.Get().MoveAxisSpeeds()
 }
 
+// SelectPolicy sets the continuous-motion startup policy (0 = Fine, 1 = High).
+// It changes only the selected policy; it never reconfigures an active session.
+func (a *App) SelectPolicy(policy uint8) error {
+	return mount.Get().SelectPolicy(policy)
+}
+
 // MoveAxisBy moves one axis a relative number of degrees (manual slew).
 func (a *App) MoveAxisBy(axis string, degrees float64) error {
 	return mount.Get().MoveAxisBy(axis, degrees)

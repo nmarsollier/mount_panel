@@ -127,7 +127,7 @@ func newGatedMount(t *testing.T, gateCmd string, lines ...string) (*Mount, *gate
 	return m, p
 }
 
-const gatedState = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000\n"
+const gatedState = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n"
 const gatedConfig = "3,%d,0,3,-100.000000,100.000000,-150.000000,150.000000\n"
 
 // waitRequest waits for the next issued request matching prefix (bounded).

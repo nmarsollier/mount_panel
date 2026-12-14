@@ -8,6 +8,18 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/database"
 )
 
+// Capabilities is the read-only mechanical capability view exposed to the UI:
+// the effective Fine/High velocity ceilings, the nominal angular resolutions and
+// the symmetric acceleration. The firmware is the single mechanical authority;
+// the gateway reports these values verbatim and never computes them.
+type Capabilities struct {
+	FineVelocityDps      float64 `json:"fine_velocity_dps"`
+	HighVelocityDps      float64 `json:"high_velocity_dps"`
+	FineResolutionArcsec float64 `json:"fine_resolution_arcsec"`
+	HighResolutionArcsec float64 `json:"high_resolution_arcsec"`
+	AccelDps2            float64 `json:"accel_dps2"`
+}
+
 // Status is a coherent snapshot of the mount formatted for the UI.
 type Status struct {
 	Name              string `json:"name"`
@@ -22,7 +34,16 @@ type Status struct {
 	IsHome            bool   `json:"is_home"`
 	PositionUncertain bool   `json:"position_uncertain"`
 	MoveAxisActive    bool   `json:"move_axis_active"`
-	Settings          struct {
+	Motion            struct {
+		SelectedPolicy string  `json:"selected_policy"`
+		ActiveConfig   string  `json:"active_config"`
+		RaLimitedDps   float64 `json:"ra_limited_dps"`
+		DecLimitedDps  float64 `json:"dec_limited_dps"`
+		RaExecDps      float64 `json:"ra_exec_dps"`
+		DecExecDps     float64 `json:"dec_exec_dps"`
+	} `json:"motion"`
+	Capabilities Capabilities `json:"capabilities"`
+	Settings     struct {
 		Lat       float64 `json:"lat"`
 		Lon       float64 `json:"lon"`
 		Elevation float64 `json:"elevation"`
@@ -75,6 +96,18 @@ func (m *Mount) Status() Status {
 	st.Settings.Elevation = m.SiteElevation()
 	st.Time = m.UTCDate()
 
+	// Effective capabilities are session-lifetime firmware observations, reported
+	// verbatim whenever the mount is connected (read-only, never computed locally).
+	if cap.caps != nil {
+		st.Capabilities = Capabilities{
+			FineVelocityDps:      cap.caps.Caps.FineVelocityDps,
+			HighVelocityDps:      cap.caps.Caps.HighVelocityDps,
+			FineResolutionArcsec: cap.caps.Caps.FineResolutionArcsec,
+			HighResolutionArcsec: cap.caps.Caps.HighResolutionArcsec,
+			AccelDps2:            cap.caps.Caps.AccelDps2,
+		}
+	}
+
 	// LST is gateway-computed from the site + host clock. An unconfigured site shows
 	// a placeholder, never a fabricated zero-longitude LST.
 	if m.siteConfigured() {
@@ -101,6 +134,12 @@ func (m *Mount) Status() Status {
 		st.IsHome = s.AtHome
 		st.PositionUncertain = s.PositionUncertain
 		st.MoveAxisActive = s.MoveAxisRaActive || s.MoveAxisDecActive
+		st.Motion.SelectedPolicy = s.SelectedPolicy
+		st.Motion.ActiveConfig = s.ActiveConfig
+		st.Motion.RaLimitedDps = s.RaLimitedDps
+		st.Motion.DecLimitedDps = s.DecLimitedDps
+		st.Motion.RaExecDps = s.RaExecDps
+		st.Motion.DecExecDps = s.DecExecDps
 		if trackingState(s) {
 			st.Tracking = trackingModeName(m.SelectedTrackingRate())
 		}

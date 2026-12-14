@@ -18,11 +18,12 @@ type CapabilitiesResponse struct {
 	Caps            MountCaps
 }
 
-// MountCaps is the 16-field mechanical capability contract (D31 + MOUNT v5): geometry,
-// the RA reference offset, the physical and default limits, the velocity/acceleration
-// ceilings, and the static effective manual (MoveAxis) capability. Gear ratio, full-step
-// angle, canonical resolution, MRES, chopper, pulse budget and speed tables are
-// deliberately absent.
+// MountCaps is the 16-field mechanical capability contract (MOUNT v6): geometry,
+// the RA reference offset, the physical and default limits, the effective Fine/High
+// velocity ceilings and resolutions, and the derived symmetric acceleration. Gear
+// ratio, full-step angle, canonical resolution, MRES, chopper, pulse budget and
+// speed tables are deliberately absent; the firmware is the single mechanical
+// authority and the gateway consumes its results.
 type MountCaps struct {
 	Geometry             string
 	RaReferenceOffsetDeg float64
@@ -34,11 +35,11 @@ type MountCaps struct {
 	RaDefMax             float64
 	DecDefMin            float64
 	DecDefMax            float64
-	MaxSlewDps           float64
-	MaxContinuousDps     float64
+	FineVelocityDps      float64
+	HighVelocityDps      float64
+	FineResolutionArcsec float64
+	HighResolutionArcsec float64
 	AccelDps2            float64
-	DecelDps2            float64
-	MaxManualDps         float64
 }
 
 // Caps asks the mount for its static capabilities.
@@ -74,20 +75,12 @@ func (c *Client) parseCaps(resp *proto.CSVResponse) (any, error) {
 			RaDefMax:             ps.Float(f[8], "ra_def_max"),
 			DecDefMin:            ps.Float(f[9], "dec_def_min"),
 			DecDefMax:            ps.Float(f[10], "dec_def_max"),
-			MaxSlewDps:           ps.nonNegative(f[11], "max_slew_dps"),
-			MaxContinuousDps:     ps.nonNegative(f[12], "max_continuous_dps"),
-			AccelDps2:            ps.positive(f[13], "accel_dps2"),
-			DecelDps2:            ps.positive(f[14], "decel_dps2"),
-			MaxManualDps:         ps.nonNegative(f[15], "max_manual_dps"),
+			FineVelocityDps:      ps.nonNegative(f[11], "fine_velocity_dps"),
+			HighVelocityDps:      ps.nonNegative(f[12], "high_velocity_dps"),
+			FineResolutionArcsec: ps.positive(f[13], "fine_resolution_arcsec"),
+			HighResolutionArcsec: ps.positive(f[14], "high_resolution_arcsec"),
+			AccelDps2:            ps.positive(f[15], "accel_dps2"),
 		},
-	}
-	/* The static effective manual capability is derived by the firmware as
-	 * min(max_manual_dps, max_continuous_dps, pulse budget), so it can never exceed the
-	 * continuous ceiling; a report that violates this is inconsistent, never silently
-	 * clamped. */
-	if caps.Caps.MaxManualDps > caps.Caps.MaxContinuousDps {
-		ps.Fail("max_manual_dps %v exceeds max_continuous_dps %v",
-			caps.Caps.MaxManualDps, caps.Caps.MaxContinuousDps)
 	}
 	if ps.Err() != nil {
 		return nil, ps.Err()

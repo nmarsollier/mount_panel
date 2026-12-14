@@ -54,6 +54,7 @@ from existing evidence. "Accepted" ≠ "implemented" ≠ "validated".
 | D35 | Precision (position 6 / velocity 9 / accel 6 / duration ms) | [numeric-precision](numeric-precision.md#d35) | Accepted | Implemented | Host + CDC |
 | D36 | Minimal result codes | [result-codes](result-codes.md#d36) | Accepted | Implemented | Host + CDC |
 | D37 | MOUNT protocol 2 → 3; accessories unchanged | [command-catalog-and-version](command-catalog-and-version.md#d37) | Accepted | Implemented | Host + CDC |
+| D38 | Fine/High motion architecture (MA10) | [fine-high-motion-architecture](fine-high-motion-architecture.md#d38) | Accepted | CP1 implemented | CP1 focused host |
 
 The 14 records group closely related decisions; each D-id remains individually
 identifiable and traceable within its record via the `#dnn` anchor above.

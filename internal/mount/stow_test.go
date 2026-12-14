@@ -19,11 +19,11 @@ func stowCaps(deviceID string) *mountproto.CapabilitiesResponse {
 	return c
 }
 
-// stowState builds an 18-field STATE response with the given request id, state
+// stowState builds an 24-field STATE response with the given request id, state
 // enum, mechanical position and the movement/uncertainty flags the STOW admission
 // tests need.
 func stowState(id, state int, raDeg, decDeg float64, tracked, moveRA, moveDec, pulseRA, pulseDec, uncertain int) string {
-	return fmt.Sprintf("2,%d,0,%d,%.6f,%.6f,%d,%d,%d,%d,%d,0,%d,1,0,0,0,3,9999,0.000000000,0.000000000\n",
+	return fmt.Sprintf("2,%d,0,%d,%.6f,%.6f,%d,%d,%d,%d,%d,0,%d,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n",
 		id, state, raDeg, decDeg, tracked, moveRA, moveDec, pulseRA, pulseDec, uncertain)
 }
 
@@ -133,8 +133,8 @@ func TestSetStowRejectsEmptyIdentity(t *testing.T) {
 func TestGoToStowFromParked(t *testing.T) {
 	p := newScriptedPort(
 		stowState(1, 3, 0, 0, 0, 0, 0, 0, 0, 0), // parked
-		"16,2,0\n", // UNPARK
-		"5,3,0\n",  // SLEW_TO
+		"16,2,0\n",                              // UNPARK
+		"5,3,0\n",                               // SLEW_TO
 	)
 	m := newStowMount(t, p, "H300")
 	preStore(m, "H300", 10.0, 20.0)
@@ -151,8 +151,8 @@ func TestGoToStowFromParked(t *testing.T) {
 func TestGoToStowFromTracking(t *testing.T) {
 	p := newScriptedPort(
 		stowState(1, 2, 0, 0, 1, 0, 0, 0, 0, 0), // maintained tracking
-		"8,2,0\n", // TRACKING_STOP
-		"5,3,0\n", // SLEW_TO
+		"8,2,0\n",                               // TRACKING_STOP
+		"5,3,0\n",                               // SLEW_TO
 	)
 	m := newStowMount(t, p, "H300")
 	preStore(m, "H300", 5.0, -5.0)
@@ -414,8 +414,8 @@ func TestSiteUpdatePreservesStow(t *testing.T) {
 func TestGoToStowUnparkThenSlewFailure(t *testing.T) {
 	p := newScriptedPort(
 		stowState(1, 3, 0, 0, 0, 0, 0, 0, 0, 0), // parked
-		"16,2,0\n", // UNPARK succeeds
-		"5,3,11\n", // SLEW_TO → INVALID_STATE
+		"16,2,0\n",                              // UNPARK succeeds
+		"5,3,11\n",                              // SLEW_TO → INVALID_STATE
 	)
 	m := newStowMount(t, p, "H300")
 	preStore(m, "H300", 10.0, 20.0)
@@ -434,8 +434,8 @@ func TestGoToStowUnparkThenSlewFailure(t *testing.T) {
 func TestGoToStowTrackingStopThenSlewFailure(t *testing.T) {
 	p := newScriptedPort(
 		stowState(1, 2, 0, 0, 1, 0, 0, 0, 0, 0), // maintained tracking
-		"8,2,0\n", // TRACKING_STOP succeeds
-		"5,3,11\n", // SLEW_TO → INVALID_STATE
+		"8,2,0\n",                               // TRACKING_STOP succeeds
+		"5,3,11\n",                              // SLEW_TO → INVALID_STATE
 	)
 	m := newStowMount(t, p, "H300")
 	preStore(m, "H300", 10.0, 20.0)

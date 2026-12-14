@@ -11,36 +11,36 @@ import (
 // geometry_test.go, with tight float64 tolerances for pure mathematical equivalence.
 
 // h300Slew / bftSlew are test fixtures for the two profile slew capabilities
-// (speed / accel / decel). They are explicit test data, not duplicated profile
-// constants in production code.
+// (speed / symmetric acceleration). They are explicit test data, not duplicated
+// profile constants in production code.
 var (
-	h300Slew = SlewPlan{SpeedDps: 6.0, AccelDps2: 2.0, DecelDps2: 2.0} // H300
-	bftSlew  = SlewPlan{SpeedDps: 4.0, AccelDps2: 2.0, DecelDps2: 2.0} // BFT
-	// noAdv disables arrival compensation (zero speed) while keeping physically valid
-	// accel/decel. This is distinct from zero accel/decel, which is impossible.
-	noAdv = SlewPlan{SpeedDps: 0.0, AccelDps2: 2.0, DecelDps2: 2.0}
+	h300Slew = SlewPlan{SpeedDps: 6.0, AccelDps2: 2.0} // H300
+	bftSlew  = SlewPlan{SpeedDps: 4.0, AccelDps2: 2.0} // BFT
+	// noAdv disables arrival compensation (zero speed) while keeping a physically
+	// valid acceleration. This is distinct from zero acceleration, which is impossible.
+	noAdv = SlewPlan{SpeedDps: 0.0, AccelDps2: 2.0}
 )
 
 func TestSlewDuration(t *testing.T) {
-	plan := SlewPlan{SpeedDps: 0.8, AccelDps2: 2.0, DecelDps2: 2.0}
-	// Trapezoid: t = v/a + (d - v²/(2a) - v²/(2b))/v + v/b = 0.4 + 4.68/0.8 + 0.4 = 6.65.
+	plan := SlewPlan{SpeedDps: 0.8, AccelDps2: 2.0}
+	// Trapezoid: t = d/v + v/a = 5/0.8 + 0.8/2 = 6.25 + 0.4 = 6.65.
 	if got := slewDuration(plan, 5.0); math.Abs(got-6.65) > 1e-9 {
 		t.Errorf("trapezoid duration = %v, want 6.65", got)
 	}
 	if got := slewDuration(plan, 0.0); got != 0 {
 		t.Errorf("zero distance duration = %v, want 0", got)
 	}
-	if got := slewDuration(SlewPlan{SpeedDps: 0, AccelDps2: 2, DecelDps2: 2}, 5.0); got != 0 {
+	if got := slewDuration(SlewPlan{SpeedDps: 0, AccelDps2: 2}, 5.0); got != 0 {
 		t.Errorf("zero speed duration = %v, want 0", got)
 	}
-	// Triangle: distance below the trapezoid threshold (d < v²/a = 0.32).
-	// peak = sqrt(2·d·a·b/(a+b)) = sqrt(0.32) ≈ 0.5657; t = peak/a + peak/b ≈ 0.5657.
+	// Triangle: distance below the critical distance (d < v²/a = 0.32).
+	// T = 2·sqrt(d/a) = 2·sqrt(0.08) ≈ 0.5657.
 	if got := slewDuration(plan, 0.16); math.Abs(got-0.5657) > 1e-3 {
 		t.Errorf("triangle duration = %v, want ~0.5657", got)
 	}
-	// Transition point d = v²/a = 0.32: trapezoid with no cruise = v/a + v/b = 0.8.
+	// Critical distance d = v²/a = 0.32: trapezoid with no cruise = v/a + v/a = 0.8.
 	if got := slewDuration(plan, 0.32); math.Abs(got-0.8) > 1e-9 {
-		t.Errorf("transition duration = %v, want 0.8", got)
+		t.Errorf("critical-distance duration = %v, want 0.8", got)
 	}
 	// Negative / invalid inputs → NaN.
 	for _, d := range []float64{-1.0, math.NaN(), math.Inf(1)} {
@@ -48,16 +48,8 @@ func TestSlewDuration(t *testing.T) {
 			t.Errorf("invalid distance %v: duration = %v, want NaN", d, got)
 		}
 	}
-	if got := slewDuration(SlewPlan{SpeedDps: 1, AccelDps2: 0, DecelDps2: 2}, 5.0); !math.IsNaN(got) {
+	if got := slewDuration(SlewPlan{SpeedDps: 1, AccelDps2: 0}, 5.0); !math.IsNaN(got) {
 		t.Errorf("zero accel duration = %v, want NaN", got)
-	}
-}
-
-func TestSlewDurationAsymmetric(t *testing.T) {
-	// Asymmetric accel/decel: d=10, v=2, a=2, b=4.
-	// dAccel = 4/4 = 1, dDecel = 4/8 = 0.5; t = 1 + (10−1.5)/2 + 0.5 = 5.75.
-	if got := slewDuration(SlewPlan{SpeedDps: 2, AccelDps2: 2, DecelDps2: 4}, 10.0); math.Abs(got-5.75) > 1e-9 {
-		t.Errorf("asymmetric duration = %v, want 5.75", got)
 	}
 }
 
@@ -215,10 +207,9 @@ func TestForkReverseRejectsInvalidPlan(t *testing.T) {
 	eq := EquatorialCoordinates{RaHours: geoHAtoRA(0), DecDeg: -30}
 	current := AxisCoordinates{RaAxisDeg: 0, DecAxisDeg: 0}
 	for _, plan := range []SlewPlan{
-		{SpeedDps: -1, AccelDps2: 2, DecelDps2: 2},
-		{SpeedDps: 1, AccelDps2: 0, DecelDps2: 2},
-		{SpeedDps: 1, AccelDps2: 2, DecelDps2: 0},
-		{SpeedDps: math.NaN(), AccelDps2: 2, DecelDps2: 2},
+		{SpeedDps: -1, AccelDps2: 2},
+		{SpeedDps: 1, AccelDps2: 0},
+		{SpeedDps: math.NaN(), AccelDps2: 2},
 	} {
 		if _, ok := forkEquatorialToAxis(ctx, eq, current, plan); ok {
 			t.Errorf("invalid plan %+v must reject", plan)
@@ -299,10 +290,9 @@ func TestGermanPlanRejectsInvalidPlan(t *testing.T) {
 	eq := EquatorialCoordinates{RaHours: geoHAtoRA(0), DecDeg: -30}
 	current := AxisCoordinates{RaAxisDeg: 0, DecAxisDeg: 60}
 	for _, plan := range []SlewPlan{
-		{SpeedDps: -1, AccelDps2: 2, DecelDps2: 2},
-		{SpeedDps: 1, AccelDps2: 0, DecelDps2: 2},
-		{SpeedDps: 1, AccelDps2: 2, DecelDps2: 0},
-		{SpeedDps: math.NaN(), AccelDps2: 2, DecelDps2: 2},
+		{SpeedDps: -1, AccelDps2: 2},
+		{SpeedDps: 1, AccelDps2: 0},
+		{SpeedDps: math.NaN(), AccelDps2: 2},
 	} {
 		if _, ok := germanPlanGoto(ctx, geoRefOffset, eq, current, pierSideAuto, plan); ok {
 			t.Errorf("invalid plan %+v must reject", plan)

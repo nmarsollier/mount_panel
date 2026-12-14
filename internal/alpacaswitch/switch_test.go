@@ -21,6 +21,8 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/eafproto"
 	"github.com/nmarsollier/mount_panel/internal/fan"
 	"github.com/nmarsollier/mount_panel/internal/fanproto"
+	"github.com/nmarsollier/mount_panel/internal/mount"
+	"github.com/nmarsollier/mount_panel/internal/mountproto"
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
@@ -120,6 +122,35 @@ func setAmbForSwitch(t *testing.T, envLine string) *scriptedPort {
 	return p
 }
 
+// setMountForSwitch installs a mount singleton over a scripted port serving the
+// given response (STATE for reads, SELECT_CONFIG for writes), for the Fine/High
+// policy channel.
+func setMountForSwitch(t *testing.T, line string) *scriptedPort {
+	t.Helper()
+	p := newScriptedPort(line)
+	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	t.Cleanup(func() { c.Close() })
+	prev := mount.Get()
+	mount.SetInstance(mount.NewForTest(c, 9999, true, nil))
+	t.Cleanup(func() { mount.SetInstance(prev) })
+	return p
+}
+
+// mountStateLine builds a 24-field STATE (rest, boot 9999) with the given
+// selected_policy (0=Fine, 1=High) and active_config none (2).
+func mountStateLine(policy int) string {
+	return fmt.Sprintf("2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000,%d,2,0.000000000,0.000000000,0.000000000,0.000000000\n", policy)
+}
+
+// setNoMount installs a disconnected mount singleton so the Fine/High policy
+// channel reports unavailable (not connected) instead of crashing on a nil model.
+func setNoMount(t *testing.T) {
+	t.Helper()
+	prev := mount.Get()
+	mount.SetInstance(mount.NewForTest(nil, 0, true, nil))
+	t.Cleanup(func() { mount.SetInstance(prev) })
+}
+
 // runHandler drives h with the given params and returns the parsed envelope.
 // GET params travel in the query string; PUT params in the URL-encoded form body.
 func runHandler(t *testing.T, method, query string, h gin.HandlerFunc) alpaca.Response {
@@ -163,20 +194,21 @@ func connectSwitch(t *testing.T) {
 // ── Static inventory ────────────────────────────────────────────────────────
 
 func TestSwitchStaticInventory(t *testing.T) {
-	if maxSwitch != 7 {
-		t.Fatalf("maxSwitch = %d, want 7", maxSwitch)
+	if maxSwitch != 8 {
+		t.Fatalf("maxSwitch = %d, want 8", maxSwitch)
 	}
 	names := map[int]string{
 		0: "Fan Mode", 1: "Manual Fan Speed", 2: "Fan RPM", 3: "Mirror Temperature",
 		4: "Ambient Temperature", 5: "Focuser Temperature", 6: "Focuser Enable",
+		7: "High Motion Policy",
 	}
 	for id, name := range names {
 		if switchName(id) != name {
 			t.Errorf("switchName(%d) = %q, want %q", id, switchName(id), name)
 		}
 	}
-	// Writable channels are the three controls; the sensor channels are read-only.
-	for id, writable := range map[int]bool{0: true, 1: true, 2: false, 3: false, 4: false, 5: false, 6: true} {
+	// Writable channels are the four controls; the sensor channels are read-only.
+	for id, writable := range map[int]bool{0: true, 1: true, 2: false, 3: false, 4: false, 5: false, 6: true, 7: true} {
 		r := runHandler(t, "GET", fmt.Sprintf("Id=%d", id), getCanWrite)
 		if r.ErrorNumber != 0 {
 			t.Fatalf("CanWrite(%d) ErrorNumber=%d", id, r.ErrorNumber)
@@ -193,6 +225,11 @@ func TestSwitchStaticInventory(t *testing.T) {
 	max6, err6 := switchMax(6)
 	if switchMin(6) != 0 || err6 != nil || max6 != 1 || switchStep(6) != 1 {
 		t.Errorf("enable bounds = [%v,%v] step %v", switchMin(6), max6, switchStep(6))
+	}
+	// The Fine/High policy channel is a boolean 0..1 control.
+	max7, err7 := switchMax(switchHighPolicy)
+	if switchMin(switchHighPolicy) != 0 || err7 != nil || max7 != 1 || switchStep(switchHighPolicy) != 1 {
+		t.Errorf("policy bounds = [%v,%v] step %v", switchMin(switchHighPolicy), max7, switchStep(switchHighPolicy))
 	}
 	// The manual-speed range is the static percent contract (1..100), independent
 	// of provider connection (ALP29).
@@ -226,9 +263,9 @@ func TestFanModeNameValue(t *testing.T) {
 
 func TestSwitchInvalidID(t *testing.T) {
 	connectSwitch(t)
-	r := runHandler(t, "GET", "Id=7", getSwitchValue)
+	r := runHandler(t, "GET", "Id=8", getSwitchValue)
 	if r.ErrorNumber != alpaca.ErrInvalidValue {
-		t.Fatalf("id 7 ErrorNumber=%d, want %d", r.ErrorNumber, alpaca.ErrInvalidValue)
+		t.Fatalf("id 8 ErrorNumber=%d, want %d", r.ErrorNumber, alpaca.ErrInvalidValue)
 	}
 	r = runHandler(t, "GET", "Id=-1", getSwitchValue)
 	if r.ErrorNumber != alpaca.ErrInvalidValue {
@@ -599,7 +636,7 @@ func TestSwitchProviderIndependence(t *testing.T) {
 		t.Fatalf("enable ErrorNumber=%d, want %d", r.ErrorNumber, alpaca.ErrNotConnected)
 	}
 	// The inventory is unchanged by provider availability.
-	if maxSwitch != 7 {
+	if maxSwitch != 8 {
 		t.Fatalf("maxSwitch changed to %d", maxSwitch)
 	}
 }
@@ -607,9 +644,9 @@ func TestSwitchProviderIndependence(t *testing.T) {
 // ── Async identifier validation (ALP28) ─────────────────────────────────────
 
 func TestSwitchAsyncIdentifierValidation(t *testing.T) {
-	r := runHandler(t, "GET", "Id=7", getCanAsync)
+	r := runHandler(t, "GET", "Id=8", getCanAsync)
 	if r.ErrorNumber != alpaca.ErrInvalidValue {
-		t.Fatalf("CanAsync(7) ErrorNumber=%d, want %d", r.ErrorNumber, alpaca.ErrInvalidValue)
+		t.Fatalf("CanAsync(8) ErrorNumber=%d, want %d", r.ErrorNumber, alpaca.ErrInvalidValue)
 	}
 	r = runHandler(t, "GET", "Id=0", getCanAsync)
 	if r.ErrorNumber != 0 || string(r.Value) != "false" {
@@ -633,6 +670,7 @@ func TestSwitchDeviceState(t *testing.T) {
 	scriptedFan(t, "2,1,0,0,2,1,50,50,1200,1,20.00,1,0,0,0\n")
 	setEAFForSwitch(t, "2,1,0,0,0,100000,1,1,1,1,0,0,1,20.50,0\n")
 	setAmbForSwitch(t, "3,1,0,0,1,21.50,45.00,10.00\n")
+	setNoMount(t)
 
 	r := runHandler(t, "GET", "", getDeviceState)
 	if r.ErrorNumber != 0 {
@@ -786,6 +824,7 @@ func TestSwitchDeviceStatePartialAvailability(t *testing.T) {
 	prevAmb := amb.Get()
 	amb.SetInstance(amb.NewForTest(nil, 0))
 	t.Cleanup(func() { amb.SetInstance(prevAmb) })
+	setNoMount(t)
 
 	r := runHandler(t, "GET", "", getDeviceState)
 	if r.ErrorNumber != 0 {
@@ -817,9 +856,10 @@ func TestSwitchAllProvidersUnavailable(t *testing.T) {
 	prevAmb := amb.Get()
 	amb.SetInstance(amb.NewForTest(nil, 0))
 	t.Cleanup(func() { amb.SetInstance(prevAmb) })
+	setNoMount(t)
 
-	if maxSwitch != 7 {
-		t.Fatalf("maxSwitch = %d, want 7", maxSwitch)
+	if maxSwitch != 8 {
+		t.Fatalf("maxSwitch = %d, want 8", maxSwitch)
 	}
 	for id := 0; id < maxSwitch; id++ {
 		if switchName(id) == "" {
@@ -842,22 +882,22 @@ func TestSwitchInvalidIDAllMembers(t *testing.T) {
 		query   string
 		handler gin.HandlerFunc
 	}{
-		{"getSwitch", "GET", "Id=7", getSwitch},
-		{"getSwitchValue", "GET", "Id=7", getSwitchValue},
-		{"getCanWrite", "GET", "Id=7", getCanWrite},
-		{"getSwitchName", "GET", "Id=7", getSwitchName},
-		{"getSwitchDescription", "GET", "Id=7", getSwitchDescription},
-		{"setSwitchName", "PUT", "Id=7&Name=X", setSwitchName},
-		{"getMinSwitchValue", "GET", "Id=7", getMinSwitchValue},
-		{"getMaxSwitchValue", "GET", "Id=7", getMaxSwitchValue},
-		{"getSwitchStep", "GET", "Id=7", getSwitchStep},
-		{"setSwitch", "PUT", "Id=7&State=true", setSwitch},
-		{"setSwitchValue", "PUT", "Id=7&Value=1", setSwitchValue},
-		{"getCanAsync", "GET", "Id=7", getCanAsync},
-		{"setAsync", "PUT", "Id=7&State=true", setAsync},
-		{"setAsyncValue", "PUT", "Id=7&Value=1", setAsyncValue},
-		{"getStateChangeComplete", "GET", "Id=7", getStateChangeComplete},
-		{"cancelAsync", "PUT", "Id=7", cancelAsync},
+		{"getSwitch", "GET", "Id=8", getSwitch},
+		{"getSwitchValue", "GET", "Id=8", getSwitchValue},
+		{"getCanWrite", "GET", "Id=8", getCanWrite},
+		{"getSwitchName", "GET", "Id=8", getSwitchName},
+		{"getSwitchDescription", "GET", "Id=8", getSwitchDescription},
+		{"setSwitchName", "PUT", "Id=8&Name=X", setSwitchName},
+		{"getMinSwitchValue", "GET", "Id=8", getMinSwitchValue},
+		{"getMaxSwitchValue", "GET", "Id=8", getMaxSwitchValue},
+		{"getSwitchStep", "GET", "Id=8", getSwitchStep},
+		{"setSwitch", "PUT", "Id=8&State=true", setSwitch},
+		{"setSwitchValue", "PUT", "Id=8&Value=1", setSwitchValue},
+		{"getCanAsync", "GET", "Id=8", getCanAsync},
+		{"setAsync", "PUT", "Id=8&State=true", setAsync},
+		{"setAsyncValue", "PUT", "Id=8&Value=1", setAsyncValue},
+		{"getStateChangeComplete", "GET", "Id=8", getStateChangeComplete},
+		{"cancelAsync", "PUT", "Id=8", cancelAsync},
 	}
 	for _, m := range members {
 		t.Run(m.name, func(t *testing.T) {
@@ -992,6 +1032,7 @@ func TestSwitchDeviceStateTimeStamp(t *testing.T) {
 	scriptedFan(t, "2,1,0,0,2,1,50,50,1200,1,20.00,1,0,0,0\n")
 	setEAFForSwitch(t, "2,1,0,0,0,100000,1,1,1,1,0,0,1,20.50,0\n")
 	setAmbForSwitch(t, "3,1,0,0,1,21.50,45.00,10.00\n")
+	setNoMount(t)
 	r := runHandler(t, "GET", "", getDeviceState)
 	if r.ErrorNumber != 0 {
 		t.Fatalf("ErrorNumber=%d, want 0", r.ErrorNumber)
@@ -1073,5 +1114,104 @@ func TestSwitchOperationsRequireConnection(t *testing.T) {
 	}
 	if r := runHandler(t, "GET", "", getDeviceState); r.ErrorNumber != alpaca.ErrNotConnected {
 		t.Errorf("devicestate ErrorNumber=%d, want %d (Not Connected)", r.ErrorNumber, alpaca.ErrNotConnected)
+	}
+}
+
+// ── Fine/High motion policy channel (MOUNT v6) ─────────────────────────────
+
+func TestSwitchHighPolicyReadback(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		policy int
+		want   float64
+		wantB  string
+	}{
+		{"fine", 0, 0, "false"},
+		{"high", 1, 1, "true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setMountForSwitch(t, mountStateLine(tc.policy))
+			connectSwitch(t)
+
+			r := runHandler(t, "GET", "Id=7", getSwitchValue)
+			if r.ErrorNumber != 0 || floatValue(t, r.Value) != tc.want {
+				t.Fatalf("value ErrorNumber=%d value=%s, want %v", r.ErrorNumber, r.Value, tc.want)
+			}
+			rb := runHandler(t, "GET", "Id=7", getSwitch)
+			if rb.ErrorNumber != 0 || string(rb.Value) != tc.wantB {
+				t.Fatalf("bool ErrorNumber=%d value=%s, want %s", rb.ErrorNumber, rb.Value, tc.wantB)
+			}
+		})
+	}
+}
+
+func TestSwitchSetHighPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"fine", "0", "18,1,0\n"},
+		{"high", "1", "18,1,1\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := setMountForSwitch(t, "18,1,0\n")
+			connectSwitch(t)
+			r := runHandler(t, "PUT", "Id=7&Value="+tc.value, setSwitchValue)
+			if r.ErrorNumber != 0 {
+				t.Fatalf("write ErrorNumber=%d", r.ErrorNumber)
+			}
+			if got := string(p.writtenBytes()); got != tc.want {
+				t.Fatalf("wire = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSwitchSetHighPolicyBoolean(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state string
+		want  string
+	}{
+		{"fine", "false", "18,1,0\n"},
+		{"high", "true", "18,1,1\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := setMountForSwitch(t, "18,1,0\n")
+			connectSwitch(t)
+			r := runHandler(t, "PUT", "Id=7&State="+tc.state, setSwitch)
+			if r.ErrorNumber != 0 {
+				t.Fatalf("write ErrorNumber=%d", r.ErrorNumber)
+			}
+			if got := string(p.writtenBytes()); got != tc.want {
+				t.Fatalf("wire = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSwitchSetHighPolicyRejectsInvalid(t *testing.T) {
+	setMountForSwitch(t, "18,1,0\n")
+	connectSwitch(t)
+	for _, v := range []string{"2", "-1", "1.5"} {
+		r := runHandler(t, "PUT", "Id=7&Value="+v, setSwitchValue)
+		if r.ErrorNumber != alpaca.ErrInvalidValue {
+			t.Errorf("Value=%s ErrorNumber=%d, want InvalidValue", v, r.ErrorNumber)
+		}
+	}
+}
+
+func TestSwitchHighPolicyDisconnected(t *testing.T) {
+	prev := mount.Get()
+	mount.SetInstance(mount.NewForTest(nil, 0, true, nil))
+	t.Cleanup(func() { mount.SetInstance(prev) })
+	connectSwitch(t)
+
+	if r := runHandler(t, "GET", "Id=7", getSwitchValue); r.ErrorNumber != alpaca.ErrNotConnected {
+		t.Errorf("read ErrorNumber=%d, want NotConnected", r.ErrorNumber)
+	}
+	if r := runHandler(t, "PUT", "Id=7&Value=1", setSwitchValue); r.ErrorNumber != alpaca.ErrNotConnected {
+		t.Errorf("write ErrorNumber=%d, want NotConnected", r.ErrorNumber)
 	}
 }

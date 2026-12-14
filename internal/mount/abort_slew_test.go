@@ -9,11 +9,11 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-// stateRespFlags builds a 21-field STATE with an explicit execution state,
+// stateRespFlags builds a 27-field STATE with an explicit execution state,
 // maintained flag, per-axis component flags, position_uncertain, power,
 // operation_id and termination_reason.
 func stateRespFlags(id, state, maintained, moveRa, moveDec, pgRa, pgDec, posUncertain, power, opID, term int) string {
-	return fmt.Sprintf("2,%d,0,%d,12.500000,-33.000000,%d,%d,%d,%d,%d,0,%d,%d,%d,0,%d,3,9999,0.000000000,0.000000000\n",
+	return fmt.Sprintf("2,%d,0,%d,12.500000,-33.000000,%d,%d,%d,%d,%d,0,%d,%d,%d,0,%d,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n",
 		id, state, maintained, moveRa, moveDec, pgRa, pgDec, posUncertain, power, opID, term)
 }
 

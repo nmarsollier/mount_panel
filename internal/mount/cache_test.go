@@ -99,11 +99,11 @@ func configReads(p *scriptedPort) int {
 	return n
 }
 
-// stateResp builds an 18-field STATE response with the given request id, state,
+// stateResp builds an 24-field STATE response with the given request id, state,
 // tracking_maintained and config_rev (boot 9999). ra_deg/dec_deg are fixed
 // mechanical positions (12.5 / -33.0).
 func stateResp(id, state, maintained, configRev int) string {
-	return fmt.Sprintf("2,%d,0,%d,12.500000,-33.000000,%d,0,0,0,0,0,0,1,0,0,0,%d,9999,0.000000000,0.000000000\n",
+	return fmt.Sprintf("2,%d,0,%d,12.500000,-33.000000,%d,0,0,0,0,0,0,1,0,0,0,%d,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n",
 		id, state, maintained, configRev)
 }
 
@@ -279,7 +279,7 @@ func TestConcurrentStateCoalescing(t *testing.T) {
 // TestCapsSessionReuse verifies capabilities are read once and reused for the
 // session, with no repeated CAPS round trips.
 func TestCapsSessionReuse(t *testing.T) {
-	capsBase := "1,1,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000,2.500000000,2.000000,2.000000,2.000000000\n"
+	capsBase := "1,1,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,1.600000000,2.000000000,0.337500,2.700000,5.000000\n"
 	p := newScriptedPort(capsBase)
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })

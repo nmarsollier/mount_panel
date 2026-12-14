@@ -6,9 +6,10 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-// StateResponse is a coherent 18-field snapshot of the whole mount (D32). It is a
-// single firmware observation: executed mechanical positions, the component
-// indicators, the lifecycle tuple and the reference velocities. No astronomical
+// StateResponse is a coherent 24-field snapshot of the whole mount (MOUNT v6). It
+// is a single firmware observation: executed mechanical positions, the component
+// indicators, the lifecycle tuple, the commanded/limited/executed velocities and
+// the Fine/High selected policy and active configuration. No astronomical
 // coordinates, canonical steps or MRES are exposed.
 type StateResponse struct {
 	State                string
@@ -29,6 +30,12 @@ type StateResponse struct {
 	BootID               uint32
 	RaVelocityDps        float64
 	DecVelocityDps       float64
+	SelectedPolicy       string
+	ActiveConfig         string
+	RaLimitedDps         float64
+	DecLimitedDps        float64
+	RaExecDps            float64
+	DecExecDps           float64
 }
 
 // State asks the mount for a coherent snapshot.
@@ -64,6 +71,12 @@ func (c *Client) parseState(resp *proto.CSVResponse) (any, error) {
 		BootID:               ps.U32(f[15], "boot_id"),
 		RaVelocityDps:        ps.Float(f[16], "ra_velocity_dps"),
 		DecVelocityDps:       ps.Float(f[17], "dec_velocity_dps"),
+		SelectedPolicy:       ps.Enum(f[18], policyNames, "selected_policy"),
+		ActiveConfig:         ps.Enum(f[19], activeConfigNames, "active_config"),
+		RaLimitedDps:         ps.Float(f[20], "ra_limited_dps"),
+		DecLimitedDps:        ps.Float(f[21], "dec_limited_dps"),
+		RaExecDps:            ps.Float(f[22], "ra_exec_dps"),
+		DecExecDps:           ps.Float(f[23], "dec_exec_dps"),
 	}
 	if ps.Err() != nil {
 		return nil, ps.Err()

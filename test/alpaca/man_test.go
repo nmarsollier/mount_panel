@@ -63,6 +63,33 @@ func move(t *testing.T, c *Client, axis int, rate float64) {
 	c.putOK(t, "moveaxis", url.Values{"Axis": {uitoa(uint32(axis))}, "Rate": {fs(rate)}}, nil)
 }
 
+// moveAxisMax reads the advertised continuous MoveAxis maximum (the effective High
+// velocity) from AxisRates. It is the firmware-reported capability — never a
+// hardcoded profile constant — used by the MoveAxis admission tests.
+func moveAxisMax(t *testing.T, c *Client) float64 {
+	t.Helper()
+	r, err := c.get("axisrates", url.Values{"Axis": {"0"}})
+	if err != nil {
+		t.Fatalf("axisrates(Axis=0): %v", err)
+	}
+	if r.ErrorNumber != 0 {
+		t.Fatalf("axisrates(Axis=0) ErrorNumber=%d", r.ErrorNumber)
+	}
+	rates, ok := r.Value.([]any)
+	if !ok || len(rates) != 1 {
+		t.Fatalf("axisrates(Axis=0) = %v, want one range", r.Value)
+	}
+	rng, ok := rates[0].(map[string]any)
+	if !ok {
+		t.Fatalf("axisrates(Axis=0) entry is not an object: %v", rates[0])
+	}
+	maximum, ok := rng["Maximum"].(float64)
+	if !ok || !finite(maximum) || maximum <= 0 {
+		t.Fatalf("axisrates(Axis=0) Maximum is not a positive finite number: %v", rng["Maximum"])
+	}
+	return maximum
+}
+
 // TestSlewingDuringMoveAxis is the executable E534 regression. The ASCOM contract requires
 // Slewing = True while the telescope is moving from a Slew method *or* MoveAxis, and False
 // for tracking/PulseGuide/rate motion only. E534 (GO-CP3) fixed the derivation — Slewing now
@@ -228,13 +255,15 @@ func TestChangeRateWithoutRelease(t *testing.T) {
 	requireManualStopped(t, c)
 }
 
-// TestMoveAxisRejectsOutOfRangeRate verifies the continuous rate limit: a
-// setpoint outside ±move_max (2.0 deg/s, PROTO01 §5.9) is rejected as Alpaca
-// InvalidValue (1025), never silently clamped, and does not disturb the state.
+// TestMoveAxisRejectsOutOfRangeRate verifies the continuous rate limit: a setpoint
+// beyond the advertised MoveAxis maximum (the effective High velocity) is rejected
+// as Alpaca InvalidValue (1025), never silently clamped, and does not disturb the
+// state.
 func TestMoveAxisRejectsOutOfRangeRate(t *testing.T) {
-	for _, rate := range []float64{2.01, -2.01, 3.0} {
+	c := newTestClient(t)
+	max := moveAxisMax(t, c)
+	for _, rate := range []float64{max + 1.0, -(max + 1.0), max * 2.0} {
 		t.Run(fs(rate), func(t *testing.T) {
-			c := newTestClient(t)
 			r, err := c.put("moveaxis", url.Values{"Axis": {"0"}, "Rate": {fs(rate)}}, nil)
 			if err != nil {
 				t.Fatalf("moveaxis Rate=%v: %v", rate, err)
@@ -251,17 +280,18 @@ func TestMoveAxisRejectsOutOfRangeRate(t *testing.T) {
 func TestMoveAxisRejectsOutOfRangeDuringSession(t *testing.T) {
 	c := newTestClient(t)
 	moveObserveStart(t, c)
+	max := moveAxisMax(t, c)
 
 	ra0 := mustFloat(t, c, "rightascension")
 	move(t, c, 0, 1.0)
 	waitDrift(t, c, "rightascension", ra0, 0.01, true, moveAxisObserve)
 
-	r, err := c.put("moveaxis", url.Values{"Axis": {"0"}, "Rate": {"3.0"}}, nil)
+	r, err := c.put("moveaxis", url.Values{"Axis": {"0"}, "Rate": {fs(max + 1.0)}}, nil)
 	if err != nil {
-		t.Fatalf("moveaxis Rate=3.0: %v", err)
+		t.Fatalf("moveaxis Rate=%v: %v", max+1.0, err)
 	}
 	if r.ErrorNumber != 1025 {
-		t.Errorf("moveaxis Rate=3.0 = ErrorNumber %d, want InvalidValue (1025)", r.ErrorNumber)
+		t.Errorf("moveaxis Rate=%v = ErrorNumber %d, want InvalidValue (1025)", max+1.0, r.ErrorNumber)
 	}
 	// The accepted 1.0 deg/s correction is unaffected by the rejected update.
 	ra1 := mustFloat(t, c, "rightascension")
@@ -271,10 +301,12 @@ func TestMoveAxisRejectsOutOfRangeDuringSession(t *testing.T) {
 }
 
 // TestAxisRatesAdvertiseMoveAxisMax verifies the AxisRates magnitude bound is
-// exactly [0, move_max] = [0, 2.0] for both axes, from the continuous MoveAxis
-// limit rather than the preset ladder (E163).
+// exactly [0, effective High] for both axes, from the firmware-reported capability
+// rather than the preset ladder (E163). The advertised Maximum is confirmed as the
+// real admission ceiling by an independent MoveAxis rejection just beyond it.
 func TestAxisRatesAdvertiseMoveAxisMax(t *testing.T) {
 	c := newTestClient(t)
+	max := moveAxisMax(t, c)
 	for _, axis := range []int{0, 1} {
 		r, err := c.get("axisrates", url.Values{"Axis": {uitoa(uint32(axis))}})
 		if err != nil {
@@ -302,9 +334,19 @@ func TestAxisRatesAdvertiseMoveAxisMax(t *testing.T) {
 		if minimum != 0 {
 			t.Errorf("axisrates(Axis=%d) Minimum = %v, want 0", axis, minimum)
 		}
-		if maximum != 2.0 {
-			t.Errorf("axisrates(Axis=%d) Maximum = %v, want 2.0 (move_max)", axis, maximum)
+		if maximum != max {
+			t.Errorf("axisrates(Axis=%d) Maximum = %v, want %v (effective High velocity)", axis, maximum, max)
 		}
+	}
+	// Independent confirmation: MoveAxis admission rejects a rate just beyond the
+	// advertised Maximum, so the value is the genuine ceiling, not a fabricated
+	// constant.
+	r, err := c.put("moveaxis", url.Values{"Axis": {"0"}, "Rate": {fs(max + 1.0)}}, nil)
+	if err != nil {
+		t.Fatalf("moveaxis Rate=%v: %v", max+1.0, err)
+	}
+	if r.ErrorNumber != 1025 {
+		t.Errorf("moveaxis Rate=%v = ErrorNumber %d, want InvalidValue (1025)", max+1.0, r.ErrorNumber)
 	}
 }
 

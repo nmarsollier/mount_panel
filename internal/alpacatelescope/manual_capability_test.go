@@ -3,7 +3,6 @@ package alpacatelescope
 import (
 	"encoding/json"
 	"errors"
-	"math"
 	"net/http/httptest"
 	"strconv"
 	"testing"
@@ -52,20 +51,19 @@ func (p *blockPort) SetReadTimeout(time.Duration) error { return nil }
 func (p *blockPort) Break(time.Duration) error          { return nil }
 
 // setCapableMount installs a connected mount with a coherent synthetic capability
-// (the continuous ceiling is at least the manual capability) and returns the fake
-// client so the caller can close it.
+// (the effective High velocity is the MoveAxis ceiling) and returns the fake client
+// so the caller can close it.
 func setCapableMount(maxManual float64) *mountproto.Client {
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(newBlockPort(), "fake", time.Second)}
 	caps := &mountproto.CapabilitiesResponse{
-		Proto:           5,
+		Proto:           6,
 		DeviceType:      "mount",
 		DeviceID:        "H300",
 		Name:            "H300",
 		FirmwareVersion: "0.1.0",
 		Caps: mountproto.MountCaps{
-			Geometry:         "german",
-			MaxContinuousDps: math.Max(2.5, maxManual),
-			MaxManualDps:     maxManual,
+			Geometry:        "german",
+			HighVelocityDps: maxManual,
 		},
 	}
 	mount.SetInstance(mount.NewForTest(c, 1, true, caps))
@@ -128,6 +126,24 @@ func TestAxisRatesAvailablePublishesCapability(t *testing.T) {
 		if string(r.Value) != want {
 			t.Errorf("AxisRates Value = %s, want %s (cap %v)", string(r.Value), want, cap)
 		}
+	}
+}
+
+// TestAxisRatesNotPresetBounded verifies AxisRates publishes the continuous
+// [0, High] range from the firmware-reported capability, never the highest
+// discrete joystick preset. H300 nominal High = 10 deg/s: neither the old 256x
+// (~1.07) nor the new 4096x (~17.11) preset may bound the maximum.
+func TestAxisRatesNotPresetBounded(t *testing.T) {
+	prev := mount.Get()
+	c := setCapableMount(10.0)
+	t.Cleanup(func() { restoreInstance(prev, c) })
+
+	r := runHandler(t, getAxisRates, "Axis=0")
+	if r.ErrorNumber != 0 {
+		t.Fatalf("ErrorNumber=%d, want 0", r.ErrorNumber)
+	}
+	if want := `[{"Minimum":0,"Maximum":10}]`; string(r.Value) != want {
+		t.Fatalf("AxisRates Value = %s, want %s", string(r.Value), want)
 	}
 }
 
@@ -325,5 +341,42 @@ func TestMoveAxisTertiaryAxis(t *testing.T) {
 	r := runHandler(t, putMoveAxis, "Axis=2&Rate=1")
 	if r.ErrorNumber != alpaca.ErrNotImplemented {
 		t.Errorf("MoveAxis(2) ErrorNumber=%d, want %d", r.ErrorNumber, alpaca.ErrNotImplemented)
+	}
+}
+
+// TestMoveAxisRateValidation verifies the external MoveAxis contract: a rate whose
+// magnitude exceeds the published AxisRates range (the effective High velocity) is
+// rejected as InvalidValue before any command is issued. The firmware owns
+// within-range saturation against the active configuration.
+func TestMoveAxisRateValidation(t *testing.T) {
+	prev := mount.Get()
+	c := setCapableMount(2.0) // High velocity = 2.0
+	t.Cleanup(func() { restoreInstance(prev, c) })
+
+	for _, q := range []string{"Axis=0&Rate=2.1", "Axis=0&Rate=-2.1", "Axis=1&Rate=5"} {
+		r := runHandler(t, putMoveAxis, q)
+		if r.ErrorNumber != alpaca.ErrInvalidValue {
+			t.Errorf("MoveAxis(%q) ErrorNumber=%d, want InvalidValue", q, r.ErrorNumber)
+		}
+	}
+}
+
+// TestMoveAxisRateWithinRangeForwards verifies a rate within the published High
+// range is forwarded (not rejected); the firmware then selects the startup
+// configuration and saturates to the active configuration. Uses a scripted port
+// that answers the MOVE_AXIS command.
+func TestMoveAxisRateWithinRangeForwards(t *testing.T) {
+	p := newScriptedSyncPort("10,1,0\n")
+	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
+	t.Cleanup(func() { c.Close() })
+	prev := mount.Get()
+	mount.SetInstance(mount.NewForTest(c, 1, true, &mountproto.CapabilitiesResponse{
+		Caps: mountproto.MountCaps{Geometry: "german", HighVelocityDps: 2.0},
+	}))
+	t.Cleanup(func() { mount.SetInstance(prev) })
+
+	r := runHandler(t, putMoveAxis, "Axis=0&Rate=1.5")
+	if r.ErrorNumber != 0 {
+		t.Fatalf("MoveAxis(Rate=1.5) ErrorNumber=%d, want 0", r.ErrorNumber)
 	}
 }

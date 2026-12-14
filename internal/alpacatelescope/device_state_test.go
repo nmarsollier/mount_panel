@@ -15,7 +15,7 @@ import (
 // the reconstructed coordinate properties while the mechanical reference is
 // uncertain, and retains the non-coordinate operational properties (CP5-R04).
 func TestDeviceStateOmitsUncertainCoordinates(t *testing.T) {
-	const stateUncertain = "2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,1,1,0,0,0,3,9999,0.000000000,0.000000000\n"
+	const stateUncertain = "2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,1,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n"
 	p := newScriptedSyncPort(stateUncertain)
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
@@ -49,7 +49,7 @@ func TestDeviceStateOmitsUncertainCoordinates(t *testing.T) {
 // TestDeviceStateIncludesValidCoordinates verifies the coordinates are present
 // once the reference is valid.
 func TestDeviceStateIncludesValidCoordinates(t *testing.T) {
-	const stateValid = "2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000\n"
+	const stateValid = "2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n"
 	p := newScriptedSyncPort(stateValid)
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })

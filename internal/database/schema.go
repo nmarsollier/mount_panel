@@ -32,10 +32,16 @@ import (
 // database keeps its history, and the new columns are NULL for the rows written
 // before the migration. No destructive operation is performed on v3 databases.
 //
-// MOUNT v4 deliberately keeps this version instead of bumping it: the v4 wire
+// MOUNT v4 deliberately kept this version instead of bumping it: the v4 wire
 // drops max_expected_dps, so that column is retained (never written) to preserve
 // the audit history — see the column note in event_mount_command below.
-const schemaVersion = 4
+//
+// Version 5 adds the MOUNT v6 audit columns: the SELECT_CONFIG policy on
+// event_mount_command and the six Fine/High STATE telemetry fields on
+// event_mount_response. It is additive (ALTER TABLE ADD COLUMN) so a v4 database
+// keeps its history; the new columns are NULL for rows written before the
+// migration.
+const schemaVersion = 5
 
 // eventTables lists every table owned by this package, in an order that drops
 // children before the parent (matters only if foreign keys are ever enforced).
@@ -102,7 +108,8 @@ CREATE TABLE IF NOT EXISTS event_mount_command (
     velocity_dps     REAL,
     duration_ms      INTEGER,
     ra_auth_id       INTEGER,
-    dec_auth_id      INTEGER
+    dec_auth_id      INTEGER,
+    policy           INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS event_mount_response (
@@ -135,6 +142,12 @@ CREATE TABLE IF NOT EXISTS event_mount_response (
     config_rev            INTEGER,
     ra_velocity_dps       REAL,
     dec_velocity_dps      REAL,
+    selected_policy       TEXT,
+    active_config         TEXT,
+    ra_limited_dps        REAL,
+    dec_limited_dps       REAL,
+    ra_exec_dps           REAL,
+    dec_exec_dps          REAL,
     ra_min                REAL,
     ra_max                REAL,
     dec_min               REAL,
@@ -229,9 +242,9 @@ const insertAlpacaCommandSQL = `INSERT INTO event_alpaca_command (event_id, meth
 
 const insertAlpacaResponseSQL = `INSERT INTO event_alpaca_response (event_id, status, error_number, error_message, client_transaction_id, server_transaction_id, value) VALUES (?, ?, ?, ?, ?, ?, ?)`
 
-const insertMountCommandSQL = `INSERT INTO event_mount_command (event_id, family, msg_id, ra_min, ra_max, dec_min, dec_max, ra_deg, dec_deg, ra_velocity_dps, dec_velocity_dps, axis, velocity_dps, duration_ms, ra_auth_id, dec_auth_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertMountCommandSQL = `INSERT INTO event_mount_command (event_id, family, msg_id, ra_min, ra_max, dec_min, dec_max, ra_deg, dec_deg, ra_velocity_dps, dec_velocity_dps, axis, velocity_dps, duration_ms, ra_auth_id, dec_auth_id, policy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-const insertMountResponseSQL = `INSERT INTO event_mount_response (event_id, family, msg_id, ok, error, boot_id, proto, device_type, device_id, name, firmware_version, capabilities_json, state, ra_deg, dec_deg, tracking_maintained, move_axis_ra_active, move_axis_dec_active, pulse_guide_ra_active, pulse_guide_dec_active, at_home, position_uncertain, power, operation_id, positioning_completed, termination_reason, config_rev, ra_velocity_dps, dec_velocity_dps, ra_min, ra_max, dec_min, dec_max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertMountResponseSQL = `INSERT INTO event_mount_response (event_id, family, msg_id, ok, error, boot_id, proto, device_type, device_id, name, firmware_version, capabilities_json, state, ra_deg, dec_deg, tracking_maintained, move_axis_ra_active, move_axis_dec_active, pulse_guide_ra_active, pulse_guide_dec_active, at_home, position_uncertain, power, operation_id, positioning_completed, termination_reason, config_rev, ra_velocity_dps, dec_velocity_dps, selected_policy, active_config, ra_limited_dps, dec_limited_dps, ra_exec_dps, dec_exec_dps, ra_min, ra_max, dec_min, dec_max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 const insertSensorMountSQL = `INSERT INTO event_sensor_mount (event_id, status, power, ra, dec, lst, pier_side, time, is_home, settings_lat, settings_lon, settings_elevation, ra_axis_deg, dec_axis_deg, ra_speed, dec_speed, guiding, limits_ra_min, limits_ra_max, limits_dec_min, limits_dec_max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
@@ -278,9 +291,10 @@ func Open(path string) (*sql.DB, error) {
 }
 
 // applySchema reconciles the on-disk schema with the current one. A v3 database
-// is migrated additively (migrateV3toV4); any other mismatching version is
-// dropped and rebuilt from scratch before the current schema is applied. The
-// user_version is only updated after the schema is successfully applied.
+// is migrated additively (migrateV3toV4, then migrateV4toV5); a v4 database is
+// migrated additively (migrateV4toV5); any other mismatching version is dropped
+// and rebuilt from scratch before the current schema is applied. The user_version
+// is only updated after the schema is successfully applied.
 func applySchema(db *sql.DB) error {
 	var version int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
@@ -288,12 +302,21 @@ func applySchema(db *sql.DB) error {
 	}
 
 	if version != schemaVersion {
-		if version == 3 {
-			// Additive, non-destructive migration to v4 (EAF temperature columns).
+		switch version {
+		case 3:
+			// Additive, non-destructive migrations in order.
 			if err := migrateV3toV4(db); err != nil {
 				return err
 			}
-		} else {
+			if err := migrateV4toV5(db); err != nil {
+				return err
+			}
+		case 4:
+			// Additive, non-destructive migration to v5 (MOUNT v6 audit columns).
+			if err := migrateV4toV5(db); err != nil {
+				return err
+			}
+		default:
 			for _, table := range eventTables {
 				if _, err := db.Exec("DROP TABLE IF EXISTS " + table); err != nil {
 					return err
@@ -326,6 +349,38 @@ func migrateV3toV4(db *sql.DB) error {
 		"ALTER TABLE event_sensor_eaf ADD COLUMN temp_valid INTEGER",
 		"ALTER TABLE event_sensor_eaf ADD COLUMN temp_c REAL",
 		"ALTER TABLE event_sensor_eaf ADD COLUMN sensor_fault INTEGER",
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 4"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrateV4toV5 appends the MOUNT v6 audit columns — the SELECT_CONFIG policy on
+// event_mount_command and the six Fine/High STATE telemetry fields on
+// event_mount_response — inside one transaction, preserving every existing table
+// and row. Pre-existing rows keep NULL for the new columns. The user_version is
+// bumped within the same transaction; a failed statement rolls the whole
+// migration back and leaves the database untouched at v4.
+func migrateV4toV5(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, stmt := range []string{
+		"ALTER TABLE event_mount_command ADD COLUMN policy INTEGER",
+		"ALTER TABLE event_mount_response ADD COLUMN selected_policy TEXT",
+		"ALTER TABLE event_mount_response ADD COLUMN active_config TEXT",
+		"ALTER TABLE event_mount_response ADD COLUMN ra_limited_dps REAL",
+		"ALTER TABLE event_mount_response ADD COLUMN dec_limited_dps REAL",
+		"ALTER TABLE event_mount_response ADD COLUMN ra_exec_dps REAL",
+		"ALTER TABLE event_mount_response ADD COLUMN dec_exec_dps REAL",
 	} {
 		if _, err := tx.Exec(stmt); err != nil {
 			return err

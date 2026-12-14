@@ -108,6 +108,25 @@
             <button class="primary" @click="setTracking()" :disabled="trackingSetDisabled()">Set</button>
           </div>
         </div>
+
+        <div class="panel">
+          <div class="panel-header"><strong>Motion Policy</strong></div>
+          <div class="stack">
+            <div class="row">
+              <label class="settings-label">Startup</label>
+              <select class="grow" :value="policyValue()"
+                @change="selectPolicy($event.target.value)" :disabled="policyDisabled()">
+                <option value="" disabled>—</option>
+                <option value="0">Fine</option>
+                <option value="1">High</option>
+              </select>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Active config</span>
+              <span class="metric-value" x-text="activeConfigLabel()"></span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="panel-row">
@@ -196,17 +215,41 @@
     <section class="tab-content" x-show="tab === 'settings'">
 
       <div class="panel">
+        <div class="panel-header"><strong>Capabilities</strong></div>
+        <div class="debug-grid">
+          <div class="debug-group">
+            <div class="debug-label">Velocity</div>
+            <div class="debug-row"><span>Fine</span> <span x-text="fmt(caps.fine_velocity_dps, 3, ' °/s')"></span></div>
+            <div class="debug-row"><span>High</span> <span x-text="fmt(caps.high_velocity_dps, 3, ' °/s')"></span></div>
+          </div>
+          <div class="debug-group">
+            <div class="debug-label">Resolution</div>
+            <div class="debug-row"><span>Fine</span> <span x-text="fmt(caps.fine_resolution_arcsec, 4, '″')"></span></div>
+            <div class="debug-row"><span>High</span> <span x-text="fmt(caps.high_resolution_arcsec, 4, '″')"></span></div>
+          </div>
+          <div class="debug-group">
+            <div class="debug-label">Acceleration</div>
+            <div class="debug-row"><span>Accel</span> <span x-text="fmt(caps.accel_dps2, 2, ' °/s²')"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
         <div class="panel-header"><strong>Debug</strong></div>
         <div class="debug-grid">
           <div class="debug-group">
             <div class="debug-label">RA Axis</div>
             <div class="debug-row"><span>Angle</span> <span x-text="debug.ra_axis_deg?.toFixed(4) + '°'"></span></div>
             <div class="debug-row"><span>Speed</span> <span x-text="debug.ra_speed?.toFixed(6) + ' °/s'"></span></div>
+            <div class="debug-row"><span>Limited</span> <span x-text="fmt(motion.ra_limited_dps, 6, ' °/s')"></span></div>
+            <div class="debug-row"><span>Executed</span> <span x-text="fmt(motion.ra_exec_dps, 6, ' °/s')"></span></div>
           </div>
           <div class="debug-group">
             <div class="debug-label">DEC Axis</div>
             <div class="debug-row"><span>Angle</span> <span x-text="debug.dec_axis_deg?.toFixed(4) + '°'"></span></div>
             <div class="debug-row"><span>Speed</span> <span x-text="debug.dec_speed?.toFixed(6) + ' °/s'"></span></div>
+            <div class="debug-row"><span>Limited</span> <span x-text="fmt(motion.dec_limited_dps, 6, ' °/s')"></span></div>
+            <div class="debug-row"><span>Executed</span> <span x-text="fmt(motion.dec_exec_dps, 6, ' °/s')"></span></div>
           </div>
           <div class="debug-group">
             <div class="debug-label">Limits (°)</div>

@@ -29,7 +29,7 @@ func planDestination(caps *mountproto.CapabilitiesResponse, s *mountproto.StateR
 	}
 	current := AxisCoordinates{RaAxisDeg: s.RaDeg, DecAxisDeg: s.DecDeg}
 	eq := EquatorialCoordinates{RaHours: raHours, DecDeg: decDeg}
-	plan := SlewPlan{SpeedDps: caps.Caps.MaxSlewDps, AccelDps2: caps.Caps.AccelDps2, DecelDps2: caps.Caps.DecelDps2}
+	plan := SlewPlan{SpeedDps: caps.Caps.HighVelocityDps, AccelDps2: caps.Caps.AccelDps2}
 	if geometry == GeometryGerman {
 		return germanPlanGoto(ctx, caps.Caps.RaReferenceOffsetDeg, eq, current, pierSideAuto, plan)
 	}

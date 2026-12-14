@@ -320,22 +320,23 @@ confuse fractions of sidereal with deg/s: 0.5× sidereal is approximately
 the last admitted setpoint per axis. An update replaces the setpoint; it does not
 queue displacements. Zero releases that axis; it does not stop the other
 unnecessarily. A both-axes update must be applicable coherently. A rejected request
-is not memorized to run later. The speed is bounded by the profile-owned manual
-ceiling `max_manual_dps` (2 deg/s) in both directions: any signed rate within
-that range is accepted, and a setpoint outside it is rejected explicitly, never
-silently clamped. No acceleration/deceleration ramp is applied.
+is not memorized to run later. No acceleration/deceleration ramp is applied.
 
-CAPABILITIES exposes the predefined manual speeds (2x, 8x, 32x, 128x and 256x
-sidereal) as `move_axis_speeds_dps`, and the functional limit separately as
-`move_axis_max_dps` — the largest predefined speed is below the limit, so the
-limit is never inferred from the table.
+Under MA10 the effective MoveAxis ceiling is the firmware-reported **High velocity**
+(`high_velocity_dps`); the obsolete MA09 `max_manual_dps` authority is removed. The
+gateway's AxisRates publishes a stable full range `[0, high_velocity_dps]`, independent
+of the selected startup policy, the active configuration, tracking or the current
+motion velocity. A MoveAxis request whose magnitude exceeds that published range is
+rejected by the gateway as an Alpaca InvalidValue (external API validation); within the
+range the firmware selects the startup configuration and saturates a valid request to
+the active configuration's capability (internal saturation) — the gateway never
+reproduces the saturation, never promotes the configuration, and never duplicates the
+mechanical authority. The active configuration is immutable until the continuous
+session terminates.
 
-During a manual session the tracking intent is preserved and restored when the axes
-are released. The exact composition of tracking and manual speed must respect the
-current semantics and not introduce an inversion by adding or subtracting twice.
-The manual session's MRES is selected once — sized for the profile-owned
-dimensioning speed `continuous_mres_dps` (3 deg/s) — and, together with StealthChop,
-stays fixed for the whole session.
+The joystick speed ladder is the gateway-owned 2x/8x/32x/128x/256x/512x/1024x/2048x/4096x
+sidereal preset, filtered to the effective High capability; it is independent of the selected policy
+and is never filtered by the active configuration or the instantaneous velocity.
 
 ### 7.5 STOP and finalization
 

@@ -55,11 +55,12 @@ initiative out of order.
 | MA05 | MoveAxis normalization + HOME unification with Slew | — | Functionally approved (CDC); mechanical validation under load pending |
 | MA06 | Telemetry and velocity contract | MA05 | Pending |
 | MA07 | mount_panel / Alpaca integration | — | Implemented (gateway + Alpaca integration, owner-validated via GO-CP1…GO-CP5); physical validation remains outstanding. The original MA06 dependency is removed — telemetry is a separate pending initiative, not a prerequisite of the delivered integration |
-| MA08 | External Tracking | MA07 | Documented, not implemented |
+| MA08 | External Tracking | MA07 | Documented; mechanical continuous-motion responsibilities absorbed into MA10 (AST05 astronomical responsibilities preserved in the panel) |
 | PROTO01 | Internal USB-CDC protocol simplification | — | Implemented and validated — CDC and Alpaca across all three mount profiles (owner-validated) |
 | PERF01 | Shared state cache (all devices) | after PROTO01, before MA06 | Contract in [`specifications/PERF01.md`](specifications/PERF01.md) (this repository); implemented in the gateway |
 | ASTRO01 | Astronomical/mechanical decoupling | — | **Completed and formally closed.** Implemented and owner-validated (MOUNT v4 CP1–CP6, GO-CP1–GO-CP5, ASTRO01.7.7 CLEAN-CP0…CP5.3); **ASTRO01.8 Stages A/B/C + qualitative Stage D accepted and closed**; **ASTRO01.9 documentation consolidation accepted and closed** (final independent review approved, owner acceptance approved) |
-| MA09 | Fixed Motion Configurations | ASTRO01 | **Implemented (owner-confirmed)** — `mount_firmware` [`specifications/MA09_SPECIFICATION.md`](mount_firmware/docs/specifications/MA09_SPECIFICATION.md) |
+| MA09 | Fixed Motion Configurations | ASTRO01 | **Deprecated (superseded by MA10); retained unchanged as a historical record** — `mount_firmware` [`specifications/MA09_SPECIFICATION.md`](mount_firmware/docs/specifications/MA09_SPECIFICATION.md) |
+| MA10 | Fine/High Motion Architecture | MA09 (deprecated) | **CP0–CP5 implemented (firmware); CP6 (MOUNT v6 protocol, gateway, UI and Alpaca integration) implemented in `mount_panel`; CP7 full regression + physical validation pending** — `mount_firmware` [`specifications/FINE_HIGH_DESIGN_SPECIFICATION.md`](mount_firmware/docs/specifications/FINE_HIGH_DESIGN_SPECIFICATION.md); ADR D38 |
 | USB01 | Persistent serial-port discovery optimization | — | Implemented — owner-accepted and closed (see `analysis/USB01_CP0_DESIGN.md`) |
 | UI01 | Device disconnection confirmation | — | Implemented — owner-accepted and closed |
 | UI02 | Sidereal multiplier speed labels | — | Implemented (presentation) — folded into UI04, owner-accepted |

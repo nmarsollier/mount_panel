@@ -2,6 +2,7 @@ package mount
 
 import (
 	"errors"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -245,21 +246,20 @@ func TestFetchStateDetectsRestart(t *testing.T) {
 
 func TestMoveAxisMaxConsumesReportedCapability(t *testing.T) {
 	cases := []struct {
-		name      string
-		maxCont   string
-		maxManual string
-		want      float64
+		name    string
+		highVel string
+		want    float64
 	}{
-		{"below_2", "2.500000000", "1.000000000", 1.0},
-		{"at_2", "2.500000000", "2.000000000", 2.0},
+		{"below_2", "1.000000000", 1.0},
+		{"at_2", "2.000000000", 2.0},
 		// A capability above the historical 2.0 constant proves the duplicated Go
 		// ceiling is gone: MoveAxisMax returns the firmware-reported value verbatim.
-		{"above_2", "3.500000000", "3.000000000", 3.0},
-		{"zero", "2.500000000", "0.000000000", 0.0},
+		{"above_2", "3.000000000", 3.0},
+		{"zero", "0.000000000", 0.0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			caps := "1,1,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000," + tc.maxCont + ",2.000000,2.000000," + tc.maxManual + "\n"
+			caps := "1,1,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,1.600000000," + tc.highVel + ",0.337500,2.700000,5.000000\n"
 			c, _ := newMountClient(caps)
 			defer c.Close()
 			parsed, err := c.Caps()
@@ -274,28 +274,32 @@ func TestMoveAxisMaxConsumesReportedCapability(t *testing.T) {
 				t.Fatalf("MoveAxisMax: %v", err)
 			}
 			if got != tc.want {
-				t.Fatalf("MoveAxisMax = %v, want %v (the firmware-reported manual capability)", got, tc.want)
+				t.Fatalf("MoveAxisMax = %v, want %v (the firmware-reported High velocity)", got, tc.want)
 			}
 		})
 	}
 }
 
 func TestMoveAxisSpeedsFiltersToCapability(t *testing.T) {
-	// The preset ladder (2x/8x/32x/128x/256x sidereal ≈ 0.008..1.07 deg/s) is filtered to
-	// the reported capability: all five fit at 2.0, only the slowest fits at 0.01, and
-	// zero capability yields an empty ladder.
+	// The nine-preset ladder (2x..4096x sidereal ≈ 0.008..17.11 deg/s) is filtered
+	// to the reported High velocity. The nominal profile ceilings admit 7 presets
+	// (BFT 6 deg/s, through 1024x), 8 (H300 10 deg/s, through 2048x) or all 9
+	// (Monturita 20 deg/s, through 4096x); a zero capability yields an empty
+	// ladder. A preset exactly at the ceiling is accepted (<=).
 	cases := []struct {
-		name      string
-		maxManual string
-		wantLen   int
+		name    string
+		highVel string
+		wantLen int
 	}{
-		{"full", "2.000000000", 5},
-		{"partial", "0.010000000", 1},
+		{"bft_nominal", "6.000000000", 7},
+		{"h300_nominal", "10.000000000", 8},
+		{"monturita_nominal", "20.000000000", 9},
 		{"zero", "0.000000000", 0},
+		{"exact_preset", strconv.FormatFloat(siderealDps*256, 'f', -1, 64), 5},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			caps := "1,1,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,6.000000000,2.500000000,2.000000,2.000000," + tc.maxManual + "\n"
+			caps := "1,1,0,H300,0,90.000000,-180.000000,180.000000,-180.000000,180.000000,-100.000000,100.000000,-150.000000,150.000000,1.600000000," + tc.highVel + ",0.337500,2.700000,5.000000\n"
 			c, _ := newMountClient(caps)
 			defer c.Close()
 			parsed, err := c.Caps()
@@ -310,7 +314,7 @@ func TestMoveAxisSpeedsFiltersToCapability(t *testing.T) {
 				t.Fatalf("MoveAxisSpeeds: %v", err)
 			}
 			if len(speeds) != tc.wantLen {
-				t.Fatalf("MoveAxisSpeeds len = %d, want %d (manual capability %s)", len(speeds), tc.wantLen, tc.maxManual)
+				t.Fatalf("MoveAxisSpeeds len = %d, want %d (High velocity %s)", len(speeds), tc.wantLen, tc.highVel)
 			}
 		})
 	}

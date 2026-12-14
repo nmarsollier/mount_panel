@@ -229,6 +229,7 @@ func childInsert(s *statements, r row) (*sql.Stmt, []any) {
 			d.RaVelocityDps, d.DecVelocityDps,
 			d.Axis, d.VelocityDps, d.DurationMs,
 			d.RaAuthID, d.DecAuthID,
+			d.Policy,
 		}
 	case TypeMountResponse:
 		d := r.details.(MountResponse)
@@ -242,6 +243,8 @@ func childInsert(s *statements, r row) (*sql.Stmt, []any) {
 			d.AtHome, d.PositionUncertain, d.Power,
 			d.OperationID, d.PositioningCompleted, d.TerminationReason, d.ConfigRev,
 			d.RaVelocityDps, d.DecVelocityDps,
+			d.SelectedPolicy, d.ActiveConfig,
+			d.RaLimitedDps, d.DecLimitedDps, d.RaExecDps, d.DecExecDps,
 			d.RaMin, d.RaMax, d.DecMin, d.DecMax,
 		}
 	case TypeSensorReading:

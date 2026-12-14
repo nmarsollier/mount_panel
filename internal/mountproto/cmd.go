@@ -1,7 +1,8 @@
 package mountproto
 
-// Command ids (MOUNT v4, PROTO01_SPECIFICATION §5). id 6 is the unified TRACKING;
-// id 7 (TRACKING_UPDATE) is retired and unassigned.
+// Command ids (MOUNT v6, PROTO01_SPECIFICATION §5). id 6 is the unified TRACKING;
+// id 7 (TRACKING_UPDATE) is retired and unassigned; id 18 is the Fine/High
+// startup-policy selector.
 const (
 	CmdHandshake     uint32 = 0
 	CmdCaps          uint32 = 1
@@ -20,12 +21,13 @@ const (
 	CmdPark          uint32 = 15
 	CmdUnpark        uint32 = 16
 	CmdReset         uint32 = 17
+	CmdSelectConfig  uint32 = 18
 )
 
-// ProtoVersion is the CSV wire protocol version the gateway speaks (MOUNT v5).
-const ProtoVersion = 5
+// ProtoVersion is the CSV wire protocol version the gateway speaks (MOUNT v6).
+const ProtoVersion = 6
 
-// Result codes (MOUNT v4, PROTO01_SPECIFICATION §8).
+// Result codes (MOUNT v6, PROTO01_SPECIFICATION §8).
 const (
 	ResultOK                   uint8 = 0
 	ResultInvalidRequest       uint8 = 1
@@ -55,9 +57,11 @@ var resultNames = map[uint8]string{
 // REST (the firmware's MOTORS_STATUS_READY); it is exposed as "ready" to preserve
 // the historical UI/Alpaca vocabulary.
 var (
-	stateNames       = map[uint8]string{0: "ready", 1: "slewing", 2: "tracking", 3: "parked", 4: "error"}
-	geometryNames    = map[uint8]string{0: "german", 1: "fork"}
-	terminationNames = map[uint8]string{0: "none", 1: "completed", 2: "stopped", 3: "limit", 4: "fault"}
+	stateNames        = map[uint8]string{0: "ready", 1: "slewing", 2: "tracking", 3: "parked", 4: "error"}
+	geometryNames     = map[uint8]string{0: "german", 1: "fork"}
+	terminationNames  = map[uint8]string{0: "none", 1: "completed", 2: "stopped", 3: "limit", 4: "fault"}
+	policyNames       = map[uint8]string{0: "fine", 1: "high"}
+	activeConfigNames = map[uint8]string{0: "fine", 1: "high", 2: "none"}
 )
 
 // responseArity is the success-field count per command (the response is
@@ -65,7 +69,7 @@ var (
 var responseArity = map[uint32]int{
 	CmdHandshake:     5,
 	CmdCaps:          16,
-	CmdState:         18,
+	CmdState:         24,
 	CmdConfigGet:     5,
 	CmdConfigLimits:  1,
 	CmdSlewTo:        0,
@@ -80,4 +84,5 @@ var responseArity = map[uint32]int{
 	CmdPark:          0,
 	CmdUnpark:        0,
 	CmdReset:         0,
+	CmdSelectConfig:  0,
 }

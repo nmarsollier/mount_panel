@@ -22,6 +22,7 @@ func TestCommandFamily(t *testing.T) {
 		CmdSetHome:       "action",
 		CmdPark:          "action",
 		CmdReset:         "action",
+		CmdSelectConfig:  "config",
 	}
 	for cmd, want := range cases {
 		if got := commandFamily[cmd]; got != want {
@@ -46,8 +47,26 @@ func TestCommandDetailsBareFamily(t *testing.T) {
 	}
 }
 
+func TestCommandDetailsCarriesPolicy(t *testing.T) {
+	policy := uint32(1)
+	payload := &database.MountCommand{Policy: &policy}
+	got := commandDetails("config", 7, payload)
+	if got.Family != "config" || got.MsgID != 7 || got.Policy == nil || *got.Policy != 1 {
+		t.Fatalf("bad select_config command details: %+v", got)
+	}
+}
+
 func TestResponseDetailsState(t *testing.T) {
-	out := &StateResponse{State: "tracking", TrackingMaintained: true, OperationID: 42, RaDeg: 12.5}
+	out := &StateResponse{
+		State:              "tracking",
+		TrackingMaintained: true,
+		OperationID:        42,
+		RaDeg:              12.5,
+		SelectedPolicy:     "high",
+		ActiveConfig:       "fine",
+		RaLimitedDps:       0.004,
+		RaExecDps:          0.0035,
+	}
 	got := responseDetails("state", 7, ResultOK, out)
 	if !got.OK || got.Error != "" || got.State == nil || *got.State != "tracking" {
 		t.Fatalf("bad envelope: %+v", got)
@@ -57,6 +76,18 @@ func TestResponseDetailsState(t *testing.T) {
 	}
 	if got.OperationID == nil || *got.OperationID != 42 {
 		t.Fatalf("operation_id not captured: %+v", got)
+	}
+	if got.SelectedPolicy == nil || *got.SelectedPolicy != "high" {
+		t.Fatalf("selected_policy not captured: %+v", got)
+	}
+	if got.ActiveConfig == nil || *got.ActiveConfig != "fine" {
+		t.Fatalf("active_config not captured: %+v", got)
+	}
+	if got.RaLimitedDps == nil || *got.RaLimitedDps != 0.004 {
+		t.Fatalf("ra_limited_dps not captured: %+v", got)
+	}
+	if got.RaExecDps == nil || *got.RaExecDps != 0.0035 {
+		t.Fatalf("ra_exec_dps not captured: %+v", got)
 	}
 }
 

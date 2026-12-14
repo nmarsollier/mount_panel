@@ -160,7 +160,7 @@ func TestForkArrivalRoundTrip(t *testing.T) {
 	lst := lstHours(-68.5, 0)
 	ctx := GeometryContext{LatDeg: -32.5, LonDeg: -68.5, UnixSeconds: 0,
 		Limits: GeometryLimits{RaMin: -180, RaMax: 180, DecMin: -180, DecMax: 180}, Sync: r}
-	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2, DecelDps2: 2}
+	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2}
 	eq := EquatorialCoordinates{RaHours: 3.05, DecDeg: -39.5}
 	current := AxisCoordinates{RaAxisDeg: 0, DecAxisDeg: 0}
 
@@ -193,7 +193,7 @@ func TestForkPoleWithSyncKeepsRA(t *testing.T) {
 
 	ctx := GeometryContext{LatDeg: -32.5, LonDeg: -68.5, UnixSeconds: 0,
 		Limits: GeometryLimits{RaMin: -180, RaMax: 180, DecMin: -180, DecMax: 180}, Sync: r}
-	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2, DecelDps2: 2}
+	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2}
 	current := AxisCoordinates{RaAxisDeg: 45.0, DecAxisDeg: 10.0}
 
 	dest, ok := forkEquatorialToAxis(ctx, EquatorialCoordinates{RaHours: raPole, DecDeg: dp}, current, plan)
@@ -221,7 +221,7 @@ func TestGermanPlanGotoInverseConsistent(t *testing.T) {
 	lst := lstHours(-68.5, 0)
 	ctx := GeometryContext{LatDeg: -32.5, LonDeg: -68.5, UnixSeconds: 0,
 		Limits: GeometryLimits{RaMin: -180, RaMax: 180, DecMin: -180, DecMax: 180}, Sync: r}
-	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2, DecelDps2: 2}
+	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2}
 	eq2 := EquatorialCoordinates{RaHours: 20.0, DecDeg: -40.0} // a different target
 	current := AxisCoordinates{RaAxisDeg: 30, DecAxisDeg: 40}  // pier east
 
@@ -244,7 +244,7 @@ func TestGermanPlanGotoLimitRejection(t *testing.T) {
 	r, _ := computeSyncRotation(19.0, -50.0, 19.08333, -49.5, 3.0)
 	ctx := GeometryContext{LatDeg: -32.5, LonDeg: -68.5, UnixSeconds: 0,
 		Limits: GeometryLimits{RaMin: -100, RaMax: 100, DecMin: -150, DecMax: 150}, Sync: r}
-	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2, DecelDps2: 2}
+	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2}
 	// German reachable DEC is [-240, 60]; DEC +85 is unreachable even after the small
 	// correction.
 	eq := EquatorialCoordinates{RaHours: 6.0, DecDeg: 85}
@@ -270,7 +270,7 @@ func TestForkPoleArrivalResidual(t *testing.T) {
 
 	ctx := GeometryContext{LatDeg: -32.5, LonDeg: -68.5, UnixSeconds: 0,
 		Limits: GeometryLimits{RaMin: -180, RaMax: 180, DecMin: -180, DecMax: 180}, Sync: r}
-	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2, DecelDps2: 2}
+	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2}
 	current := AxisCoordinates{RaAxisDeg: 45, DecAxisDeg: 10}
 
 	dest, ok := forkEquatorialToAxis(ctx, EquatorialCoordinates{RaHours: raPole, DecDeg: dp}, current, plan)
@@ -314,7 +314,7 @@ func TestGermanMeridianFlipWithSync(t *testing.T) {
 	lst := lstHours(-68.5, 0)
 	ctx := GeometryContext{LatDeg: -32.5, LonDeg: -68.5, UnixSeconds: 0,
 		Limits: GeometryLimits{RaMin: -180, RaMax: 180, DecMin: -150, DecMax: 150}, Sync: r}
-	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2, DecelDps2: 2}
+	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2}
 	current := AxisCoordinates{RaAxisDeg: 0, DecAxisDeg: -40} // west side
 	targetRA := normalizeHours(lst - 2.0)                     // HA = +30°, west of meridian
 	eq := EquatorialCoordinates{RaHours: targetRA, DecDeg: -30}
@@ -349,7 +349,7 @@ func TestForkArrivalIndependentOracle(t *testing.T) {
 	lst := lstHours(-68.5, 0)
 	ctx := GeometryContext{LatDeg: -32.5, LonDeg: -68.5, UnixSeconds: 0,
 		Limits: GeometryLimits{RaMin: -180, RaMax: 180, DecMin: -180, DecMax: 180}}
-	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2, DecelDps2: 2}
+	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2}
 	const thetaDeg = 30.0
 	theta := degToRad(thetaDeg)
 	ctx.Sync = &syncRotation{axisX: 1, axisY: 0, axisZ: 0, angleRad: theta}
@@ -410,7 +410,7 @@ func TestForkAngularContinuity(t *testing.T) {
 	lst := lstHours(-68.5, 0)
 	ctx := GeometryContext{LatDeg: -32.5, LonDeg: -68.5, UnixSeconds: 0,
 		Limits: GeometryLimits{RaMin: -180, RaMax: -100, DecMin: -180, DecMax: 180}}
-	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2, DecelDps2: 2}
+	plan := SlewPlan{SpeedDps: 6, AccelDps2: 2}
 	// Nontrivial z-axis rotation by 5°: R⁻¹(HA) = HA − 5 (a pure hour-angle shift).
 	theta := degToRad(5.0)
 	ctx.Sync = &syncRotation{axisX: 0, axisY: 0, axisZ: 1, angleRad: theta}

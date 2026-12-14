@@ -159,6 +159,11 @@ func newTestClient(t *testing.T) *Client {
 			t.Errorf("cleanup abortslew rejected: ErrorNumber=%d", r.ErrorNumber)
 			return
 		}
+		// A STOP acknowledgment is not rest: wait for finite/manual motion to
+		// actually terminate before disabling tracking, because TRACKING_STOP is
+		// rejected while the mount is still slewing (INVALID_STATE). Poll Slewing
+		// only (no celestial coordinates, so no site is required).
+		waitSlewingFalse(t, c)
 		// Disable tracking (idempotent via the public setter).
 		if r, err := c.put("tracking", url.Values{"Tracking": {"false"}}, nil); err != nil {
 			t.Errorf("cleanup tracking=false failed: %v", err)
@@ -167,6 +172,8 @@ func newTestClient(t *testing.T) *Client {
 			t.Errorf("cleanup tracking=false rejected: ErrorNumber=%d", r.ErrorNumber)
 			return
 		}
+		// Confirm maintained tracking has actually turned off before verifying.
+		waitTracking(t, c, false)
 		// Unpark only when parked (UNPARK is admitted from PARKED only, D28).
 		if parked, err := c.boolValue("atpark", nil); err != nil {
 			t.Errorf("cleanup atpark read failed: %v", err)
@@ -523,6 +530,25 @@ func waitSlewing(t *testing.T, c *Client, timeout ...time.Duration) {
 	}
 	waitUntil(t, "slewing=true", to, func() (bool, error) {
 		return c.boolValue("slewing", nil)
+	})
+}
+
+// waitSlewingFalse polls the Slewing property only (no celestial coordinates), so it
+// works without a configured site. It is the cleanup's termination wait: a STOP
+// acknowledgment is not rest, and a still-decelerating mount keeps reporting
+// Slewing=true.
+func waitSlewingFalse(t *testing.T, c *Client, timeout ...time.Duration) {
+	t.Helper()
+	to := operationDeadline
+	if len(timeout) > 0 {
+		to = timeout[0]
+	}
+	waitUntil(t, "slewing=false", to, func() (bool, error) {
+		slewing, err := c.boolValue("slewing", nil)
+		if err != nil {
+			return false, err
+		}
+		return !slewing, nil
 	})
 }
 

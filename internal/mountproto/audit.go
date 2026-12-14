@@ -28,6 +28,7 @@ var commandFamily = map[uint32]string{
 	CmdPark:          "action",
 	CmdUnpark:        "action",
 	CmdReset:         "action",
+	CmdSelectConfig:  "config",
 }
 
 // commandDetails builds the typed mount.command detail from the request family and
@@ -89,6 +90,12 @@ func responseDetails(family string, id uint32, result uint8, out any) database.M
 		resp.ConfigRev = uint32Ptr(o.ConfigRev)
 		resp.RaVelocityDps = floatPtr(o.RaVelocityDps)
 		resp.DecVelocityDps = floatPtr(o.DecVelocityDps)
+		resp.SelectedPolicy = strPtr(o.SelectedPolicy)
+		resp.ActiveConfig = strPtr(o.ActiveConfig)
+		resp.RaLimitedDps = floatPtr(o.RaLimitedDps)
+		resp.DecLimitedDps = floatPtr(o.DecLimitedDps)
+		resp.RaExecDps = floatPtr(o.RaExecDps)
+		resp.DecExecDps = floatPtr(o.DecExecDps)
 	case *ConfigResponse:
 		resp.ConfigRev = uint32Ptr(o.ConfigRev)
 		resp.RaMin = floatPtr(o.RaMin)
@@ -113,10 +120,11 @@ func marshalCaps(c MountCaps) json.RawMessage {
 		RaDefMax             float64 `json:"ra_def_max"`
 		DecDefMin            float64 `json:"dec_def_min"`
 		DecDefMax            float64 `json:"dec_def_max"`
-		MaxSlewDps           float64 `json:"max_slew_dps"`
-		MaxContinuousDps     float64 `json:"max_continuous_dps"`
+		FineVelocityDps      float64 `json:"fine_velocity_dps"`
+		HighVelocityDps      float64 `json:"high_velocity_dps"`
+		FineResolutionArcsec float64 `json:"fine_resolution_arcsec"`
+		HighResolutionArcsec float64 `json:"high_resolution_arcsec"`
 		AccelDps2            float64 `json:"accel_dps2"`
-		DecelDps2            float64 `json:"decel_dps2"`
 	}{
 		Geometry:             c.Geometry,
 		RaReferenceOffsetDeg: c.RaReferenceOffsetDeg,
@@ -128,10 +136,11 @@ func marshalCaps(c MountCaps) json.RawMessage {
 		RaDefMax:             c.RaDefMax,
 		DecDefMin:            c.DecDefMin,
 		DecDefMax:            c.DecDefMax,
-		MaxSlewDps:           c.MaxSlewDps,
-		MaxContinuousDps:     c.MaxContinuousDps,
+		FineVelocityDps:      c.FineVelocityDps,
+		HighVelocityDps:      c.HighVelocityDps,
+		FineResolutionArcsec: c.FineResolutionArcsec,
+		HighResolutionArcsec: c.HighResolutionArcsec,
 		AccelDps2:            c.AccelDps2,
-		DecelDps2:            c.DecelDps2,
 	})
 	return b
 }

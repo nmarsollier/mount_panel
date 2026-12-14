@@ -1,3 +1,10 @@
+/* Default (unavailable) MOUNT v6 motion telemetry. The authoritative status
+ * replaces it; a failed acquisition falls back to it so stale telemetry is never
+ * retained. A fresh object per call avoids shared mutable state across instances. */
+function defaultMotion() {
+    return {selected_policy: '', active_config: '', ra_limited_dps: 0, dec_limited_dps: 0, ra_exec_dps: 0, dec_exec_dps: 0};
+}
+
 function mountApp() {
     // Wails exposes the Go App binding at window.go.<package>.<Struct>.
     const app = () => window.go.ui.App;
@@ -16,6 +23,11 @@ function mountApp() {
         mountConnected: false,
         hasPower: true,
         debug: {},
+        // MOUNT v6 Fine/High motion telemetry (Status.Motion) and the effective
+        // mechanical capabilities (Status.Capabilities), both read-only firmware
+        // observations refreshed through the existing status poll.
+        motion: defaultMotion(),
+        caps: {},
         serverSettings: {lat: 0, lon: 0, elevation: 0},
         settingsDraft: {lat: 0, lon: 0, elevation: 0},
         settingsDirty: false,
@@ -23,10 +35,11 @@ function mountApp() {
         slew: {degrees: 5},
         joySpeed: -1,        // index into moveSpeeds; set to fastest once fetched
         moveSpeeds: [],      // deg/s ladder, from capabilities
-        // The manual-speed ladder is the gateway-owned 2x/8x/32x/128x/256x sidereal
-        // preset (mount.capabilities.go moveAxisPresets), filtered to MaxManualDps, so
-        // ladder index i always maps to the i-th multiplier below (presentation only).
-        speedMultipliers: [2, 8, 32, 128, 256],
+        // The manual-speed ladder is the gateway-owned 2x/8x/32x/128x/256x/512x/
+        // 1024x/2048x/4096x sidereal preset (mount.capabilities.go moveAxisPresets),
+        // filtered to HighVelocityDps, so ladder index i always maps to the i-th
+        // multiplier below (presentation only).
+        speedMultipliers: [2, 8, 32, 128, 256, 512, 1024, 2048, 4096],
         slewTarget: {ra: '', dec: ''},
         serverTracking: 'none',
         isParked: false,
@@ -81,6 +94,8 @@ function mountApp() {
                 // sidereal tracking, which is not a movement event.
                 this.mountMoving = flags.mountMoving;
                 this.debug = j.debug || {};
+                this.motion = j.motion || defaultMotion();
+                this.caps = j.capabilities || {};
 
                 const s = j.settings;
                 if (s) {
@@ -105,6 +120,11 @@ function mountApp() {
                 }
                 this.normalizeTab();
             }).catch(() => {
+                // A failed status acquisition must not retain stale motion telemetry:
+                // reset to the unavailable defaults (mirrors fetchEAFStatus clearing
+                // detection). The policy selector is disabled until a valid policy
+                // is observed again.
+                this.motion = defaultMotion();
             });
         },
 
@@ -191,6 +211,32 @@ function mountApp() {
 
         setTracking() {
             this.run(app().SetTracking(this.trackingOptions[this.selectedTracking]));
+        },
+
+        /* Fine/High startup-policy selection (MOUNT v6 SELECT_CONFIG). The select
+         * reflects the authoritative Status.Motion.selected_policy; a change sends the
+         * policy command and re-reads status, so the display always tracks firmware
+         * state (a failed or rejected command leaves the authoritative value unchanged
+         * and the select reverts). */
+        policyValue() {
+            if (this.motion.selected_policy === 'fine') return 0;
+            if (this.motion.selected_policy === 'high') return 1;
+            return ''; // unknown policy → the "—" placeholder, never a confirmed Fine
+        },
+
+        selectPolicy(v) {
+            this.run(app().SelectPolicy(parseInt(v, 10)));
+        },
+
+        policyDisabled() {
+            // Disabled while disconnected or when the authoritative policy is unknown.
+            // Usable during ordinary active motion (a change affects only the next
+            // session startup).
+            return this.flags.isDisconnected || !this.motion.selected_policy;
+        },
+
+        activeConfigLabel() {
+            return AppLogic.activeConfigLabel(this.motion.active_config);
         },
 
         setLimit(action) {

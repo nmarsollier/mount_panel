@@ -23,10 +23,10 @@ func newSyncMount(t *testing.T, lines ...string) (*Mount, *scriptedPort) {
 	return m, p
 }
 
-// syncStateResp builds an 18-field STATE response with explicit state and flags
+// syncStateResp builds an 24-field STATE response with explicit state and flags
 // (position_uncertain and power are configurable; boot 9999, config_rev 3).
 func syncStateResp(id, state, maintained, moveRa, moveDec, pulseRa, pulseDec, uncertain int) string {
-	return fmt.Sprintf("2,%d,0,%d,12.500000,-33.000000,%d,%d,%d,%d,%d,0,%d,1,0,0,0,3,9999,0.000000000,0.000000000\n",
+	return fmt.Sprintf("2,%d,0,%d,12.500000,-33.000000,%d,%d,%d,%d,%d,0,%d,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n",
 		id, state, maintained, moveRa, moveDec, pulseRa, pulseDec, uncertain)
 }
 
@@ -268,7 +268,7 @@ func TestSyncTargetZeroAccepted(t *testing.T) {
 // syncStateRespDec builds a ready STATE with the given mechanical DEC position, so
 // German east (dec≥0) and west (dec<0) pier sides can be exercised.
 func syncStateRespDec(id int, decDeg float64) string {
-	return fmt.Sprintf("2,%d,0,0,12.500000,%.6f,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000\n", id, decDeg)
+	return fmt.Sprintf("2,%d,0,0,12.500000,%.6f,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n", id, decDeg)
 }
 
 // TestGermanSyncEastWest verifies synchronization establishes and reports correctly

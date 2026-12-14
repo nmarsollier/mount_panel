@@ -38,6 +38,8 @@ type MountCommand struct {
 	RaMax  *float64
 	DecMin *float64
 	DecMax *float64
+	// config (SELECT_CONFIG)
+	Policy *uint32
 	// destination (SLEW_TO / SLEW_AND_TRACK)
 	RaDeg  *float64
 	DecDeg *float64
@@ -87,6 +89,12 @@ type MountResponse struct {
 	ConfigRev            *uint32
 	RaVelocityDps        *float64
 	DecVelocityDps       *float64
+	SelectedPolicy       *string
+	ActiveConfig         *string
+	RaLimitedDps         *float64
+	DecLimitedDps        *float64
+	RaExecDps            *float64
+	DecExecDps           *float64
 	// config
 	RaMin  *float64
 	RaMax  *float64

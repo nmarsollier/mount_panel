@@ -7,7 +7,7 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-// ConfigResponse is the operational limits with the config revision (MOUNT v4).
+// ConfigResponse is the operational limits with the config revision (MOUNT v6).
 // Site, UTC and guide-rate configuration are gateway-owned and absent from the wire.
 type ConfigResponse struct {
 	ConfigRev uint32
@@ -64,4 +64,21 @@ func (c *Client) ConfigLimits(raMin, raMax, decMin, decMax float64) (uint32, err
 		return 0, err
 	}
 	return out.(uint32), nil
+}
+
+// SelectConfig sets the continuous-motion startup policy (0 Fine, 1 High). It
+// changes only the selected policy; it never reconfigures an active session
+// (configuration immutability is a firmware responsibility). A policy outside
+// 0..1 is a local argument validation, classified INVALID_REQUEST.
+func (c *Client) SelectConfig(policy uint8) error {
+	if policy > 1 {
+		return invalidRequest("invalid policy %d", policy)
+	}
+	pS, err := u8s(policy)
+	if err != nil {
+		return err
+	}
+	payload := &database.MountCommand{Policy: uint32Ptr(uint32(policy))}
+	_, _, err = c.request(context.Background(), CmdSelectConfig, []string{pS}, payload, nil)
+	return err
 }

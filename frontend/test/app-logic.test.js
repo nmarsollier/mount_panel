@@ -921,3 +921,88 @@ test('R05: a failed status acquisition does not keep a stale operational snapsho
     assert.strictEqual(a.eaf.detected, false, 'a failed acquisition must mark the focuser undetected');
     assert.strictEqual(AppLogic.focuserState(a.eaf), 'disconnected');
 });
+
+// ── Fine/High policy + active configuration presentation (MOUNT v6) ──────
+
+test('activeConfigLabel maps the firmware vocabulary', () => {
+    assert.strictEqual(AppLogic.activeConfigLabel('fine'), 'Fine');
+    assert.strictEqual(AppLogic.activeConfigLabel('high'), 'High');
+    // "none" (at rest) renders as the absent-value marker: no active configuration.
+    assert.strictEqual(AppLogic.activeConfigLabel('none'), '—');
+    assert.strictEqual(AppLogic.activeConfigLabel(''), '—');
+});
+
+test('selected policy and active configuration stay distinct', () => {
+    // Selecting High while a Fine session is active reports the policy (High) via the
+    // selector value and the active configuration (Fine) independently — never conflated.
+    const h = mountAppHarness({});
+    const a = h.mount;
+    a.motion = {selected_policy: 'high', active_config: 'fine'};
+    assert.strictEqual(a.policyValue(), 1);            // selected: High
+    assert.strictEqual(a.activeConfigLabel(), 'Fine'); // active: Fine
+});
+
+test('policyValue maps the authoritative selected policy, unknown stays unknown', () => {
+    const h = mountAppHarness({});
+    const a = h.mount;
+    a.motion.selected_policy = 'fine';
+    assert.strictEqual(a.policyValue(), 0);
+    a.motion.selected_policy = 'high';
+    assert.strictEqual(a.policyValue(), 1);
+    // An unknown/unavailable policy is never presented as a confirmed Fine (0).
+    a.motion.selected_policy = '';
+    assert.strictEqual(a.policyValue(), '');
+    a.motion.selected_policy = 'bogus';
+    assert.strictEqual(a.policyValue(), '');
+});
+
+test('selectPolicy invokes the SelectPolicy binding with the parsed policy value', async () => {
+    const h = mountAppHarness({
+        SelectPolicy: () => Promise.resolve(),
+        Status: () => Promise.resolve({}),
+        EAFStatus: () => Promise.resolve({}),
+    });
+    const a = h.mount;
+    a.selectPolicy(1);
+    await flush();
+    assert.strictEqual(h.calls.SelectPolicy.length, 1);
+    assert.deepStrictEqual(h.calls.SelectPolicy[0], [1]);
+
+    a.selectPolicy('0');
+    await flush();
+    assert.strictEqual(h.calls.SelectPolicy.length, 2);
+    assert.deepStrictEqual(h.calls.SelectPolicy[1], [0]);
+});
+
+test('policy selector is disabled when disconnected or the policy is unavailable', () => {
+    const h = mountAppHarness({});
+    const a = h.mount;
+    a.motion.selected_policy = 'fine';
+    a.flags = AppLogic.statusFlags({ status: 'ready', power: true });
+    assert.strictEqual(a.policyDisabled(), false);
+    // The selector remains usable during active motion (tracking).
+    a.flags = AppLogic.statusFlags({ status: 'tracking', power: true });
+    assert.strictEqual(a.policyDisabled(), false);
+    a.flags = AppLogic.statusFlags({ status: 'disconnected' });
+    assert.strictEqual(a.policyDisabled(), true);
+    // An authoritative policy unavailable also disables the selector.
+    a.flags = AppLogic.statusFlags({ status: 'ready', power: true });
+    a.motion.selected_policy = '';
+    assert.strictEqual(a.policyDisabled(), true);
+});
+
+test('a failed status acquisition resets motion telemetry to unavailable', async () => {
+    const h = mountAppHarness({
+        Status: () => Promise.reject(new Error('bridge down')),
+        EAFStatus: () => Promise.resolve({}),
+    });
+    const a = h.mount;
+    a.motion = {selected_policy: 'high', active_config: 'fine', ra_limited_dps: 0.004, dec_limited_dps: 0, ra_exec_dps: 0.003, dec_exec_dps: 0};
+
+    a.fetchStatus();
+    await flush();
+    assert.strictEqual(a.motion.selected_policy, '');
+    assert.strictEqual(a.motion.active_config, '');
+    assert.strictEqual(a.motion.ra_limited_dps, 0);
+    assert.strictEqual(a.motion.ra_exec_dps, 0);
+});

@@ -8,11 +8,11 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
 )
 
-// stateWithDec builds a 21-field STATE (3 header + 18 payload) with the given
+// stateWithDec builds a 27-field STATE (3 header + 24 payload) with the given
 // dec_deg (sign selects the pier side) and position_uncertain. state is REST and
 // tracking_maintained is false (consistent: no continuous session at rest).
 func stateWithDec(id, decDeg, posUncertain int) string {
-	return fmt.Sprintf("2,%d,0,0,12.500000,%d.000000,0,0,0,0,0,0,%d,1,0,0,0,3,9999,0.000000000,0.000000000\n",
+	return fmt.Sprintf("2,%d,0,0,12.500000,%d.000000,0,0,0,0,0,0,%d,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n",
 		id, decDeg, posUncertain)
 }
 
@@ -21,10 +21,8 @@ func germanCaps() *mountproto.CapabilitiesResponse {
 	return &mountproto.CapabilitiesResponse{Caps: mountproto.MountCaps{
 		Geometry:             "german",
 		RaReferenceOffsetDeg: 90,
-		MaxSlewDps:           6,
-		MaxContinuousDps:     2.5,
+		HighVelocityDps:      6,
 		AccelDps2:            2,
-		DecelDps2:            2,
 	}}
 }
 
@@ -196,7 +194,7 @@ func TestStatusReferenceValidityTransitions(t *testing.T) {
 	}{
 		{
 			"power down, uncertain",
-			"2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,1,0,0,0,0,3,9999,0.000000000,0.000000000\n",
+			"2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,1,0,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n",
 			false, true, false,
 		},
 		{
@@ -228,5 +226,41 @@ func TestStatusReferenceValidityTransitions(t *testing.T) {
 				t.Errorf("RA/DEC populated = %v (RA=%q DEC=%q), want %v", st.Ra != "--:--:--", st.Ra, st.Dec, tc.wantRA)
 			}
 		})
+	}
+}
+
+// TestStatusPropagatesMotionFields verifies the UI snapshot carries the six MOUNT v6
+// Fine/High telemetry fields: selected policy, active configuration, and the limited
+// and executed velocities, distinct from the commanded reference velocity.
+func TestStatusPropagatesMotionFields(t *testing.T) {
+	state := "2,1,0,2,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.004178074,0.000000000,1,0,0.004000000,0.000000000,0.003500000,0.000000000\n"
+	c, _ := newQueueMountClient(state, configResp(2, 3))
+	defer c.Close()
+	m := NewForTest(c, 9999, true, germanCaps())
+	m.site = siteLocation{lat: float64Ptr(-32.5), lon: float64Ptr(-68.5), elevation: 750}
+
+	st := m.Status()
+	if st.Motion.SelectedPolicy != "high" {
+		t.Errorf("Motion.SelectedPolicy = %q, want high", st.Motion.SelectedPolicy)
+	}
+	if st.Motion.ActiveConfig != "fine" {
+		t.Errorf("Motion.ActiveConfig = %q, want fine", st.Motion.ActiveConfig)
+	}
+	if st.Motion.RaLimitedDps != 0.004 {
+		t.Errorf("Motion.RaLimitedDps = %v, want 0.004", st.Motion.RaLimitedDps)
+	}
+	if st.Motion.DecLimitedDps != 0 {
+		t.Errorf("Motion.DecLimitedDps = %v, want 0", st.Motion.DecLimitedDps)
+	}
+	if st.Motion.RaExecDps != 0.0035 {
+		t.Errorf("Motion.RaExecDps = %v, want 0.0035", st.Motion.RaExecDps)
+	}
+	if st.Motion.DecExecDps != 0 {
+		t.Errorf("Motion.DecExecDps = %v, want 0", st.Motion.DecExecDps)
+	}
+	// The commanded reference velocity remains distinct from the limited/executed
+	// velocities (existing field semantics are preserved).
+	if st.Debug.RaSpeed != 0.004178074 {
+		t.Errorf("Debug.RaSpeed = %v, want 0.004178074 (commanded reference)", st.Debug.RaSpeed)
 	}
 }

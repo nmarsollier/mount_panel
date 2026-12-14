@@ -1,6 +1,8 @@
 package alpacatelescope
 
 import (
+	"math"
+
 	"github.com/gin-gonic/gin"
 	"github.com/nmarsollier/mount_panel/internal/alpaca"
 	"github.com/nmarsollier/mount_panel/internal/mount"
@@ -189,6 +191,20 @@ func putMoveAxis(c *gin.Context) {
 		return
 	}
 	if rejectIfDisconnected(c, cid, stx) {
+		return
+	}
+	// External API validation vs internal firmware saturation: the published
+	// AxisRates range is the effective High velocity. A rate outside that range is
+	// rejected here (InvalidValue); within it the firmware selects the startup
+	// configuration and saturates a valid request to the active configuration's
+	// capability (D38). The gateway does not reproduce the saturation.
+	hi, err := mount.Get().MoveAxisMax()
+	if err != nil {
+		alpaca.WriteError(c, readErrorNumber(err), err.Error(), cid, stx)
+		return
+	}
+	if math.Abs(rate) > hi {
+		alpaca.WriteError(c, alpaca.ErrInvalidValue, "Rate outside the supported range", cid, stx)
 		return
 	}
 	if err := mount.Get().MoveAxis(axis, rate); err != nil {

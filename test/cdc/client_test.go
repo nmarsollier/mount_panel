@@ -27,21 +27,16 @@ func TestHandshakeCaps(t *testing.T) {
 	if caps.Name == "" {
 		t.Fatal("empty capability name")
 	}
-	if caps.Caps.MaxSlewDps <= 0 || caps.Caps.MaxContinuousDps <= 0 {
-		t.Fatalf("non-positive velocity ceilings: max_slew=%v max_continuous=%v",
-			caps.Caps.MaxSlewDps, caps.Caps.MaxContinuousDps)
+	if caps.Caps.FineVelocityDps < 0 || caps.Caps.HighVelocityDps <= 0 {
+		t.Fatalf("invalid velocity ceilings: fine=%v high=%v",
+			caps.Caps.FineVelocityDps, caps.Caps.HighVelocityDps)
 	}
-	// Effective manual capability (CAPS field 15, MOUNT v5). The generic protocol
-	// contract permits zero (manual capability unavailable) and bounds the field by
-	// the continuous ceiling; the three current physical profiles all report the
-	// profile-owned effective ceiling 2.0 deg/s (an independent expectation, not a
-	// duplicated production parameter).
-	if caps.Caps.MaxManualDps < 0 || caps.Caps.MaxManualDps > caps.Caps.MaxContinuousDps {
-		t.Fatalf("inconsistent manual capability: manual=%v continuous=%v",
-			caps.Caps.MaxManualDps, caps.Caps.MaxContinuousDps)
+	if caps.Caps.FineResolutionArcsec <= 0 || caps.Caps.HighResolutionArcsec <= 0 {
+		t.Fatalf("non-positive resolutions: fine=%v high=%v",
+			caps.Caps.FineResolutionArcsec, caps.Caps.HighResolutionArcsec)
 	}
-	if caps.Caps.MaxManualDps != 2.0 {
-		t.Fatalf("max_manual_dps = %v, want 2.0 for the current physical profiles", caps.Caps.MaxManualDps)
+	if caps.Caps.AccelDps2 <= 0 {
+		t.Fatalf("non-positive acceleration: %v", caps.Caps.AccelDps2)
 	}
 	if caps.Caps.RaDefMin >= caps.Caps.RaDefMax || caps.Caps.DecDefMin >= caps.Caps.DecDefMax {
 		t.Fatalf("invalid default limits: ra [%v,%v] dec [%v,%v]",

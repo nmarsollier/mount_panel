@@ -156,8 +156,7 @@ func (p *scriptedSyncPort) GetModemStatusBits() (*serial.ModemStatusBits, error)
 // syncCaps builds a German capabilities fixture for the end-to-end sync test.
 func syncCaps() *mountproto.CapabilitiesResponse {
 	return &mountproto.CapabilitiesResponse{Caps: mountproto.MountCaps{
-		Geometry: "german", RaReferenceOffsetDeg: 90, MaxSlewDps: 6,
-		MaxContinuousDps: 2.5, AccelDps2: 2, DecelDps2: 2,
+		Geometry: "german", RaReferenceOffsetDeg: 90, HighVelocityDps: 6, AccelDps2: 2,
 	}}
 }
 
@@ -165,7 +164,7 @@ func syncCaps() *mountproto.CapabilitiesResponse {
 // establishment → corrected reporting — verifying a successful sync and corrected
 // coordinates (R24, simulated).
 func TestSyncEndToEndSimulated(t *testing.T) {
-	const state = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000\n"
+	const state = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n"
 	p := newScriptedSyncPort(
 		fmt.Sprintf(state, 1), // SyncToCoordinates fresh STATE
 		fmt.Sprintf(state, 2), // RightAscension cache-miss STATE
@@ -210,7 +209,7 @@ func (p *scriptedSyncPort) sent() string {
 // synced coordinates whose recorded mechanical destination is the current position
 // (the inverse correction cancels — no motion) (R24, Priority 1).
 func TestSyncCorrectedGotoSimulated(t *testing.T) {
-	const state = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000\n"
+	const state = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n"
 	const config = "3,%d,0,3,-100.000000,100.000000,-150.000000,150.000000\n"
 	p := newScriptedSyncPort(
 		fmt.Sprintf(state, 1),  // sync STATE
@@ -268,7 +267,7 @@ func TestSyncCorrectedGotoSimulated(t *testing.T) {
 // TestSyncToTargetSimulated verifies a successful SyncToTarget through the handlers
 // and that both corrected RA and DEC match the requested reference (R32).
 func TestSyncToTargetSimulated(t *testing.T) {
-	const state = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000\n"
+	const state = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n"
 	p := newScriptedSyncPort(fmt.Sprintf(state, 1), fmt.Sprintf(state, 2))
 	c := &mountproto.Client{CSVClient: proto.NewCSVClient(p, "fake", time.Second)}
 	t.Cleanup(func() { c.Close() })
@@ -305,7 +304,7 @@ func TestSyncToTargetSimulated(t *testing.T) {
 // mechanical destination differs from the current position; the independent
 // destination correctness is asserted by TestGermanPlanGotoInverseConsistent (R31).
 func TestSyncGotoDifferentTargetSimulated(t *testing.T) {
-	const state = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000\n"
+	const state = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n"
 	const config = "3,%d,0,3,-100.000000,100.000000,-150.000000,150.000000\n"
 	p := newScriptedSyncPort(
 		fmt.Sprintf(state, 1),  // sync STATE
@@ -376,7 +375,7 @@ func TestEquatorialSystemUnchanged(t *testing.T) {
 // active synchronization reference: set target → sync → SlewToTargetAsync, verifying
 // admission and a recorded corrected SLEW_TO (D04 at the HTTP boundary).
 func TestSlewToTargetAsyncWithSync(t *testing.T) {
-	const state = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000\n"
+	const state = "2,%d,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n"
 	const config = "3,%d,0,3,-100.000000,100.000000,-150.000000,150.000000\n"
 	p := newScriptedSyncPort(
 		fmt.Sprintf(state, 1),  // sync STATE

@@ -309,6 +309,59 @@ Fixed runtime configuration (no environment overrides):
 For development with hot-reload you can use `wails dev` (requires installing the
 CLI: `go install github.com/wailsapp/wails/v2/cmd/wails@latest`).
 
+## Tests
+
+### Go unit tests (no hardware)
+
+```sh
+go test ./...            # run every internal-package test
+go test -race ./...      # run with the race detector
+go vet ./...             # static analysis (also compiles the tests)
+```
+
+### Frontend tests (no hardware)
+
+The desktop UI logic lives in `frontend/` (plain Alpine.js, no build toolchain).
+Tests run under `node:test`; the build is a Node script that inlines the sources
+into `frontend/dist/index.html`.
+
+```sh
+cd frontend
+npm test                 # node --test  (app-logic.test.js + build.test.js)
+npm run build            # node build.js  → regenerate dist/index.html
+```
+
+### Integration tests (require hardware / a running environment)
+
+Both integration suites are behind the `integration` build tag, so `go test ./...`
+does **not** run them.
+
+- **Alpaca** (`test/alpaca`) — exercises the HTTP server end-to-end:
+
+  ```sh
+  go test -tags integration ./test/alpaca/
+  ```
+
+- **CDC** (`test/cdc`) — talks to the physical mount over USB CDC-ACM, so it
+  requires the ESP32-S3 connected with the firmware flashed:
+
+  ```sh
+  go test -tags integration ./test/cdc/
+  ```
+
+### Quick reference
+
+| What | Command | Hardware |
+| --- | --- | --- |
+| Go unit tests | `go test ./...` | No |
+| Race detector | `go test -race ./...` | No |
+| Static analysis | `go vet ./...` | No |
+| Frontend tests | `cd frontend && npm test` | No |
+| Frontend build | `cd frontend && npm run build` | No |
+| Alpaca integration | `go test -tags integration ./test/alpaca/` | Environment |
+| CDC integration | `go test -tags integration ./test/cdc/` | Yes (ESP32 USB) |
+| Build the app | `make build` | No |
+
 ## Telescope identity
 
 The gateway exposes a single **logical telescope** to Alpaca clients, independent of the

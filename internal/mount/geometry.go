@@ -227,23 +227,22 @@ func forkAxisToEquatorial(ctx GeometryContext, axis AxisCoordinates) EquatorialC
 }
 
 // SlewPlan carries the finite-slew planning inputs the gateway uses to estimate
-// arrival time: the requested slew speed and the acceleration/deceleration
-// capabilities. These are supplied by the firmware (capabilities); firmware owns the
+// arrival time: the effective High velocity and the single symmetric acceleration
+// capability. These are supplied by the firmware (capabilities); firmware owns the
 // actual motion planning, microstepping and chopper selection — this is not a second
 // motion planner.
 type SlewPlan struct {
 	SpeedDps  float64
 	AccelDps2 float64
-	DecelDps2 float64
 }
 
 // validSlewPlan reports whether the slew planning inputs are finite and physically
-// meaningful: nonnegative speed and positive acceleration/deceleration. A zero speed
-// with positive accel/decel is a valid "no arrival compensation" plan; zero accel or
-// decel is physically impossible and rejected.
+// meaningful: nonnegative speed and positive acceleration. A zero speed with
+// positive acceleration is a valid "no arrival compensation" plan; zero acceleration
+// is physically impossible and rejected.
 func validSlewPlan(p SlewPlan) bool {
-	return isFinite(p.SpeedDps) && isFinite(p.AccelDps2) && isFinite(p.DecelDps2) &&
-		p.SpeedDps >= 0 && p.AccelDps2 > 0 && p.DecelDps2 > 0
+	return isFinite(p.SpeedDps) && isFinite(p.AccelDps2) &&
+		p.SpeedDps >= 0 && p.AccelDps2 > 0
 }
 
 // validGeometryContext reports whether the observer coordinates, UTC instant and
@@ -277,15 +276,16 @@ const (
 )
 
 // slewDuration returns the estimated duration (seconds) of a single-axis finite slew
-// under the closed-form trapezoidal/triangular profile (constant acceleration, zero
-// start and end velocity). It mirrors the continuous model the firmware's
-// slew_ramp_duration estimates through its tick-quantized planner; the gateway uses it
-// only to estimate arrival time, not to plan or execute motion.
+// under the closed-form trapezoidal/triangular profile with one symmetric
+// acceleration (constant |a|, zero start and end velocity). The critical distance to
+// reach the effective High velocity is V²/A: below it the profile is triangular
+// (T = 2·sqrt(D/A)); at or above it the profile is trapezoidal (T = D/V + V/A). It
+// mirrors the continuous model the firmware's slew_ramp_duration estimates through
+// its tick-quantized planner; the gateway uses it only to estimate arrival time, not
+// to plan or execute motion.
 func slewDuration(plan SlewPlan, distanceDeg float64) float64 {
-	if !isFinite(distanceDeg) || !isFinite(plan.SpeedDps) ||
-		!isFinite(plan.AccelDps2) || !isFinite(plan.DecelDps2) ||
-		distanceDeg < 0 || plan.SpeedDps < 0 ||
-		plan.AccelDps2 <= 0 || plan.DecelDps2 <= 0 {
+	if !isFinite(distanceDeg) || !isFinite(plan.SpeedDps) || !isFinite(plan.AccelDps2) ||
+		distanceDeg < 0 || plan.SpeedDps < 0 || plan.AccelDps2 <= 0 {
 		return math.NaN()
 	}
 	if distanceDeg == 0 || plan.SpeedDps == 0 {
@@ -293,15 +293,13 @@ func slewDuration(plan SlewPlan, distanceDeg float64) float64 {
 	}
 	d := math.Abs(distanceDeg)
 	v := plan.SpeedDps
-	dAccel := v * v / (2 * plan.AccelDps2)
-	dDecel := v * v / (2 * plan.DecelDps2)
-	if d >= dAccel+dDecel {
+	a := plan.AccelDps2
+	if d >= v*v/a {
 		// Trapezoid: accelerate, cruise, decelerate.
-		return v/plan.AccelDps2 + (d-dAccel-dDecel)/v + v/plan.DecelDps2
+		return d/v + v/a
 	}
 	// Triangle: peak velocity below the requested speed.
-	peak := math.Sqrt(2 * d * plan.AccelDps2 * plan.DecelDps2 / (plan.AccelDps2 + plan.DecelDps2))
-	return peak/plan.AccelDps2 + peak/plan.DecelDps2
+	return 2 * math.Sqrt(d/a)
 }
 
 // forkEquatorialToAxis converts a sky target to the least-total-travel mechanical

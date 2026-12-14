@@ -376,6 +376,16 @@ function joyRate(dir, dps) {
     return dir * dps;
 }
 
+/* Active-configuration presentation label (MOUNT v6). The active configuration
+ * is read-only firmware state; the selected startup policy is rendered by the
+ * interactive selector, not this helper. "none" (at rest) and the absent value
+ * both render as the em dash, matching the application's "no value" convention. */
+function activeConfigLabel(v) {
+    if (v === 'fine') return 'Fine';
+    if (v === 'high') return 'High';
+    return '—';
+}
+
 const AppLogic = {
     parseLocation: parseLocation,
     parseRA: parseRA,
@@ -412,6 +422,7 @@ const AppLogic = {
     sensorError: sensorError,
     joyDps: joyDps,
     joyRate: joyRate,
+    activeConfigLabel: activeConfigLabel,
 };
 
 /* Browser build: expose a global; node:test: CommonJS export. */

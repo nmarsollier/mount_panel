@@ -1,41 +1,46 @@
 package mount
 
-// moveAxisPresets is the gateway-owned manual-speed ladder (2x/8x/32x/128x/256x
-// sidereal), derived from the gateway-owned sidereal rate (D34/E485). The former
-// firmware presets are no longer on the wire.
+// moveAxisPresets is the gateway-owned manual-speed ladder (2x/8x/32x/128x/256x/
+// 512x/1024x/2048x/4096x sidereal), derived from the gateway-owned sidereal rate
+// (D34/E485). The former firmware presets are no longer on the wire.
 var moveAxisPresets = []float64{
 	siderealDps * 2,
 	siderealDps * 8,
 	siderealDps * 32,
 	siderealDps * 128,
 	siderealDps * 256,
+	siderealDps * 512,
+	siderealDps * 1024,
+	siderealDps * 2048,
+	siderealDps * 4096,
 }
 
 // MoveAxisSpeeds returns the discrete MoveAxis speed ladder (deg/s) the mount
-// exposes, ordered slowest to fastest, filtered to the firmware-reported manual
-// capability. The joystick uses this list directly.
+// exposes, ordered slowest to fastest, filtered to the firmware-reported High
+// velocity capability (the effective MoveAxis ceiling). The joystick uses this
+// list directly.
 func (m *Mount) MoveAxisSpeeds() ([]float64, error) {
 	caps, err := m.capsForRead()
 	if err != nil {
 		return nil, err
 	}
-	maxManual := caps.Caps.MaxManualDps
+	highVelocity := caps.Caps.HighVelocityDps
 	out := make([]float64, 0, len(moveAxisPresets))
 	for _, p := range moveAxisPresets {
-		if p <= maxManual {
+		if p <= highVelocity {
 			out = append(out, p)
 		}
 	}
 	return out, nil
 }
 
-// MoveAxisMax returns the firmware-reported static effective manual capability
-// (deg/s), the authoritative AxisRates maximum (E163). The firmware owns the
-// mechanical computation; the gateway does not mirror or clamp it.
+// MoveAxisMax returns the firmware-reported effective High velocity capability
+// (deg/s), the authoritative MoveAxis and finite-Slew maximum (D38). The firmware
+// owns the mechanical computation; the gateway does not mirror or clamp it.
 func (m *Mount) MoveAxisMax() (float64, error) {
 	caps, err := m.capsForRead()
 	if err != nil {
 		return 0, err
 	}
-	return caps.Caps.MaxManualDps, nil
+	return caps.Caps.HighVelocityDps, nil
 }

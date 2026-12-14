@@ -12,10 +12,12 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/eafproto"
 	"github.com/nmarsollier/mount_panel/internal/fan"
 	"github.com/nmarsollier/mount_panel/internal/fanproto"
+	"github.com/nmarsollier/mount_panel/internal/mount"
+	"github.com/nmarsollier/mount_panel/internal/mountproto"
 )
 
 // Unified logical Switch channels (owner-approved inventory). The physical
-// distribution across FAN, AMB and EAF is an internal detail: the adapter
+// distribution across FAN, AMB, EAF and MOUNT is an internal detail: the adapter
 // reuses each model's existing operations and caches, never duplicating
 // hardware control.
 //
@@ -26,6 +28,7 @@ import (
 //	4 = Ambient Temperature (numeric; read-only)
 //	5 = Focuser Temperature (numeric; read-only)
 //	6 = Focuser Enable      (boolean 0..1; read/write)
+//	7 = High Motion Policy  (boolean 0..1; 0=Fine, 1=High; read/write)
 const (
 	switchFanMode       = 0
 	switchManualSpeed   = 1
@@ -34,7 +37,8 @@ const (
 	switchAmbientTemp   = 4
 	switchFocuserTemp   = 5
 	switchFocuserEnable = 6
-	maxSwitch           = 7
+	switchHighPolicy    = 7
+	maxSwitch           = 8
 )
 
 // The manual-speed percent contract is fixed by the firmware compile-time
@@ -96,7 +100,7 @@ func getCanWrite(c *gin.Context) {
 		alpaca.WriteError(c, alpaca.ErrInvalidValue, "Invalid Id", cid, stx)
 		return
 	}
-	alpaca.WriteBool(c, id == switchFanMode || id == switchManualSpeed || id == switchFocuserEnable, cid, stx)
+	alpaca.WriteBool(c, id == switchFanMode || id == switchManualSpeed || id == switchFocuserEnable || id == switchHighPolicy, cid, stx)
 }
 
 // getSwitch reports the boolean state of a channel: true when the value is not
@@ -244,6 +248,12 @@ func setSwitch(c *gin.Context) {
 		err = fan.Get().SetFanSpeed(speed)
 	case switchFocuserEnable:
 		err = eaf.Get().SetEnabled(state)
+	case switchHighPolicy:
+		policy := uint8(mount.PolicyFine)
+		if state {
+			policy = mount.PolicyHigh
+		}
+		err = mount.Get().SelectPolicy(policy)
 	default:
 		alpaca.WriteError(c, alpaca.ErrNotImplemented, "Channel is read-only", cid, stx)
 		return
@@ -305,6 +315,12 @@ func setSwitchValue(c *gin.Context) {
 			return
 		}
 		err = eaf.Get().SetEnabled(value == 1)
+	case switchHighPolicy:
+		if value != 0 && value != 1 {
+			alpaca.WriteError(c, alpaca.ErrInvalidValue, "High Motion Policy must be 0 or 1", cid, stx)
+			return
+		}
+		err = mount.Get().SelectPolicy(uint8(value))
 	default:
 		alpaca.WriteError(c, alpaca.ErrNotImplemented, "Channel is read-only", cid, stx)
 		return
@@ -408,6 +424,12 @@ func switchValue(id int) (float64, error) {
 			return 1, nil
 		}
 		return 0, nil
+	case switchHighPolicy:
+		p, err := mount.Get().SelectedPolicy()
+		if err != nil {
+			return 0, err
+		}
+		return float64(p), nil
 	default:
 		return 0, errInvalidSwitchID
 	}
@@ -430,6 +452,8 @@ func switchName(id int) string {
 		return "Focuser Temperature"
 	case switchFocuserEnable:
 		return "Focuser Enable"
+	case switchHighPolicy:
+		return "High Motion Policy"
 	default:
 		return ""
 	}
@@ -454,6 +478,8 @@ func switchDescription(id int) string {
 		return "Focuser temperature (DS18B20)"
 	case switchFocuserEnable:
 		return "Focuser driver enable (TMC2209 EN pin; 0=disabled, 1=enabled)"
+	case switchHighPolicy:
+		return "Selects the continuous-motion startup policy. Off = Fine; On = High. Changing the policy does not reconfigure an active motion session."
 	default:
 		return ""
 	}
@@ -495,6 +521,8 @@ func switchMax(id int) (float64, error) {
 	case switchMirrorTemp, switchAmbientTemp, switchFocuserTemp:
 		return 125, nil // DS18B20/SHT31 physical maximum
 	case switchFocuserEnable:
+		return 1, nil
+	case switchHighPolicy:
 		return 1, nil
 	default:
 		return 0, errInvalidSwitchID
@@ -566,6 +594,26 @@ func switchErrorNumber(err error) int {
 		default:
 			return alpaca.ErrInvalidValue
 		}
+	}
+	// The Fine/High policy channel reads the mount STATE and writes the policy via
+	// Mount.SelectPolicy; its errors follow the same taxonomy as the Telescope.
+	if errors.Is(err, mount.ErrSnapshotInvalidated) {
+		return alpaca.ErrInvalidValue
+	}
+	var me *mountproto.Error
+	if errors.As(err, &me) {
+		switch me.Code {
+		case mountproto.ResultHandshakeRequired, mountproto.ResultIncompatibleProtocol:
+			return alpaca.ErrNotConnected
+		case mountproto.ResultInvalidRequest, mountproto.ResultOutOfRange:
+			return alpaca.ErrInvalidValue
+		default:
+			return alpaca.ErrInvalidOperation
+		}
+	}
+	var mpe *mountproto.ProtocolError
+	if errors.As(err, &mpe) {
+		return alpaca.ErrInvalidOperation
 	}
 	return alpaca.ErrNotConnected
 }
