@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nmarsollier/mount_panel/internal/alpaca"
 	"github.com/nmarsollier/mount_panel/internal/mount"
+	"github.com/nmarsollier/mount_panel/internal/mountproto"
+	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
 // propertyHandlers are the read-only handlers that fetch from the device. When
@@ -63,6 +66,28 @@ func TestPropertyHandlersReportNotConnected(t *testing.T) {
 				t.Errorf("ErrorNumber=%d, want %d (Not Connected)", r.ErrorNumber, alpaca.ErrNotConnected)
 			}
 		})
+	}
+}
+
+// TestGuideRatePropertiesReportDegreesPerSecond verifies the ASCOM GuideRate
+// properties report the gateway default in degrees/second (0.5× sidereal ≈
+// 0.002089 deg/s), not as a sidereal multiple.
+func TestGuideRatePropertiesReportDegreesPerSecond(t *testing.T) {
+	prev := mount.Get()
+	c := &mountproto.Client{CSVClient: proto.NewCSVClient(newBlockPort(), "fake", time.Second)}
+	t.Cleanup(func() { c.Close(); mount.SetInstance(prev) })
+	mount.SetInstance(mount.NewForTest(c, 0, true, nil))
+
+	ra := runHandler(t, getGuideRateRightAscension, "")
+	if ra.ErrorNumber != 0 {
+		t.Fatalf("guideraterightascension ErrorNumber=%d, want 0", ra.ErrorNumber)
+	}
+	if string(ra.Value) != "0.002089" {
+		t.Errorf("guideraterightascension Value=%s, want 0.002089 (deg/s)", ra.Value)
+	}
+	dec := runHandler(t, getGuideRateDeclination, "")
+	if dec.ErrorNumber != 0 || string(dec.Value) != "0.002089" {
+		t.Errorf("guideratedeclination Value=%s (ErrorNumber=%d), want 0.002089 (deg/s)", dec.Value, dec.ErrorNumber)
 	}
 }
 

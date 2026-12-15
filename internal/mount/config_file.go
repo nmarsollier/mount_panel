@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 )
 
-// defaultGuideRate is the established guide-rate default (deg/s), matching the
-// former firmware default.
-const defaultGuideRate = 0.25
+// defaultGuideRate is the gateway-owned guide-rate default (deg/s): 0.5× the
+// sidereal rate, the conventional guide-speed default.
+const defaultGuideRate = siderealDps * 0.5
 
 // defaultSiteLat, defaultSiteLon and defaultSiteElevation are the historical factory
 // observer-site defaults (C firmware main/mount/mount_settings_load.c), restored per-field
