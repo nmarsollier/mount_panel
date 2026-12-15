@@ -66,6 +66,19 @@ test('parseLocation rejects a missing elevation field', () => {
     assert.strictEqual(AppLogic.parseLocation({ lat: '0', lon: '0' }), null);
 });
 
+test('parseGuideRates accepts valid sidereal fractions', () => {
+    assert.deepStrictEqual(AppLogic.parseGuideRates({ ra: '0.5', dec: '1' }), { ra: 0.5, dec: 1 });
+    assert.deepStrictEqual(AppLogic.parseGuideRates({ ra: 0, dec: 0 }), { ra: 0, dec: 0 });
+});
+
+test('parseGuideRates rejects non-numeric or negative fields', () => {
+    assert.strictEqual(AppLogic.parseGuideRates({ ra: 'x', dec: '0.5' }), null);
+    assert.strictEqual(AppLogic.parseGuideRates({ ra: '0.5', dec: '' }), null);
+    assert.strictEqual(AppLogic.parseGuideRates({ ra: '-0.5', dec: '0.5' }), null);
+    assert.strictEqual(AppLogic.parseGuideRates({ ra: '0.5', dec: '-1' }), null);
+    assert.strictEqual(AppLogic.parseGuideRates({ ra: '0.5' }), null);
+});
+
 // ── slew target (GOTO input) validation ───────────────────────────────
 
 // The single-field grammar: decimal (a single number) or sexagesimal with

@@ -60,6 +60,60 @@ func TestGuideRateValidationRange(t *testing.T) {
 	}
 }
 
+// TestSetGuideRatesConvertsSiderealFraction verifies the UI-facing setter stores
+// the sidereal fraction as its deg/s equivalent and persists it.
+func TestSetGuideRatesConvertsSiderealFraction(t *testing.T) {
+	m := &Mount{configFile: filepath.Join(t.TempDir(), "config.json")}
+	if err := m.SetGuideRates(0.5, 1.0); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.GuideRateRA(); math.Abs(got-siderealDps*0.5) > 1e-12 {
+		t.Errorf("GuideRateRA() = %.12f, want siderealDps*0.5 = %.12f", got, siderealDps*0.5)
+	}
+	if got := m.GuideRateDec(); math.Abs(got-siderealDps) > 1e-12 {
+		t.Errorf("GuideRateDec() = %.12f, want siderealDps = %.12f", got, siderealDps)
+	}
+	cfg, err := loadConfigFrom(m.configFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GuideRateRa == nil || math.Abs(*cfg.GuideRateRa-siderealDps*0.5) > 1e-12 {
+		t.Errorf("persisted guide_rate_ra = %v, want %.12f", cfg.GuideRateRa, siderealDps*0.5)
+	}
+	if cfg.GuideRateDec == nil || math.Abs(*cfg.GuideRateDec-siderealDps) > 1e-12 {
+		t.Errorf("persisted guide_rate_dec = %v, want %.12f", cfg.GuideRateDec, siderealDps)
+	}
+}
+
+// TestSetGuideRatesRejectsOutOfRange verifies negative fractions and fractions
+// whose deg/s equivalent exceeds the 0-1 deg/s bound are rejected.
+func TestSetGuideRatesRejectsOutOfRange(t *testing.T) {
+	m := &Mount{configFile: filepath.Join(t.TempDir(), "config.json")}
+	for _, bad := range []float64{-0.001, math.NaN(), math.Inf(1), 1 / siderealDps * 1.01} {
+		if err := m.SetGuideRates(bad, 0.5); err == nil {
+			t.Errorf("SetGuideRates(ra=%v) accepted", bad)
+		}
+		if err := m.SetGuideRates(0.5, bad); err == nil {
+			t.Errorf("SetGuideRates(dec=%v) accepted", bad)
+		}
+	}
+}
+
+// TestStatusSettingsGuideRateFraction verifies Status() exposes the guide rates as
+// sidereal fractions for the UI, independent of the persisted deg/s unit.
+func TestStatusSettingsGuideRateFraction(t *testing.T) {
+	m := NewForTest(nil, 0, true, nil)
+	m.guideRateRa = defaultGuideRate
+	m.guideRateDec = siderealDps * 0.25
+	st := m.Status()
+	if math.Abs(st.Settings.GuideRateRa-0.5) > 1e-12 {
+		t.Errorf("settings guide_rate_ra = %.12f, want 0.5", st.Settings.GuideRateRa)
+	}
+	if math.Abs(st.Settings.GuideRateDec-0.25) > 1e-12 {
+		t.Errorf("settings guide_rate_dec = %.12f, want 0.25", st.Settings.GuideRateDec)
+	}
+}
+
 // TestPulseGuideVelocityUsesDefaultGuideRate verifies the guide-direction transform
 // maps the default guide rate to the signed pulse velocity in deg/s, keeping the
 // ASCOM property value and the PulseGuide velocity in the same units.

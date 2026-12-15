@@ -170,6 +170,12 @@ func (a *App) SetLocation(lat, lon, elevation float64) error {
 	return mount.Get().SetSite(lat, lon, elevation)
 }
 
+// SetGuideRates updates the RA and DEC guide rates from their sidereal fractions
+// (1.0 = the sidereal rate); the mount persists them as deg/s.
+func (a *App) SetGuideRates(ra, dec float64) error {
+	return mount.Get().SetGuideRates(ra, dec)
+}
+
 // FocusMove moves the focuser a relative number of steps.
 func (a *App) FocusMove(delta int64) error {
 	return eaf.Get().MoveBy(delta)

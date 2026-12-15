@@ -66,3 +66,25 @@ func (m *Mount) SetGuideRateDec(rate float64) error {
 	next.GuideRateDec = &rate
 	return m.updateConfig(next)
 }
+
+// SetGuideRates stores the RA and DEC guide rates from their sidereal fractions
+// (1.0 = the sidereal rate) and persists them as deg/s. This is the UI-facing
+// entry point: the Settings form edits a multiple of the sidereal rate, while the
+// persisted value (and the ASCOM/Alpaca setters SetGuideRateRA/SetGuideRateDec)
+// use deg/s.
+func (m *Mount) SetGuideRates(raFraction, decFraction float64) error {
+	if !isFinite(raFraction) || raFraction < 0 || !isFinite(decFraction) || decFraction < 0 {
+		return invalidValue("Guide rate out of range (>= 0 × sidereal)")
+	}
+	raDps := siderealDps * raFraction
+	decDps := siderealDps * decFraction
+	if raDps > 1 || decDps > 1 {
+		return invalidValue("Guide rate out of range (0-1 deg/s)")
+	}
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+	next := m.currentConfig()
+	next.GuideRateRa = &raDps
+	next.GuideRateDec = &decDps
+	return m.updateConfig(next)
+}

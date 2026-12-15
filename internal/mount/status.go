@@ -44,9 +44,11 @@ type Status struct {
 	} `json:"motion"`
 	Capabilities Capabilities `json:"capabilities"`
 	Settings     struct {
-		Lat       float64 `json:"lat"`
-		Lon       float64 `json:"lon"`
-		Elevation float64 `json:"elevation"`
+		Lat          float64 `json:"lat"`
+		Lon          float64 `json:"lon"`
+		Elevation    float64 `json:"elevation"`
+		GuideRateRa  float64 `json:"guide_rate_ra"`  // × sidereal (UI-facing); persisted as deg/s
+		GuideRateDec float64 `json:"guide_rate_dec"` // × sidereal (UI-facing); persisted as deg/s
 	} `json:"settings"`
 	Debug struct {
 		RaAxisDeg  float64 `json:"ra_axis_deg"`
@@ -94,6 +96,10 @@ func (m *Mount) Status() Status {
 	st.Settings.Lat = m.SiteLatitude()
 	st.Settings.Lon = m.SiteLongitude()
 	st.Settings.Elevation = m.SiteElevation()
+	// Guide rates are persisted in deg/s but presented to the UI as a multiple of
+	// the sidereal rate (0.5 = half sidereal), the conventional guide-speed unit.
+	st.Settings.GuideRateRa = m.GuideRateRA() / siderealDps
+	st.Settings.GuideRateDec = m.GuideRateDec() / siderealDps
 	st.Time = m.UTCDate()
 
 	// Effective capabilities are session-lifetime firmware observations, reported

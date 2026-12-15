@@ -279,6 +279,16 @@
           </span>
           <button @click="updateSettings()">Update</button>
         </div>
+        <div class="settings-row">
+          <span class="settings-label">Guide rate</span>
+          <span class="settings-fields">
+            <input type="text" inputmode="decimal" placeholder="RA" x-model.number="guideDraft.ra"
+              @input="guideDirty = true" class="settings-input settings-input-short" title="Guide rate RA (× sidereal)">
+            <input type="text" inputmode="decimal" placeholder="Dec" x-model.number="guideDraft.dec"
+              @input="guideDirty = true" class="settings-input settings-input-short" title="Guide rate DEC (× sidereal)">
+          </span>
+          <button @click="updateGuideRates()">Update</button>
+        </div>
       </div>
 
       <div class="panel">

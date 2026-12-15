@@ -28,9 +28,11 @@ function mountApp() {
         // observations refreshed through the existing status poll.
         motion: defaultMotion(),
         caps: {},
-        serverSettings: {lat: 0, lon: 0, elevation: 0},
+        serverSettings: {lat: 0, lon: 0, elevation: 0, guide_rate_ra: 0, guide_rate_dec: 0},
         settingsDraft: {lat: 0, lon: 0, elevation: 0},
         settingsDirty: false,
+        guideDraft: {ra: 0, dec: 0},
+        guideDirty: false,
         mountTime: '--',
         slew: {degrees: 5},
         joySpeed: -1,        // index into moveSpeeds; set to fastest once fetched
@@ -103,6 +105,8 @@ function mountApp() {
                         lat: s.lat != null ? s.lat : 0,
                         lon: s.lon != null ? s.lon : 0,
                         elevation: s.elevation != null ? s.elevation : 0,
+                        guide_rate_ra: s.guide_rate_ra != null ? s.guide_rate_ra : 0,
+                        guide_rate_dec: s.guide_rate_dec != null ? s.guide_rate_dec : 0,
                     };
                     // Only overwrite the draft when the user is not editing.
                     if (!this.settingsDirty) {
@@ -110,6 +114,12 @@ function mountApp() {
                             lat: this.serverSettings.lat,
                             lon: this.serverSettings.lon,
                             elevation: this.serverSettings.elevation,
+                        };
+                    }
+                    if (!this.guideDirty) {
+                        this.guideDraft = {
+                            ra: this.serverSettings.guide_rate_ra,
+                            dec: this.serverSettings.guide_rate_dec,
                         };
                     }
                 }
@@ -308,6 +318,20 @@ function mountApp() {
             this.run(
                 app().SetLocation(loc.lat, loc.lon, loc.elev)
                     .then(() => { this.settingsDirty = false; })
+            );
+        },
+
+        /* Read and validate the guide-rate draft (sidereal fractions); null when invalid. */
+        guideRateDraft() {
+            return AppLogic.parseGuideRates(this.guideDraft);
+        },
+
+        updateGuideRates() {
+            const g = this.guideRateDraft();
+            if (!g) return;
+            this.run(
+                app().SetGuideRates(g.ra, g.dec)
+                    .then(() => { this.guideDirty = false; })
             );
         },
 

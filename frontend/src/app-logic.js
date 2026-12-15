@@ -23,6 +23,18 @@ function parseLocation(d) {
     return { lat: lat, lon: lon, elev: elev };
 }
 
+/* Read and validate the guide-rate draft (sidereal fractions, e.g. 0.5 = half the
+ * sidereal rate); null when invalid. The server persists the deg/s equivalent, so
+ * this only checks the inputs are non-negative numbers. */
+function parseGuideRates(d) {
+    const ra = parseFloat(d.ra), dec = parseFloat(d.dec);
+    if (isNaN(ra) || isNaN(dec) || ra < 0 || dec < 0) {
+        console.warn('Guide rates must be non-negative numbers');
+        return null;
+    }
+    return { ra: ra, dec: dec };
+}
+
 /* Tokenize a coordinate field into {sign, whole, min, sec, secFrac, decimal}
  * or null. Accepts decimal (a single number) or sexagesimal — 2–3 components
  * separated by a single colon, a single period, or one or more whitespace
@@ -388,6 +400,7 @@ function activeConfigLabel(v) {
 
 const AppLogic = {
     parseLocation: parseLocation,
+    parseGuideRates: parseGuideRates,
     parseRA: parseRA,
     parseDEC: parseDEC,
     normalizeRA: normalizeRA,

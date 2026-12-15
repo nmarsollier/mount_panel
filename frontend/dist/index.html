@@ -1234,6 +1234,16 @@ input::placeholder {
           </span>
           <button @click="updateSettings()">Update</button>
         </div>
+        <div class="settings-row">
+          <span class="settings-label">Guide rate</span>
+          <span class="settings-fields">
+            <input type="text" inputmode="decimal" placeholder="RA" x-model.number="guideDraft.ra"
+              @input="guideDirty = true" class="settings-input settings-input-short" title="Guide rate RA (× sidereal)">
+            <input type="text" inputmode="decimal" placeholder="Dec" x-model.number="guideDraft.dec"
+              @input="guideDirty = true" class="settings-input settings-input-short" title="Guide rate DEC (× sidereal)">
+          </span>
+          <button @click="updateGuideRates()">Update</button>
+        </div>
       </div>
 
       <div class="panel">
@@ -1564,6 +1574,18 @@ function parseLocation(d) {
         return null;
     }
     return { lat: lat, lon: lon, elev: elev };
+}
+
+/* Read and validate the guide-rate draft (sidereal fractions, e.g. 0.5 = half the
+ * sidereal rate); null when invalid. The server persists the deg/s equivalent, so
+ * this only checks the inputs are non-negative numbers. */
+function parseGuideRates(d) {
+    const ra = parseFloat(d.ra), dec = parseFloat(d.dec);
+    if (isNaN(ra) || isNaN(dec) || ra < 0 || dec < 0) {
+        console.warn('Guide rates must be non-negative numbers');
+        return null;
+    }
+    return { ra: ra, dec: dec };
 }
 
 /* Tokenize a coordinate field into {sign, whole, min, sec, secFrac, decimal}
@@ -1931,6 +1953,7 @@ function activeConfigLabel(v) {
 
 const AppLogic = {
     parseLocation: parseLocation,
+    parseGuideRates: parseGuideRates,
     parseRA: parseRA,
     parseDEC: parseDEC,
     normalizeRA: normalizeRA,
@@ -2005,9 +2028,11 @@ function mountApp() {
         // observations refreshed through the existing status poll.
         motion: defaultMotion(),
         caps: {},
-        serverSettings: {lat: 0, lon: 0, elevation: 0},
+        serverSettings: {lat: 0, lon: 0, elevation: 0, guide_rate_ra: 0, guide_rate_dec: 0},
         settingsDraft: {lat: 0, lon: 0, elevation: 0},
         settingsDirty: false,
+        guideDraft: {ra: 0, dec: 0},
+        guideDirty: false,
         mountTime: '--',
         slew: {degrees: 5},
         joySpeed: -1,        // index into moveSpeeds; set to fastest once fetched
@@ -2080,6 +2105,8 @@ function mountApp() {
                         lat: s.lat != null ? s.lat : 0,
                         lon: s.lon != null ? s.lon : 0,
                         elevation: s.elevation != null ? s.elevation : 0,
+                        guide_rate_ra: s.guide_rate_ra != null ? s.guide_rate_ra : 0,
+                        guide_rate_dec: s.guide_rate_dec != null ? s.guide_rate_dec : 0,
                     };
                     // Only overwrite the draft when the user is not editing.
                     if (!this.settingsDirty) {
@@ -2087,6 +2114,12 @@ function mountApp() {
                             lat: this.serverSettings.lat,
                             lon: this.serverSettings.lon,
                             elevation: this.serverSettings.elevation,
+                        };
+                    }
+                    if (!this.guideDirty) {
+                        this.guideDraft = {
+                            ra: this.serverSettings.guide_rate_ra,
+                            dec: this.serverSettings.guide_rate_dec,
                         };
                     }
                 }
@@ -2285,6 +2318,20 @@ function mountApp() {
             this.run(
                 app().SetLocation(loc.lat, loc.lon, loc.elev)
                     .then(() => { this.settingsDirty = false; })
+            );
+        },
+
+        /* Read and validate the guide-rate draft (sidereal fractions); null when invalid. */
+        guideRateDraft() {
+            return AppLogic.parseGuideRates(this.guideDraft);
+        },
+
+        updateGuideRates() {
+            const g = this.guideRateDraft();
+            if (!g) return;
+            this.run(
+                app().SetGuideRates(g.ra, g.dec)
+                    .then(() => { this.guideDirty = false; })
             );
         },
 
