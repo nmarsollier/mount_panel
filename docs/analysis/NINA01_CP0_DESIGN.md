@@ -231,7 +231,8 @@ Discovery details (proposed):
 
 ### 4.2 `internal/ui/app.go` (two additive bindings)
 
-- `App.NinaDiscover() ([]nina.Instance, error)` → `nina.Discover(ctx)`.
+- `App.NinaDiscover() []nina.Instance` → `nina.Discover(ctx)` (discovery is best-effort; an empty
+  list is the "no instance" signal, not an error).
 - `App.NinaSendFraming(endpoint string, raDeg, decDeg float64) error` →
   `nina.SetCoordinates(ctx, endpoint, raDeg, decDeg)`.
 

@@ -428,18 +428,43 @@ function mountApp() {
         },
 
         /* Send the selected star's J2000 coordinates to the chosen instance's
-         * Framing Assistant. This never moves the mount, syncs or plate-solves. */
+         * Framing Assistant. The destination identity and coordinates are
+         * captured before the async discovery, then re-verified against the
+         * fresh list, so a selection change mid-flight or an endpoint reused by
+         * a different instance can never redirect the send. This never moves the
+         * mount, syncs or plate-solves. */
         sendToNina() {
             const target = this.ninaTarget();
-            if (!target.endpoint || !this.selectedStarJ2000) return;
+            const star = this.selectedStarJ2000;
+            if (!target.endpoint || !star) return;
+
+            const chosen = this.nina.instances.find(i => i.endpoint === target.endpoint);
+            const endpoint = target.endpoint;
+            const cameraName = chosen ? chosen.camera_name : '';
+            const profileName = chosen ? chosen.profile_name : '';
+            const raDeg = star.ra;
+            const decDeg = star.dec;
+
             this.nina.busy = true;
             this.nina.lastError = '';
-            app().NinaSendFraming(target.endpoint, this.selectedStarJ2000.ra, this.selectedStarJ2000.dec)
-                .then(() => { this.nina.busy = false; })
-                .catch(err => {
-                    this.nina.busy = false;
-                    this.nina.lastError = err ? String(err) : 'Send failed';
-                });
+
+            app().NinaDiscover().then(list => {
+                this.nina.instances = list || [];
+                const fresh = this.nina.instances.find(i => i.endpoint === endpoint);
+                if (!fresh) {
+                    this.nina.lastError = 'N.I.N.A. instance no longer available';
+                    return;
+                }
+                if (fresh.camera_name !== cameraName || fresh.profile_name !== profileName) {
+                    this.nina.lastError = 'N.I.N.A. instance changed — send aborted';
+                    return;
+                }
+                return app().NinaSendFraming(endpoint, raDeg, decDeg);
+            }).then(() => { this.nina.busy = false; })
+              .catch(err => {
+                  this.nina.busy = false;
+                  this.nina.lastError = err ? String(err) : 'Send failed';
+              });
         },
 
         /* Sidereal-multiplier label for a MoveAxis ladder index (presentation only). */

@@ -1071,8 +1071,11 @@ test('NINA: selectStar captures the J2000 coordinates without initiating motion'
     assert.deepStrictEqual(a.slewTarget, { ra: '06:45:08.92', dec: '-16:42:58.00' });
 });
 
-test('NINA: sendToNina sends J2000 coordinates to the resolved instance', async () => {
-    const h = mountAppHarness({ NinaSendFraming: () => Promise.resolve() });
+test('NINA: sendToNina re-discovers and sends J2000 coordinates to the resolved instance', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([ninaInstance('http://127.0.0.1:1888', 'ASI2600')]),
+        NinaSendFraming: () => Promise.resolve(),
+    });
     const a = h.mount;
     a.nina.instances = [ninaInstance('http://127.0.0.1:1888', 'ASI2600')];
     a.selectedStarJ2000 = { ra: 101.2871667, dec: -16.71611 };
@@ -1085,8 +1088,27 @@ test('NINA: sendToNina sends J2000 coordinates to the resolved instance', async 
     assert.strictEqual(a.nina.busy, false);
 });
 
+test('NINA: sendToNina does not send when the endpoint is no longer a N.I.N.A. instance', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([]),
+        NinaSendFraming: () => Promise.resolve(),
+    });
+    const a = h.mount;
+    a.nina.instances = [ninaInstance('http://127.0.0.1:1888', 'ASI2600')];
+    a.selectedStarJ2000 = { ra: 10, dec: -20 };
+
+    a.sendToNina();
+    await flush();
+    assert.strictEqual(h.calls.NinaSendFraming.length, 0);
+    assert.strictEqual(a.nina.busy, false);
+    assert.strictEqual(a.nina.lastError, 'N.I.N.A. instance no longer available');
+});
+
 test('NINA: sendToNina surfaces a failure without disturbing the mount', async () => {
-    const h = mountAppHarness({ NinaSendFraming: () => Promise.reject(new Error('boom')) });
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([ninaInstance('http://127.0.0.1:1888', 'ASI2600')]),
+        NinaSendFraming: () => Promise.reject(new Error('boom')),
+    });
     const a = h.mount;
     a.nina.instances = [ninaInstance('http://127.0.0.1:1888', 'ASI2600')];
     a.selectedStarJ2000 = { ra: 10, dec: -20 };
@@ -1095,6 +1117,59 @@ test('NINA: sendToNina surfaces a failure without disturbing the mount', async (
     await flush();
     assert.strictEqual(a.nina.busy, false);
     assert.ok(a.nina.lastError.includes('boom'));
+});
+
+test('NINA: sendToNina aborts when the endpoint is reused by a different camera', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([ninaInstance('http://127.0.0.1:1888', 'CAM-B')]),
+        NinaSendFraming: () => Promise.resolve(),
+    });
+    const a = h.mount;
+    a.nina.instances = [ninaInstance('http://127.0.0.1:1888', 'CAM-A')];
+    a.selectedStarJ2000 = { ra: 10, dec: -20 };
+
+    a.sendToNina();
+    await flush();
+    assert.strictEqual(h.calls.NinaSendFraming.length, 0);
+    assert.strictEqual(a.nina.busy, false);
+    assert.strictEqual(a.nina.lastError, 'N.I.N.A. instance changed — send aborted');
+});
+
+test('NINA: sendToNina does not fall back to another instance when the destination disappears', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([ninaInstance('http://127.0.0.1:1889', 'OTHER')]),
+        NinaSendFraming: () => Promise.resolve(),
+    });
+    const a = h.mount;
+    a.nina.instances = [
+        ninaInstance('http://127.0.0.1:1888', 'ASI2600'),
+        ninaInstance('http://127.0.0.1:1889', 'OTHER'),
+    ];
+    a.nina.selected = 'http://127.0.0.1:1888';
+    a.selectedStarJ2000 = { ra: 10, dec: -20 };
+
+    a.sendToNina();
+    await flush();
+    assert.strictEqual(h.calls.NinaSendFraming.length, 0);
+    assert.strictEqual(a.nina.busy, false);
+    assert.strictEqual(a.nina.lastError, 'N.I.N.A. instance no longer available');
+});
+
+test('NINA: sendToNina sends the originally captured coordinates if the star changes during discovery', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([ninaInstance('http://127.0.0.1:1888', 'ASI2600')]),
+        NinaSendFraming: () => Promise.resolve(),
+    });
+    const a = h.mount;
+    a.nina.instances = [ninaInstance('http://127.0.0.1:1888', 'ASI2600')];
+    a.selectedStarJ2000 = { ra: 10, dec: -20 };
+
+    a.sendToNina();
+    a.selectedStarJ2000 = { ra: 99, dec: -99 }; // selection changes mid-discovery
+
+    await flush();
+    assert.strictEqual(h.calls.NinaSendFraming.length, 1);
+    assert.deepStrictEqual(h.calls.NinaSendFraming[0], ['http://127.0.0.1:1888', 10, -20]);
 });
 
 test('NINA: the send action is disabled with no star or no instance', () => {
