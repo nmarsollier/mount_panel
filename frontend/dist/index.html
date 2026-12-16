@@ -1030,6 +1030,7 @@ input::placeholder {
       <button x-show="eaf.detected || eaf.fan_detected || eaf.amb_detected"
         :class="{ active: tab === 'vibraciones' }"
         @click="tab = 'vibraciones'">Statistics</button>
+      <button :class="{ active: tab === 'tools' }" @click="tab = 'tools'">Tools</button>
     </nav>
 
     <!-- ═══ Mount ═══ -->
@@ -1136,49 +1137,6 @@ input::placeholder {
               </div>
             </div>
           </div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-header"><strong>Slew to Coordinates</strong></div>
-        <div class="coord-row">
-          <label>RA</label>
-          <input type="text" placeholder="HH:MM:SS" x-model="slewTarget.ra"
-            @blur="normalizeSlewField('ra')"
-            title="RA hours — sexagesimal HH:MM[:SS] or decimal hours">
-          <label>DEC</label>
-          <input type="text" placeholder="±DD:MM:SS" x-model="slewTarget.dec"
-            @blur="normalizeSlewField('dec')"
-            title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
-          <button class="primary" @click="doSlewToCoordinates()"
-            :disabled="gotoDisabled()">SLEW</button>
-        </div>
-        <div class="star-row">
-          <label>Star</label>
-          <select x-model="selectedStar" @change="selectStar()" @click="fetchBrightStars()">
-            <option value="">Select a bright star</option>
-            <template x-for="s in brightStars" :key="s.name">
-              <option :value="s.name"
-                x-text="s.name + ' — Alt ' + Math.round(s.alt) + '° — ' + s.side"></option>
-            </template>
-          </select>
-        </div>
-        <div class="star-row">
-          <label>NINA</label>
-          <select x-show="nina.instances.length > 1" x-model="nina.selected">
-            <option value="" disabled>Select destination camera</option>
-            <template x-for="i in nina.instances" :key="i.endpoint">
-              <option :value="i.endpoint" x-text="ninaInstanceLabel(i, nina.instances)"></option>
-            </template>
-          </select>
-          <span class="grow" x-show="nina.instances.length === 1"
-            x-text="ninaInstanceLabel(nina.instances[0], nina.instances)"></span>
-          <span class="grow hint" x-show="nina.instances.length === 0">No N.I.N.A. detected. Check Advanced API plugin.</span>
-          <button class="primary" @click="sendToNina()" :disabled="sendToNinaDisabled()">SEND</button>
-          <button @click="fetchNina()" title="Refresh N.I.N.A. instances">↻</button>
-        </div>
-        <div class="star-row" x-show="nina.lastError">
-          <span class="sensor-error grow" x-text="nina.lastError"></span>
         </div>
       </div>
 
@@ -1546,6 +1504,54 @@ input::placeholder {
               <i class="temp-dot temp-dot-focuser"></i> Focuser
             </span>
           </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ═══ Tools ═══ -->
+    <section class="tab-content" x-show="tab === 'tools'">
+
+      <div class="panel">
+        <div class="panel-header"><strong>Slew to Coordinates</strong></div>
+        <div class="coord-row">
+          <label>RA</label>
+          <input type="text" placeholder="HH:MM:SS" x-model="slewTarget.ra"
+            @blur="normalizeSlewField('ra')"
+            title="RA hours — sexagesimal HH:MM[:SS] or decimal hours">
+          <label>DEC</label>
+          <input type="text" placeholder="±DD:MM:SS" x-model="slewTarget.dec"
+            @blur="normalizeSlewField('dec')"
+            title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
+          <button class="primary" @click="doSlewToCoordinates()"
+            :disabled="gotoDisabled()">SLEW</button>
+        </div>
+        <div class="star-row">
+          <label>Star</label>
+          <select x-model="selectedStar" @change="selectStar()" @click="fetchBrightStars()">
+            <option value="">Select a bright star</option>
+            <template x-for="s in brightStars" :key="s.name">
+              <option :value="s.name"
+                x-text="s.name + ' — Alt ' + Math.round(s.alt) + '° — ' + s.side"></option>
+            </template>
+          </select>
+        </div>
+        <div class="star-row">
+          <label>NINA</label>
+          <select x-show="nina.instances.length > 1" x-model="nina.selected">
+            <option value="" disabled>Select destination camera</option>
+            <template x-for="i in nina.instances" :key="i.endpoint">
+              <option :value="i.endpoint" x-text="ninaInstanceLabel(i, nina.instances)"></option>
+            </template>
+          </select>
+          <span class="grow" x-show="nina.instances.length === 1"
+            x-text="ninaInstanceLabel(nina.instances[0], nina.instances)"></span>
+          <span class="grow hint" x-show="nina.instances.length === 0">No N.I.N.A. detected. Check Advanced API plugin.</span>
+          <button class="primary" @click="sendToNina()" :disabled="sendToNinaDisabled()">SEND</button>
+          <button @click="fetchNina()" title="Refresh N.I.N.A. instances">↻</button>
+        </div>
+        <div class="star-row" x-show="nina.lastError">
+          <span class="sensor-error grow" x-text="nina.lastError"></span>
         </div>
       </div>
 
@@ -2542,11 +2548,11 @@ function mountApp() {
             return m ? m + '×' : '—';
         },
 
-        /* Move to the first visible tab when the active one's device disconnects,
-         * or clear the tab entirely when nothing is connected so no section shows.
+        /* Move to the first visible tab when the active one's device disconnects.
          * Statistics is available when any of the three accessory devices is
          * connected (its temperature chart aggregates all three); the vibration
-         * chart inside it remains gated on AMB. */
+         * chart inside it remains gated on AMB. Tools is always visible, so the
+         * list is never empty. */
         normalizeTab() {
             const visible = [];
             if (this.mountConnected) visible.push('principal', 'settings');
@@ -2554,10 +2560,7 @@ function mountApp() {
             if (this.eaf.fan_detected) visible.push('fan');
             if (this.eaf.amb_detected) visible.push('ambiente');
             if (this.eaf.detected || this.eaf.fan_detected || this.eaf.amb_detected) visible.push('vibraciones');
-            if (!visible.length) {
-                this.tab = null;
-                return;
-            }
+            visible.push('tools');
             if (!visible.includes(this.tab)) this.tab = visible[0];
         },
 

@@ -480,11 +480,11 @@ function mountApp() {
             return m ? m + '×' : '—';
         },
 
-        /* Move to the first visible tab when the active one's device disconnects,
-         * or clear the tab entirely when nothing is connected so no section shows.
+        /* Move to the first visible tab when the active one's device disconnects.
          * Statistics is available when any of the three accessory devices is
          * connected (its temperature chart aggregates all three); the vibration
-         * chart inside it remains gated on AMB. */
+         * chart inside it remains gated on AMB. Tools is always visible, so the
+         * list is never empty. */
         normalizeTab() {
             const visible = [];
             if (this.mountConnected) visible.push('principal', 'settings');
@@ -492,10 +492,7 @@ function mountApp() {
             if (this.eaf.fan_detected) visible.push('fan');
             if (this.eaf.amb_detected) visible.push('ambiente');
             if (this.eaf.detected || this.eaf.fan_detected || this.eaf.amb_detected) visible.push('vibraciones');
-            if (!visible.length) {
-                this.tab = null;
-                return;
-            }
+            visible.push('tools');
             if (!visible.includes(this.tab)) this.tab = visible[0];
         },
 
