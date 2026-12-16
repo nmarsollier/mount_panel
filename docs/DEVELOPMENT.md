@@ -95,7 +95,13 @@ handlers (`frontend/src/app.js`, exported via a CommonJS guard) are tested with 
 ```sh
 cd frontend
 npm test            # node --test (auto-discovers test/**/*.test.js)
+npm run build       # node build.js → regenerate dist/index.html (the embedded UI asset)
 ```
+
+`frontend/dist/index.html` is the asset embedded by `go build` (`//go:embed all:frontend/dist`), so
+run `npm run build` after any `frontend/src` change and before the Go build. On Windows, if
+PowerShell blocks the `npm` shim with an execution-policy error, use `npm.cmd test` /
+`npm.cmd run build` instead (the `.cmd` shim bypasses the PowerShell execution policy).
 
 ## Integration test compilation (no hardware execution)
 

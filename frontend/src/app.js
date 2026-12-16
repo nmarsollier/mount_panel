@@ -65,6 +65,8 @@ function mountApp() {
         pendingDisconnect: null,  // { device, label } while a disconnect confirmation is open
         brightStars: [],          // AST06 focusing-target recommendations
         selectedStar: '',
+        selectedStarJ2000: null,  // { ra, dec } J2000 degrees of the selected star
+        nina: { instances: [], selected: '', busy: false, lastError: '' },
 
         /* Run a binding promise and refresh status. */
         run(promise) {
@@ -298,12 +300,16 @@ function mountApp() {
         },
 
         /* Populate the RA/DEC inputs from the selected bright star. Selecting a
-         * star only fills coordinates; motion stays with the SLEW button. */
+         * star only fills coordinates; motion stays with the SLEW button. The
+         * star's J2000 coordinates are captured for the Send-to-NINA action. */
         selectStar() {
             const s = this.brightStars.find(x => x.name === this.selectedStar);
             if (s) {
                 this.slewTarget.ra = s.ra;
                 this.slewTarget.dec = s.dec;
+                this.selectedStarJ2000 = { ra: s.ra_j2000_deg, dec: s.dec_j2000_deg };
+            } else {
+                this.selectedStarJ2000 = null;
             }
         },
 
@@ -393,6 +399,72 @@ function mountApp() {
             }).catch(() => {
                 this.brightStars = [];
             });
+        },
+
+        /* --- NINA framing send (NINA01) --- */
+        /* Discover local N.I.N.A. instances on demand. Never background-polled;
+         * the refresh control calls this even when the Send action is disabled. */
+        fetchNina() {
+            app().NinaDiscover().then(list => {
+                this.nina.instances = list || [];
+                if (this.nina.selected && !this.nina.instances.some(i => i.endpoint === this.nina.selected)) {
+                    this.nina.selected = '';
+                }
+            }).catch(() => {
+                this.nina.instances = [];
+            });
+        },
+
+        ninaTarget() {
+            return AppLogic.ninaTarget(this.nina.instances, this.nina.selected, this.selectedStarJ2000 != null);
+        },
+
+        ninaInstanceLabel(inst, all) {
+            return AppLogic.ninaInstanceLabel(inst, all);
+        },
+
+        sendToNinaDisabled() {
+            return this.nina.busy || !this.ninaTarget().endpoint;
+        },
+
+        /* Send the selected star's J2000 coordinates to the chosen instance's
+         * Framing Assistant. The destination identity and coordinates are
+         * captured before the async discovery, then re-verified against the
+         * fresh list, so a selection change mid-flight or an endpoint reused by
+         * a different instance can never redirect the send. This never moves the
+         * mount, syncs or plate-solves. */
+        sendToNina() {
+            const target = this.ninaTarget();
+            const star = this.selectedStarJ2000;
+            if (!target.endpoint || !star) return;
+
+            const chosen = this.nina.instances.find(i => i.endpoint === target.endpoint);
+            const endpoint = target.endpoint;
+            const cameraName = chosen ? chosen.camera_name : '';
+            const profileName = chosen ? chosen.profile_name : '';
+            const raDeg = star.ra;
+            const decDeg = star.dec;
+
+            this.nina.busy = true;
+            this.nina.lastError = '';
+
+            app().NinaDiscover().then(list => {
+                this.nina.instances = list || [];
+                const fresh = this.nina.instances.find(i => i.endpoint === endpoint);
+                if (!fresh) {
+                    this.nina.lastError = 'N.I.N.A. instance no longer available';
+                    return;
+                }
+                if (fresh.camera_name !== cameraName || fresh.profile_name !== profileName) {
+                    this.nina.lastError = 'N.I.N.A. instance changed — send aborted';
+                    return;
+                }
+                return app().NinaSendFraming(endpoint, raDeg, decDeg);
+            }).then(() => { this.nina.busy = false; })
+              .catch(err => {
+                  this.nina.busy = false;
+                  this.nina.lastError = err ? String(err) : 'Send failed';
+              });
         },
 
         /* Sidereal-multiplier label for a MoveAxis ladder index (presentation only). */
@@ -704,6 +776,7 @@ function mountApp() {
             this.fetchMovementHistory();
             this.fetchTemperatureHistory();
             this.fetchBrightStars();
+            this.fetchNina();
             setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); }, 1000);
         }
     }

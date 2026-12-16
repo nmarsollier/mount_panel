@@ -7,12 +7,14 @@ import (
 
 // BrightStar is a recommended focusing target for the UI.
 type BrightStar struct {
-	Name string  `json:"name"`
-	Ra   string  `json:"ra"`   // mean-of-date right ascension, "HH:MM:SS.ss"
-	Dec  string  `json:"dec"`  // mean-of-date declination, "±DD:MM:SS.ss"
-	Mag  float64 `json:"mag"`  // apparent V magnitude
-	Alt  float64 `json:"alt"`  // altitude, degrees
-	Side string  `json:"side"` // "E" (east of meridian) or "W" (west)
+	Name        string  `json:"name"`
+	Ra          string  `json:"ra"`           // mean-of-date right ascension, "HH:MM:SS.ss"
+	Dec         string  `json:"dec"`          // mean-of-date declination, "±DD:MM:SS.ss"
+	Mag         float64 `json:"mag"`          // apparent V magnitude
+	Alt         float64 `json:"alt"`          // altitude, degrees
+	Side        string  `json:"side"`         // "E" (east of meridian) or "W" (west)
+	RaJ2000Deg  float64 `json:"ra_j2000_deg"` // J2000 right ascension, decimal degrees
+	DecJ2000Deg float64 `json:"dec_j2000_deg"` // J2000 declination, decimal degrees
 }
 
 // brightStarsMinAltitude is the minimum geometric altitude (degrees) a star
@@ -65,43 +67,26 @@ func signedHourAngle(lst, raHours float64) float64 {
 	return ha
 }
 
-// starPreferences reports the two owner positional preferences for a candidate:
-// decPref (star on the same side of the celestial equator as the observer) and
-// meridianPref (star toward the preferred meridian side). Zero declination is
-// neither side and never matches. At latitude zero no hemisphere-specific
-// preference applies, so both are neutral (true).
-func starPreferences(latDeg, decDeg, haHours float64) (decPref, meridianPref bool) {
-	if latDeg == 0 {
-		return true, true
+// polarDistanceDeg is the angular distance (degrees) from a mean-of-date
+// declination to the celestial pole of the observer's hemisphere, or to the
+// nearest celestial pole at the equator. It is the primary ordering key for the
+// polar-alignment focusing workflow (NINA01).
+func polarDistanceDeg(latDeg, decDeg float64) float64 {
+	if latDeg > 0 {
+		return 90.0 - decDeg // north celestial pole
 	}
-	decPref = (decDeg > 0 && latDeg > 0) || (decDeg < 0 && latDeg < 0)
 	if latDeg < 0 {
-		meridianPref = haHours < 0 // southern prefers east
-	} else {
-		meridianPref = haHours > 0 // northern prefers west
+		return 90.0 + decDeg // south celestial pole
 	}
-	return decPref, meridianPref
-}
-
-// preferenceGroup ranks a candidate: 0 satisfies both preferences, 1 satisfies
-// one, 2 satisfies neither.
-func preferenceGroup(dec, meridian bool) int {
-	g := 0
-	if !dec {
-		g++
-	}
-	if !meridian {
-		g++
-	}
-	return g
+	return 90.0 - math.Abs(decDeg) // equator: nearest celestial pole
 }
 
 // BrightStars returns the bright-star catalog filtered to the configured site
-// and ordered by the owner's hemisphere/meridian preferences (AST06). An
-// unconfigured site returns an error; an empty list means no catalog star is
-// currently above the altitude threshold. Selecting a star never initiates
-// motion; the list is read-only and derives from the gateway-owned site and
-// time authority.
+// and ordered by polar proximity for the polar-alignment focusing workflow
+// (NINA01). An unconfigured site returns an error; an empty list means no
+// catalog star is currently above the altitude threshold. Selecting a star never
+// initiates motion; the list is read-only and derives from the gateway-owned
+// site and time authority.
 func (m *Mount) BrightStars() ([]BrightStar, error) {
 	astro := m.captureAstro()
 	if !astro.siteSet {
@@ -112,13 +97,17 @@ func (m *Mount) BrightStars() ([]BrightStar, error) {
 
 // recommendBrightStars computes the AST06 recommendations for a site latitude,
 // longitude and fractional unix instant. Pure: no Mount state, one time snapshot.
+// Ordering (NINA01): polar angular distance ascending, then magnitude ascending,
+// then altitude descending, then stable catalog order. The J2000 catalog
+// coordinates are carried alongside the mean-of-date strings for the N.I.N.A.
+// framing integration.
 func recommendBrightStars(lat, lon, unix float64) []BrightStar {
 	lst := lstHours(lon, unix)
 
 	type scored struct {
 		s        BrightStar
+		polar    float64
 		mag, alt float64
-		dec, mer bool
 		order    int
 	}
 
@@ -134,20 +123,27 @@ func recommendBrightStars(lat, lon, unix float64) []BrightStar {
 		if ha < 0 {
 			side = "E"
 		}
-		decPref, meridianPref := starPreferences(lat, dec, ha)
 		out = append(out, scored{
-			s:     BrightStar{Name: st.name, Ra: formatHours(ra), Dec: formatDec(dec), Mag: st.mag, Alt: alt, Side: side},
+			s: BrightStar{
+				Name:        st.name,
+				Ra:          formatHours(ra),
+				Dec:         formatDec(dec),
+				Mag:         st.mag,
+				Alt:         alt,
+				Side:        side,
+				RaJ2000Deg:  st.raJ2000 * 15.0,
+				DecJ2000Deg: st.decJ2000,
+			},
+			polar: polarDistanceDeg(lat, dec),
 			mag:   st.mag,
 			alt:   alt,
-			dec:   decPref,
-			mer:   meridianPref,
 			order: i,
 		})
 	}
 
 	sort.SliceStable(out, func(a, b int) bool {
-		if ga, gb := preferenceGroup(out[a].dec, out[a].mer), preferenceGroup(out[b].dec, out[b].mer); ga != gb {
-			return ga < gb
+		if out[a].polar != out[b].polar {
+			return out[a].polar < out[b].polar // nearest the pole first
 		}
 		if out[a].mag != out[b].mag {
 			return out[a].mag < out[b].mag // brighter first

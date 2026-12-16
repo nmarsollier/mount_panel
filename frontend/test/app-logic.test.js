@@ -1019,3 +1019,183 @@ test('a failed status acquisition resets motion telemetry to unavailable', async
     assert.strictEqual(a.motion.ra_limited_dps, 0);
     assert.strictEqual(a.motion.ra_exec_dps, 0);
 });
+
+// ── NINA framing send (NINA01) ────────────────────────────────────────
+
+const ninaInstance = (endpoint, camera_name = '') => ({ endpoint, camera_name, profile_name: '', connected: !!camera_name });
+
+test('ninaTarget resolves disabled/direct/select/no-star', () => {
+    assert.deepStrictEqual(AppLogic.ninaTarget([], '', true), { mode: 'disabled', endpoint: null });
+    assert.deepStrictEqual(
+        AppLogic.ninaTarget([ninaInstance('http://127.0.0.1:1888')], '', true),
+        { mode: 'direct', endpoint: 'http://127.0.0.1:1888' });
+
+    const two = [ninaInstance('http://127.0.0.1:1888'), ninaInstance('http://127.0.0.1:1889')];
+    assert.deepStrictEqual(AppLogic.ninaTarget(two, '', true), { mode: 'select', endpoint: null });
+    assert.deepStrictEqual(AppLogic.ninaTarget(two, 'http://127.0.0.1:1889', true), { mode: 'select', endpoint: 'http://127.0.0.1:1889' });
+    assert.deepStrictEqual(AppLogic.ninaTarget(two, 'http://127.0.0.1:1890', true), { mode: 'select', endpoint: null });
+
+    assert.deepStrictEqual(AppLogic.ninaTarget([ninaInstance('http://127.0.0.1:1888')], '', false), { mode: 'no-star', endpoint: null });
+});
+
+test('ninaInstanceLabel uses the connected camera name and falls back to profile then endpoint', () => {
+    assert.strictEqual(
+        AppLogic.ninaInstanceLabel({ endpoint: 'http://127.0.0.1:1888', camera_name: 'ASI2600', profile_name: 'P' }, []),
+        'ASI2600');
+    assert.strictEqual(
+        AppLogic.ninaInstanceLabel({ endpoint: 'http://127.0.0.1:1888', camera_name: '', profile_name: 'P' }, []),
+        'P @ http://127.0.0.1:1888');
+    assert.strictEqual(
+        AppLogic.ninaInstanceLabel({ endpoint: 'http://127.0.0.1:1888', camera_name: '', profile_name: '' }, []),
+        'http://127.0.0.1:1888');
+});
+
+test('ninaInstanceLabel disambiguates duplicate labels with the endpoint', () => {
+    const dup = [
+        { endpoint: 'http://127.0.0.1:1888', camera_name: 'ASI2600', profile_name: '' },
+        { endpoint: 'http://127.0.0.1:1889', camera_name: 'ASI2600', profile_name: '' },
+    ];
+    assert.strictEqual(AppLogic.ninaInstanceLabel(dup[0], dup), 'ASI2600 — http://127.0.0.1:1888');
+    assert.strictEqual(AppLogic.ninaInstanceLabel(dup[1], dup), 'ASI2600 — http://127.0.0.1:1889');
+});
+
+test('NINA: selectStar captures the J2000 coordinates without initiating motion', () => {
+    const h = mountAppHarness({});
+    const a = h.mount;
+    const s = { name: 'Sirius', ra: '06:45:08.92', dec: '-16:42:58.00', mag: -1.46, alt: 62.4, side: 'W', ra_j2000_deg: 101.2871667, dec_j2000_deg: -16.71611 };
+    a.brightStars = [s];
+    a.selectedStar = 'Sirius';
+
+    a.selectStar();
+    assert.deepStrictEqual(a.selectedStarJ2000, { ra: 101.2871667, dec: -16.71611 });
+    assert.deepStrictEqual(a.slewTarget, { ra: '06:45:08.92', dec: '-16:42:58.00' });
+});
+
+test('NINA: sendToNina re-discovers and sends J2000 coordinates to the resolved instance', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([ninaInstance('http://127.0.0.1:1888', 'ASI2600')]),
+        NinaSendFraming: () => Promise.resolve(),
+    });
+    const a = h.mount;
+    a.nina.instances = [ninaInstance('http://127.0.0.1:1888', 'ASI2600')];
+    a.selectedStarJ2000 = { ra: 101.2871667, dec: -16.71611 };
+
+    assert.strictEqual(a.sendToNinaDisabled(), false);
+    a.sendToNina();
+    await flush();
+    assert.strictEqual(h.calls.NinaSendFraming.length, 1);
+    assert.deepStrictEqual(h.calls.NinaSendFraming[0], ['http://127.0.0.1:1888', 101.2871667, -16.71611]);
+    assert.strictEqual(a.nina.busy, false);
+});
+
+test('NINA: sendToNina does not send when the endpoint is no longer a N.I.N.A. instance', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([]),
+        NinaSendFraming: () => Promise.resolve(),
+    });
+    const a = h.mount;
+    a.nina.instances = [ninaInstance('http://127.0.0.1:1888', 'ASI2600')];
+    a.selectedStarJ2000 = { ra: 10, dec: -20 };
+
+    a.sendToNina();
+    await flush();
+    assert.strictEqual(h.calls.NinaSendFraming.length, 0);
+    assert.strictEqual(a.nina.busy, false);
+    assert.strictEqual(a.nina.lastError, 'N.I.N.A. instance no longer available');
+});
+
+test('NINA: sendToNina surfaces a failure without disturbing the mount', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([ninaInstance('http://127.0.0.1:1888', 'ASI2600')]),
+        NinaSendFraming: () => Promise.reject(new Error('boom')),
+    });
+    const a = h.mount;
+    a.nina.instances = [ninaInstance('http://127.0.0.1:1888', 'ASI2600')];
+    a.selectedStarJ2000 = { ra: 10, dec: -20 };
+
+    a.sendToNina();
+    await flush();
+    assert.strictEqual(a.nina.busy, false);
+    assert.ok(a.nina.lastError.includes('boom'));
+});
+
+test('NINA: sendToNina aborts when the endpoint is reused by a different camera', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([ninaInstance('http://127.0.0.1:1888', 'CAM-B')]),
+        NinaSendFraming: () => Promise.resolve(),
+    });
+    const a = h.mount;
+    a.nina.instances = [ninaInstance('http://127.0.0.1:1888', 'CAM-A')];
+    a.selectedStarJ2000 = { ra: 10, dec: -20 };
+
+    a.sendToNina();
+    await flush();
+    assert.strictEqual(h.calls.NinaSendFraming.length, 0);
+    assert.strictEqual(a.nina.busy, false);
+    assert.strictEqual(a.nina.lastError, 'N.I.N.A. instance changed — send aborted');
+});
+
+test('NINA: sendToNina does not fall back to another instance when the destination disappears', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([ninaInstance('http://127.0.0.1:1889', 'OTHER')]),
+        NinaSendFraming: () => Promise.resolve(),
+    });
+    const a = h.mount;
+    a.nina.instances = [
+        ninaInstance('http://127.0.0.1:1888', 'ASI2600'),
+        ninaInstance('http://127.0.0.1:1889', 'OTHER'),
+    ];
+    a.nina.selected = 'http://127.0.0.1:1888';
+    a.selectedStarJ2000 = { ra: 10, dec: -20 };
+
+    a.sendToNina();
+    await flush();
+    assert.strictEqual(h.calls.NinaSendFraming.length, 0);
+    assert.strictEqual(a.nina.busy, false);
+    assert.strictEqual(a.nina.lastError, 'N.I.N.A. instance no longer available');
+});
+
+test('NINA: sendToNina sends the originally captured coordinates if the star changes during discovery', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([ninaInstance('http://127.0.0.1:1888', 'ASI2600')]),
+        NinaSendFraming: () => Promise.resolve(),
+    });
+    const a = h.mount;
+    a.nina.instances = [ninaInstance('http://127.0.0.1:1888', 'ASI2600')];
+    a.selectedStarJ2000 = { ra: 10, dec: -20 };
+
+    a.sendToNina();
+    a.selectedStarJ2000 = { ra: 99, dec: -99 }; // selection changes mid-discovery
+
+    await flush();
+    assert.strictEqual(h.calls.NinaSendFraming.length, 1);
+    assert.deepStrictEqual(h.calls.NinaSendFraming[0], ['http://127.0.0.1:1888', 10, -20]);
+});
+
+test('NINA: the send action is disabled with no star or no instance', () => {
+    const h = mountAppHarness({ NinaSendFraming: () => Promise.resolve() });
+    const a = h.mount;
+
+    a.nina.instances = [];
+    a.selectedStarJ2000 = null;
+    assert.strictEqual(a.sendToNinaDisabled(), true);
+
+    a.nina.instances = [ninaInstance('http://127.0.0.1:1888', 'ASI2600')];
+    assert.strictEqual(a.sendToNinaDisabled(), true); // still no star
+
+    a.selectedStarJ2000 = { ra: 10, dec: -20 };
+    assert.strictEqual(a.sendToNinaDisabled(), false);
+});
+
+test('NINA: fetchNina refreshes the list and drops a stale selection', async () => {
+    const h = mountAppHarness({
+        NinaDiscover: () => Promise.resolve([ninaInstance('http://127.0.0.1:1889', 'B')]),
+    });
+    const a = h.mount;
+    a.nina.selected = 'http://127.0.0.1:1888'; // stale endpoint
+
+    a.fetchNina();
+    await flush();
+    assert.strictEqual(a.nina.instances.length, 1);
+    assert.strictEqual(a.nina.selected, '');
+});

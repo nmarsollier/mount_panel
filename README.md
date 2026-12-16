@@ -91,6 +91,13 @@ Manual mount control: a native window that reuses the firmware's Alpine.js SPA,
 calling `mount` through **Wails bindings** (no HTTP). See the
 [spec](#desktop-ui-spec-wails) below.
 
+The Slew-to-Coordinates panel also offers **Send to NINA**, which sends the
+selected bright star to the Framing Assistant of a local N.I.N.A. instance. That
+instance must have the
+[Advanced API V2](https://github.com/christian-photo/ninaAPI) plugin installed and
+enabled (it serves the V2 API on port 1888 by default); without it, discovery
+reports "No N.I.N.A. detected".
+
 ### App responsibilities
 
 - **Connect to the ESP** (detection): enumerates serial ports and does a
@@ -330,6 +337,10 @@ cd frontend
 npm test                 # node --test  (app-logic.test.js + build.test.js)
 npm run build            # node build.js  → regenerate dist/index.html
 ```
+
+On Windows, if PowerShell blocks the `npm` shim with an execution-policy error,
+use `npm.cmd test` / `npm.cmd run build` instead (the `.cmd` shim bypasses the
+PowerShell execution policy).
 
 ### Integration tests (require hardware / a running environment)
 
