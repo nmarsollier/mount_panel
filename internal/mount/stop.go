@@ -13,6 +13,11 @@ func (m *Mount) Stop() error {
 	if err != nil {
 		return err
 	}
+	// Bump the STOP epoch before issuing the command so that a failed STOP also
+	// cancels a pending UNSTOW SET_HOME; the original command error is preserved.
+	m.mu.Lock()
+	m.stopEpoch++
+	m.mu.Unlock()
 	if err := c.Stop(); err != nil {
 		m.onSessionError(c, err)
 		return err

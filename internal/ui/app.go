@@ -108,6 +108,12 @@ func (a *App) GoToStow() error {
 	return mount.Get().GoToStow()
 }
 
+// Unstow recovers HOME after the mount was powered on physically at its stored
+// storage position (the firmware then initialises its counters to (0,0)).
+func (a *App) Unstow() error {
+	return mount.Get().Unstow()
+}
+
 // Park moves the mount to the park position.
 func (a *App) Park() error {
 	return mount.Get().Park()

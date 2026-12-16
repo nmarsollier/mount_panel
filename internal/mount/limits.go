@@ -16,13 +16,7 @@ func (m *Mount) SetLimits(param string) error {
 
 	switch param {
 	case "set_home":
-		if err := c.SetHome(); err != nil {
-			m.onSessionError(c, err)
-			return err
-		}
-		m.invalidateStateAndConfig(c)
-		m.invalidateSync()
-		return nil
+		return m.setHomeLocked(c)
 	case "clear_limits":
 		return m.clearLimitsToDefault(c)
 	case "set_ra_left", "set_ra_right", "set_dec_left", "set_dec_right":
@@ -30,6 +24,19 @@ func (m *Mount) SetLimits(param string) error {
 	default:
 		return invalidValue("invalid limits param " + param)
 	}
+}
+
+// setHomeLocked establishes the mechanical reference from the current position and
+// applies the associated invalidation (STATE/CONFIG caches and the astronomical
+// SYNC). Caller holds opMu. Shared by the SET HOME action and UNSTOW.
+func (m *Mount) setHomeLocked(c *mountproto.Client) error {
+	if err := c.SetHome(); err != nil {
+		m.onSessionError(c, err)
+		return err
+	}
+	m.invalidateStateAndConfig(c)
+	m.invalidateSync()
+	return nil
 }
 
 // clearLimitsToDefault restores the profile-default limits. It participates in the

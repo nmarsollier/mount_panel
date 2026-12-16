@@ -45,6 +45,8 @@ function mountApp() {
         slewTarget: {ra: '', dec: ''},
         serverTracking: 'none',
         isParked: false,
+        isHome: false,
+        operationId: 0,
         selectedTracking: null,
         trackingOptions: ['none', 'sidereal', 'lunar', 'solar'],
         joyRates: {ra: 0, dec: 0},
@@ -89,6 +91,8 @@ function mountApp() {
                 this.mountState = j.status || '--';
                 this.flags = flags;
                 this.isParked = flags.isParked;
+                this.isHome = j.is_home === true;
+                this.operationId = j.operation_id || 0;
                 this.isError = flags.isError;
                 this.isDisconnected = flags.isDisconnected;
                 this.isPositionUncertain = flags.isPositionUncertain;
@@ -151,6 +155,9 @@ function mountApp() {
         },
         goToStow() {
             this.run(app().GoToStow());
+        },
+        unstow() {
+            this.run(app().Unstow());
         },
 
         /* Header chips toggle the connection: connect when down (immediate),
@@ -573,6 +580,10 @@ function mountApp() {
 
         stowDisabled() {
             return AppLogic.goToStowDisabled(this.flags);
+        },
+
+        unstowDisabled() {
+            return AppLogic.unstowDisabled(this.flags, this.isHome, this.operationId);
         },
 
         parkDisabled() {

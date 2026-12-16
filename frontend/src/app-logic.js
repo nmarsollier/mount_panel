@@ -217,6 +217,13 @@ function goToStowDisabled(flags) {
     return false;
 }
 
+/* UNSTOW (stow.go): offered only while the mount is at rest at the startup (0,0)
+ * reference and no principal movement has been admitted this boot (operation_id
+ * 0). Mirrors the backend admission (ready + at_home + operation_id == 0). */
+function unstowDisabled(flags, isHome, operationID) {
+    return !flags.isReady || !isHome || operationID !== 0;
+}
+
 /* PARK: REST / SLEWING / TRACKING (already-parked is hidden in the UI). */
 function parkDisabled(flags) {
     return !(flags.isReady || flags.isSlewing || flags.isTracking);
@@ -449,6 +456,7 @@ const AppLogic = {
     trackingSetDisabled: trackingSetDisabled,
     homeDisabled: homeDisabled,
     goToStowDisabled: goToStowDisabled,
+    unstowDisabled: unstowDisabled,
     parkDisabled: parkDisabled,
     unparkDisabled: unparkDisabled,
     stopDisabled: stopDisabled,

@@ -113,6 +113,11 @@ type Mount struct {
 	stow             map[string]StowAxisDeg
 	configLoadFailed bool
 
+	// stopEpoch is a monotonic counter bumped by every gateway-issued STOP. A
+	// pending UNSTOW SET_HOME re-checks it, so a STOP that arrives after the slew
+	// has completed but before SET_HOME cancels the reference establishment.
+	stopEpoch uint64
+
 	// manualUTCOffset is nonzero when the client set an explicit clock value: it is
 	// the offset applied to the host clock for gateway-side astronomy, so the manual
 	// time advances with the host clock instead of freezing (D08).

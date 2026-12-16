@@ -33,6 +33,7 @@ type Status struct {
 	Time              string `json:"time"`
 	IsHome            bool   `json:"is_home"`
 	PositionUncertain bool   `json:"position_uncertain"`
+	OperationID       uint32 `json:"operation_id"`
 	MoveAxisActive    bool   `json:"move_axis_active"`
 	Motion            struct {
 		SelectedPolicy string  `json:"selected_policy"`
@@ -139,6 +140,7 @@ func (m *Mount) Status() Status {
 		st.Power = s.Power
 		st.IsHome = s.AtHome
 		st.PositionUncertain = s.PositionUncertain
+		st.OperationID = s.OperationID
 		st.MoveAxisActive = s.MoveAxisRaActive || s.MoveAxisDecActive
 		st.Motion.SelectedPolicy = s.SelectedPolicy
 		st.Motion.ActiveConfig = s.ActiveConfig

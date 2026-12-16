@@ -264,3 +264,17 @@ func TestStatusPropagatesMotionFields(t *testing.T) {
 		t.Errorf("Debug.RaSpeed = %v, want 0.004178074 (commanded reference)", st.Debug.RaSpeed)
 	}
 }
+
+// TestStatusPropagatesOperationID (R04) verifies the UI status exposes the
+// firmware operation_id, so the frontend UNSTOW admission can gate on it.
+func TestStatusPropagatesOperationID(t *testing.T) {
+	state := "2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,7,0,0,0,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n"
+	c, _ := newQueueMountClient(state, configResp(2, 3))
+	defer c.Close()
+	m := NewForTest(c, 9999, true, germanCaps())
+	m.site = siteLocation{lat: float64Ptr(-32.5), lon: float64Ptr(-68.5), elevation: 750}
+
+	if got := m.Status().OperationID; got != 7 {
+		t.Fatalf("Status.OperationID = %d, want 7", got)
+	}
+}

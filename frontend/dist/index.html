@@ -1046,6 +1046,7 @@ input::placeholder {
           <div class="row">
             <button @click="home()" :disabled="homeDisabled()">HOME</button>
             <button @click="goToStow()" :disabled="stowDisabled()">STOW</button>
+            <button @click="unstow()" :disabled="unstowDisabled()">UNSTOW</button>
             <button @click="park()" x-show="!isParked" :disabled="parkDisabled()">PARK</button>
             <button @click="unpark()" x-show="isParked" :disabled="unparkDisabled()">UNPARK</button>
             <button class="danger" @click="stop()" :disabled="stopDisabled()">STOP</button>
@@ -1787,6 +1788,13 @@ function goToStowDisabled(flags) {
     return false;
 }
 
+/* UNSTOW (stow.go): offered only while the mount is at rest at the startup (0,0)
+ * reference and no principal movement has been admitted this boot (operation_id
+ * 0). Mirrors the backend admission (ready + at_home + operation_id == 0). */
+function unstowDisabled(flags, isHome, operationID) {
+    return !flags.isReady || !isHome || operationID !== 0;
+}
+
 /* PARK: REST / SLEWING / TRACKING (already-parked is hidden in the UI). */
 function parkDisabled(flags) {
     return !(flags.isReady || flags.isSlewing || flags.isTracking);
@@ -2019,6 +2027,7 @@ const AppLogic = {
     trackingSetDisabled: trackingSetDisabled,
     homeDisabled: homeDisabled,
     goToStowDisabled: goToStowDisabled,
+    unstowDisabled: unstowDisabled,
     parkDisabled: parkDisabled,
     unparkDisabled: unparkDisabled,
     stopDisabled: stopDisabled,
@@ -2098,6 +2107,8 @@ function mountApp() {
         slewTarget: {ra: '', dec: ''},
         serverTracking: 'none',
         isParked: false,
+        isHome: false,
+        operationId: 0,
         selectedTracking: null,
         trackingOptions: ['none', 'sidereal', 'lunar', 'solar'],
         joyRates: {ra: 0, dec: 0},
@@ -2142,6 +2153,8 @@ function mountApp() {
                 this.mountState = j.status || '--';
                 this.flags = flags;
                 this.isParked = flags.isParked;
+                this.isHome = j.is_home === true;
+                this.operationId = j.operation_id || 0;
                 this.isError = flags.isError;
                 this.isDisconnected = flags.isDisconnected;
                 this.isPositionUncertain = flags.isPositionUncertain;
@@ -2204,6 +2217,9 @@ function mountApp() {
         },
         goToStow() {
             this.run(app().GoToStow());
+        },
+        unstow() {
+            this.run(app().Unstow());
         },
 
         /* Header chips toggle the connection: connect when down (immediate),
@@ -2626,6 +2642,10 @@ function mountApp() {
 
         stowDisabled() {
             return AppLogic.goToStowDisabled(this.flags);
+        },
+
+        unstowDisabled() {
+            return AppLogic.unstowDisabled(this.flags, this.isHome, this.operationId);
         },
 
         parkDisabled() {

@@ -91,6 +91,7 @@
           <div class="row">
             <button @click="home()" :disabled="homeDisabled()">HOME</button>
             <button @click="goToStow()" :disabled="stowDisabled()">STOW</button>
+            <button @click="unstow()" :disabled="unstowDisabled()">UNSTOW</button>
             <button @click="park()" x-show="!isParked" :disabled="parkDisabled()">PARK</button>
             <button @click="unpark()" x-show="isParked" :disabled="unparkDisabled()">UNPARK</button>
             <button class="danger" @click="stop()" :disabled="stopDisabled()">STOP</button>

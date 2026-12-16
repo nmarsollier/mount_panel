@@ -383,6 +383,17 @@ test('GO TO STOW blocks active manual motion and pulse guide', () => {
     assert.strictEqual(AppLogic.goToStowDisabled(mflags({ status: 'tracking' })), false);
 });
 
+test('UNSTOW is offered only at rest at the startup (at_home) reference', () => {
+    const ready = AppLogic.statusFlags({ status: 'ready', power: true });
+    assert.strictEqual(AppLogic.unstowDisabled(ready, true, 0), false);   // ready + at_home + op 0
+    assert.strictEqual(AppLogic.unstowDisabled(ready, false, 0), true);   // not at the startup reference
+    assert.strictEqual(AppLogic.unstowDisabled(ready, true, 5), true);    // movement already occurred
+    const slewing = AppLogic.statusFlags({ status: 'slewing', power: true });
+    assert.strictEqual(AppLogic.unstowDisabled(slewing, true, 0), true);  // not at rest
+    const disconnected = AppLogic.statusFlags({ status: 'disconnected' });
+    assert.strictEqual(AppLogic.unstowDisabled(disconnected, true, 0), true);
+});
+
 test('STOP stays enabled during ERROR and disabled only when disconnected', () => {
     assert.strictEqual(AppLogic.stopDisabled(mflags({ status: 'error' })), false);
     assert.strictEqual(AppLogic.stopDisabled(mflags({ status: 'slewing' })), false);
