@@ -1,7 +1,9 @@
 # AST06 — Bright-star catalog for focusing: design and implementation record
 
 **Status:** implemented; **owner-accepted and closed.** The owner confirmed functional validation
-("works correctly") and the independent architectural reviewer approved the implementation.
+("works correctly") and the independent architectural reviewer approved the implementation. **The
+ordering contract in §3 was revised by NINA01** (polar proximity replaces the hemisphere/meridian
+preference); see [`NINA01_CP0_DESIGN.md`](NINA01_CP0_DESIGN.md).
 
 **Scope.** A fixed 38-star catalog that fills the existing Slew-to-Coordinates RA/DEC inputs for
 focusing-target selection. Selecting a star never initiates movement (movement stays with the SLEW
@@ -35,12 +37,14 @@ shows an empty selector); a configured site with no star above the threshold ret
 ## 3. Filtering and ordering
 
 - Filter: geometric altitude ≥ 30° (`horizontal` with the mean-of-date position and LMST).
-- Hour angle normalized to `[-12, 12)` hours (`signedHourAngle`); negative = east, positive = west.
-- Preference: same-side-of-equator declination (zero declination is neither side) and preferred
-  meridian side (southern → east / negative HA; northern → west / positive HA). Latitude 0 → no
-  hemisphere preference.
-- Order: ① both preferences, ② one, ③ neither; within a group brighter first (lower V) then higher
-  altitude; stable tie by catalog order (`sort.SliceStable`).
+- Hour angle normalized to `[-12, 12)` hours (`signedHourAngle`); negative = east, positive = west
+  (drives the `Side` "E"/"W" label only).
+- **Ordering (revised by NINA01):** polar angular distance to the observer's hemisphere celestial
+  pole (`polarDistanceDeg`: `90° − δ` north / `90° + δ` south / `90° − |δ|` at the equator), ascending;
+  then apparent magnitude ascending (brighter first); then altitude descending (higher first); then
+  stable catalog order (`sort.SliceStable`). The previous hemisphere/meridian preference
+  (`starPreferences`/`preferenceGroup`) was removed — polar proximity is the primary key for the
+  Three Point Polar Alignment → focusing → imaging workflow.
 
 ## 4. Frontend
 

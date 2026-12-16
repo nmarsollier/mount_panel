@@ -1,9 +1,9 @@
 # NINA01 — NINA Framing send + AST06 polar focusing-target prioritization: CP0 design
 
 **Status:** CP0 **approved** (both streams). CP1 implemented; owner **functional validation
-successful**. Remaining before closure: the final minor documentation/UI copy items and regeneration
-of `frontend/dist/index.html` (owner build step), then owner closure (CP2). This record is maintained
-incrementally throughout the task (WORKFLOW §13.1) and resumes from a fresh session.
+successful**; CP2 (final validation and closure) in progress. NINA01 is **not yet formally closed** —
+final closure is marked only after the owner reports the complete test results. This record is
+maintained incrementally throughout the task (WORKFLOW §13.1) and resumes from a fresh session.
 
 **Initiative ID:** `NINA01` (owner-assigned). Distinct from AST01's deferred "NINA interoperability"
 and from ALP01's NINA interoperability confirmation.

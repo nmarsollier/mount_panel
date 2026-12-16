@@ -72,6 +72,7 @@ initiative out of order.
 | SW01/SW02 | Unified Alpaca Switch Device | — | Consolidated into ALP01 (below) |
 | ALP01 | Logical Alpaca device architecture (package rename + common-infrastructure independence + unified Switch) | CP0 design approved | **CLOSED — owner-accepted** (CP0–CP8 complete; Monturita CDC + Alpaca + NINA owner-confirmed; ConformU NOT RUN, deferred) |
 | STOW01 | Configurable storage position (mechanical stow) | — | **Completed — owner-accepted and closed** (CP0 approved; CP1 implemented and reviewed; CP2 physically validated and owner-accepted) — see [`analysis/STOW01_CP0_DESIGN.md`](analysis/STOW01_CP0_DESIGN.md) |
+| NINA01 | NINA Framing Assistant integration (send bright star; AST06 polar ordering) | — | Implemented — owner functionally validated; final closure pending owner test results — see [`analysis/NINA01_CP0_DESIGN.md`](analysis/NINA01_CP0_DESIGN.md) |
 
 ## Pending Initiatives
 
@@ -307,6 +308,39 @@ externally observable identity change), and the acceptance strategy are recorded
 ALP01 does not modify firmware, protocols, or the frontend; it does not redesign the physical device
 engines or begin STOW01 or unrelated initiatives.
 
+## NINA01 — NINA Framing Assistant integration
+
+**Status:** implemented; owner functionally validated. Final closure awaits the owner's test results
+(see [`analysis/NINA01_CP0_DESIGN.md`](analysis/NINA01_CP0_DESIGN.md)). Two independent sub-scopes.
+
+### Motivation
+
+The operator focuses on a bright star before imaging. NINA01 adds a **Send to NINA** action to the
+existing bright-star selector that sends the selected AST06 star (its J2000 RA/DEC) to the Framing
+Assistant of a chosen local N.I.N.A. instance with the Advanced API V2 plugin enabled. It also revises
+the AST06 recommendation *ordering* so the polar-alignment workflow (Three Point Polar Alignment →
+star focusing → imaging) surfaces polar-proximate stars first.
+
+### Functional scope
+
+- Discover local N.I.N.A. Advanced API V2 instances by bounded concurrent localhost probing of ports
+  1888–1895; identify by the connected camera name (profile/endpoint fallback); deterministic port
+  order; on-demand refresh only (no background polling).
+- Send the selected star's J2000 coordinates (RA/DEC in decimal degrees, rotation 0) to the target
+  instance's Framing Assistant. Coordinates only — never telescope motion, sync, plate solving,
+  acquisition or sequencing. The destination identity is re-verified against a fresh discovery before
+  each send.
+- AST06 ordering: polar angular distance (ascending) → magnitude (ascending) → altitude (descending) →
+  catalog order; eligibility/visibility filters unchanged.
+
+### Architectural constraints
+
+- Isolated `internal/nina` package (Go stdlib HTTP client, redirect refusal, loopback+range endpoint
+  validation); two additive `ui.App` bindings (`NinaDiscover`, `NinaSendFraming`); no new dependencies,
+  configuration or background polling.
+- No firmware, serial protocol, mount domain authority or Alpaca contract changes.
+- Revises the AST06 ordering contract (see [`analysis/AST06_DESIGN.md`](analysis/AST06_DESIGN.md) §3).
+
 ## Current checkpoint
 
 **Current status (ASTRO01 complete).** ASTRO01 is **formally closed**: ASTRO01.7.7, ASTRO01.8
@@ -429,6 +463,10 @@ decisions are resolved and implemented (see the ALP01 section below). Preserved 
 limitations (not implementation defects): ALP19 EquatorialSystem (NOT VERIFIED), ALP29 physical
 capability readback (NOT VERIFIED), ALP32 measurement age (PENDING partial), ALP42 native-platform
 runtime verification (deferred).
+
+**NINA01 is implemented and owner functionally validated.** CP0 approved (both streams); CP1
+implemented; CP2 final validation and closure is in progress — final closure awaits the owner's test
+results. See [`analysis/NINA01_CP0_DESIGN.md`](analysis/NINA01_CP0_DESIGN.md).
 
 ## Historical and normative references
 

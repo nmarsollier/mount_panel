@@ -1172,7 +1172,7 @@ input::placeholder {
           </select>
           <span class="grow" x-show="nina.instances.length === 1"
             x-text="ninaInstanceLabel(nina.instances[0], nina.instances)"></span>
-          <span class="grow hint" x-show="nina.instances.length === 0">No N.I.N.A. instance</span>
+          <span class="grow hint" x-show="nina.instances.length === 0">No N.I.N.A. detected. Check Advanced API plugin.</span>
           <button class="primary" @click="sendToNina()" :disabled="sendToNinaDisabled()">SEND</button>
           <button @click="fetchNina()" title="Refresh N.I.N.A. instances">↻</button>
         </div>
