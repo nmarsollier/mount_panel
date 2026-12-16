@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/eaf"
 	"github.com/nmarsollier/mount_panel/internal/fan"
 	"github.com/nmarsollier/mount_panel/internal/mount"
+	"github.com/nmarsollier/mount_panel/internal/nina"
 )
 
 // App is the Wails binding between the Alpine.js frontend and the mount.
@@ -32,6 +34,18 @@ func (a *App) Status() mount.Status {
 // configured observation site, for the focusing target selector.
 func (a *App) BrightStars() ([]mount.BrightStar, error) {
 	return mount.Get().BrightStars()
+}
+
+// NinaDiscover returns the local N.I.N.A. Advanced API V2 instances reachable on
+// the default localhost port range, for the Send-to-NINA framing action.
+func (a *App) NinaDiscover() []nina.Instance {
+	return nina.Discover(context.Background())
+}
+
+// NinaSendFraming sends the selected star's J2000 coordinates (RA/DEC in decimal
+// degrees) to the Framing Assistant of the instance at endpoint.
+func (a *App) NinaSendFraming(endpoint string, raDeg, decDeg float64) error {
+	return nina.SetCoordinates(context.Background(), endpoint, raDeg, decDeg)
 }
 
 // ConnectMount makes a single manual connection attempt to the mount.

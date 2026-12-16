@@ -207,6 +207,23 @@
             </template>
           </select>
         </div>
+        <div class="star-row">
+          <label>NINA</label>
+          <select x-show="nina.instances.length > 1" x-model="nina.selected">
+            <option value="" disabled>Select destination camera</option>
+            <template x-for="i in nina.instances" :key="i.endpoint">
+              <option :value="i.endpoint" x-text="ninaInstanceLabel(i, nina.instances)"></option>
+            </template>
+          </select>
+          <span class="grow" x-show="nina.instances.length === 1"
+            x-text="ninaInstanceLabel(nina.instances[0], nina.instances)"></span>
+          <span class="grow hint" x-show="nina.instances.length === 0">No N.I.N.A. instance</span>
+          <button class="primary" @click="sendToNina()" :disabled="sendToNinaDisabled()">SEND</button>
+          <button @click="fetchNina()" title="Refresh N.I.N.A. instances">↻</button>
+        </div>
+        <div class="star-row" x-show="nina.lastError">
+          <span class="sensor-error grow" x-text="nina.lastError"></span>
+        </div>
       </div>
 
     </section>

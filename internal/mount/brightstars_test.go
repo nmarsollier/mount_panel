@@ -103,31 +103,6 @@ func TestSignedHourAngle(t *testing.T) {
 	}
 }
 
-func TestStarPreferences(t *testing.T) {
-	cases := []struct {
-		name                  string
-		lat, dec, ha          float64
-		wantDec, wantMeridian bool
-	}{
-		{"southern same-side east", -35, -20, -1, true, true},
-		{"southern same-side west", -35, -20, 1, true, false},
-		{"southern opposite-side east", -35, 20, -1, false, true},
-		{"northern same-side west", 35, 20, 1, true, true},
-		{"northern same-side east", 35, 20, -1, true, false},
-		{"northern opposite-side west", 35, -20, 1, false, true},
-		{"zero declination southern", -35, 0, -1, false, true},
-		{"zero declination northern", 35, 0, 1, false, true},
-		{"equator no preference", 0, 20, 1, true, true},
-	}
-	for _, tc := range cases {
-		decPref, meridianPref := starPreferences(tc.lat, tc.dec, tc.ha)
-		if decPref != tc.wantDec || meridianPref != tc.wantMeridian {
-			t.Errorf("%s: starPreferences(%v,%v,%v) = (%v,%v), want (%v,%v)",
-				tc.name, tc.lat, tc.dec, tc.ha, decPref, meridianPref, tc.wantDec, tc.wantMeridian)
-		}
-	}
-}
-
 func TestRecommendBrightStarsAltitudeThreshold(t *testing.T) {
 	for _, site := range []struct{ lat, lon float64 }{{-35, -70}, {35, -70}} {
 		for _, s := range recommendBrightStars(site.lat, site.lon, j2000Unix) {
@@ -141,17 +116,87 @@ func TestRecommendBrightStarsAltitudeThreshold(t *testing.T) {
 	}
 }
 
-func TestRecommendBrightStarsOrderingAtEquator(t *testing.T) {
-	// At latitude zero no hemisphere preference applies, so every qualifying
-	// star is in the same group and the order is brightness then altitude.
-	result := recommendBrightStars(0.0, -70.0, j2000Unix)
-	if len(result) == 0 {
-		t.Fatal("expected non-empty recommendations at the equator")
+func TestPolarDistanceDeg(t *testing.T) {
+	cases := []struct {
+		name           string
+		lat, dec, want float64
+	}{
+		{"southern pole", -35, -90, 0},
+		{"southern opposite pole", -35, 90, 180},
+		{"southern mid", -35, -60, 30},
+		{"northern pole", 35, 90, 0},
+		{"northern opposite pole", 35, -90, 180},
+		{"northern mid", 35, 30, 60},
+		{"equator nearest south", 0, -60, 30},
+		{"equator nearest north", 0, 30, 60},
+		{"equator zero declination", 0, 0, 90},
 	}
-	for i := 1; i < len(result); i++ {
-		if result[i-1].Mag > result[i].Mag {
-			t.Fatalf("order not by brightness: %s (%.2f) before %s (%.2f)",
-				result[i-1].Name, result[i-1].Mag, result[i].Name, result[i].Mag)
+	for _, tc := range cases {
+		if got := polarDistanceDeg(tc.lat, tc.dec); math.Abs(got-tc.want) > 1e-12 {
+			t.Errorf("%s: polarDistanceDeg(%v,%v) = %v, want %v", tc.name, tc.lat, tc.dec, got, tc.want)
+		}
+	}
+}
+
+// assertPolarOrder verifies a recommendation list is ordered by polar angular
+// distance (ascending), then magnitude (ascending), then altitude (descending).
+// At the J2000 epoch the mean-of-date declination equals the catalog J2000
+// declination (the precession identity), so DecJ2000Deg reproduces the internal
+// polar sort key.
+func assertPolarOrder(t *testing.T, lat, lon, unix float64) []BrightStar {
+	t.Helper()
+	stars := recommendBrightStars(lat, lon, unix)
+	var prevPolar, prevMag, prevAlt float64
+	for i, s := range stars {
+		polar := polarDistanceDeg(lat, s.DecJ2000Deg)
+		if i > 0 {
+			if polar < prevPolar {
+				t.Fatalf("polar distance not ascending: %s (%.6f) then %s (%.6f)",
+					stars[i-1].Name, prevPolar, s.Name, polar)
+			}
+			if polar == prevPolar {
+				if s.Mag < prevMag {
+					t.Fatalf("magnitude not ascending within equal polar: %s (%.2f) then %s (%.2f)",
+						stars[i-1].Name, prevMag, s.Name, s.Mag)
+				}
+				if s.Mag == prevMag && s.Alt > prevAlt {
+					t.Fatalf("altitude not descending within equal polar+mag: %s (%.3f) then %s (%.3f)",
+						stars[i-1].Name, prevAlt, s.Name, s.Alt)
+				}
+			}
+		}
+		prevPolar, prevMag, prevAlt = polar, s.Mag, s.Alt
+	}
+	return stars
+}
+
+func TestRecommendBrightStarsPolarOrdering(t *testing.T) {
+	for _, site := range []struct{ lat, lon float64 }{{-35, -70}, {35, -70}, {0, -70}} {
+		assertPolarOrder(t, site.lat, site.lon, j2000Unix)
+	}
+}
+
+func TestRecommendBrightStarsJ2000Fields(t *testing.T) {
+	stars := recommendBrightStars(0, -70, j2000Unix)
+	if len(stars) == 0 {
+		t.Fatal("expected non-empty recommendations")
+	}
+	for _, s := range stars {
+		var cat *catalogStar
+		for i := range brightStarCatalog {
+			if brightStarCatalog[i].name == s.Name {
+				cat = &brightStarCatalog[i]
+				break
+			}
+		}
+		if cat == nil {
+			t.Fatalf("returned star %q not in catalog", s.Name)
+		}
+		if math.Abs(s.RaJ2000Deg-cat.raJ2000*15.0) > 1e-9 {
+			t.Errorf("%s RaJ2000Deg = %v, want %v", s.Name, s.RaJ2000Deg, cat.raJ2000*15.0)
+		}
+		if math.Abs(s.DecJ2000Deg-cat.decJ2000) > 1e-9 {
+			t.Errorf("%s DecJ2000Deg = %v, want %v", s.Name, s.DecJ2000Deg, cat.decJ2000)
 		}
 	}
 }

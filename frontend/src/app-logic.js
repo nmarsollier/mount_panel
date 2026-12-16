@@ -398,6 +398,40 @@ function activeConfigLabel(v) {
     return '—';
 }
 
+/* ── NINA framing send (NINA01) ────────────────────────────────────────
+ * Pure helpers for the Send-to-NINA action: target resolution and instance
+ * labeling. Discovery and the HTTP request live in the Go binding; these only
+ * decide what to enable and how to present it. */
+
+/* Resolve the NINA send target from the discovered instances, the selected
+ * destination endpoint and whether a star is selected. endpoint is null when
+ * the action must be disabled. */
+function ninaTarget(instances, selected, hasStar) {
+    if (!hasStar) return { mode: 'no-star', endpoint: null };
+    if (!instances || instances.length === 0) return { mode: 'disabled', endpoint: null };
+    if (instances.length === 1) return { mode: 'direct', endpoint: instances[0].endpoint };
+    if (selected && instances.some(i => i.endpoint === selected)) {
+        return { mode: 'select', endpoint: selected };
+    }
+    return { mode: 'select', endpoint: null };
+}
+
+/* Base label for one instance: connected camera name, else profile @ endpoint,
+ * else the bare endpoint. */
+function ninaBaseLabel(inst) {
+    if (inst.camera_name) return inst.camera_name;
+    if (inst.profile_name) return inst.profile_name + ' @ ' + inst.endpoint;
+    return inst.endpoint;
+}
+
+/* Instance label with duplicate-name disambiguation: when another instance
+ * yields the same base label, append the endpoint. */
+function ninaInstanceLabel(inst, all) {
+    const base = ninaBaseLabel(inst);
+    const clash = (all || []).some(o => o !== inst && ninaBaseLabel(o) === base);
+    return clash ? base + ' — ' + inst.endpoint : base;
+}
+
 const AppLogic = {
     parseLocation: parseLocation,
     parseGuideRates: parseGuideRates,
@@ -436,6 +470,8 @@ const AppLogic = {
     joyDps: joyDps,
     joyRate: joyRate,
     activeConfigLabel: activeConfigLabel,
+    ninaTarget: ninaTarget,
+    ninaInstanceLabel: ninaInstanceLabel,
 };
 
 /* Browser build: expose a global; node:test: CommonJS export. */
