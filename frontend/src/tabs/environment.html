@@ -1,0 +1,98 @@
+    <!-- ═══ Environment ═══ -->
+    <section class="tab-content" x-show="tab === 'ambiente'">
+
+      <div class="panel">
+        <div class="panel-header"><strong>Status</strong></div>
+        <div class="sensor-status">
+          <span class="conn-chip" :class="sensorOk('ambiente') ? 'conn-on' : 'conn-error'"><i></i>Environment</span>
+          <span class="conn-chip" :class="sensorOk('vibracion') ? 'conn-on' : 'conn-error'"><i></i>Vibration</span>
+          <span class="sensor-error" x-show="sensorError()" x-text="sensorError()"></span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><strong>Environment</strong></div>
+        <div class="sensor-grid">
+          <div class="stack">
+            <div class="metric">
+              <span class="metric-label">Temperature</span>
+              <span class="metric-value"
+                x-text="fmt(eaf.environment.ambient_c, 2, ' °C')"></span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Humidity</span>
+              <span class="metric-value"
+                x-text="fmt(eaf.environment.humidity_pct, 1, ' %')"></span>
+            </div>
+          </div>
+          <div class="metric" title="Dew point temperature, derived from ambient + humidity">
+            <span class="metric-label">Dew point</span>
+            <span class="metric-value"
+              x-text="fmt(eaf.environment.dew_point_c, 2, ' °C')"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><strong>Vibration</strong></div>
+        <div class="sensor-grid">
+          <div class="metric" title="RMS velocity — ISO 10816 severity (mm/s)">
+            <span class="metric-label">Vel. RMS</span>
+            <span class="metric-value"
+              x-text="fmt(eaf.vibration.vel_rms_total, 3, ' mm/s')"></span>
+          </div>
+          <div class="metric" title="ISO 10816-1 severity zone (A to D)">
+            <span class="metric-label">ISO 10816</span>
+            <span class="metric-value"
+              x-text="eaf.vibration.iso_zone || '—'"></span>
+          </div>
+          <div class="metric" title="RMS acceleration (milli-g)">
+            <span class="metric-label">Accel. RMS</span>
+            <span class="metric-value"
+              x-text="fmt(eaf.vibration.rms_total, 2, ' mg')"></span>
+          </div>
+          <div class="metric" title="Peak acceleration (milli-g)">
+            <span class="metric-label">Accel. peak</span>
+            <span class="metric-value"
+              x-text="fmt(eaf.vibration.accel_peak_total, 2, ' mg')"></span>
+          </div>
+          <div class="metric" title="Peak velocity (mm/s)">
+            <span class="metric-label">Vel. peak</span>
+            <span class="metric-value"
+              x-text="fmt(eaf.vibration.vel_peak_total, 3, ' mm/s')"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><strong>Orientation</strong></div>
+        <div class="sensor-grid">
+          <div class="metric" title="Tilt of the X axis from horizontal">
+            <span class="metric-label">Pitch (X)</span>
+            <span class="metric-value"
+              x-text="fmt(eaf.orientation.pitch_deg, 2, '°')"></span>
+          </div>
+          <div class="metric" title="Tilt of the Y axis from horizontal">
+            <span class="metric-label">Roll (Y)</span>
+            <span class="metric-value"
+              x-text="fmt(eaf.orientation.roll_deg, 2, '°')"></span>
+          </div>
+          <div class="metric" title="Gravity, X axis (g)">
+            <span class="metric-label">Gravity X</span>
+            <span class="metric-value"
+              x-text="fmt(eaf.orientation.ax_g, 3, ' g')"></span>
+          </div>
+          <div class="metric" title="Gravity, Y axis (g)">
+            <span class="metric-label">Gravity Y</span>
+            <span class="metric-value"
+              x-text="fmt(eaf.orientation.ay_g, 3, ' g')"></span>
+          </div>
+          <div class="metric" title="Gravity, Z axis (g)">
+            <span class="metric-label">Gravity Z</span>
+            <span class="metric-value"
+              x-text="fmt(eaf.orientation.az_g, 3, ' g')"></span>
+          </div>
+        </div>
+      </div>
+
+    </section>

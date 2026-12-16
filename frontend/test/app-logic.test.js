@@ -440,6 +440,28 @@ function mountAppHarness(bindings) {
     return { mount: mountApp(), calls };
 }
 
+test('mountApp composes shared state with every tab mixin', () => {
+    const a = mountAppHarness({}).mount;
+    // Shared shell: state, polling, connections, navigation.
+    assert.strictEqual(typeof a.run, 'function');
+    assert.strictEqual(typeof a.fetchStatus, 'function');
+    assert.strictEqual(typeof a.fetchEAFStatus, 'function');
+    assert.strictEqual(typeof a.normalizeTab, 'function');
+    assert.strictEqual(a.tab, null);
+    assert.strictEqual(a.mountConnected, false);
+    // Each tab contributes its handlers and local state.
+    assert.strictEqual(typeof a.home, 'function');                 // mount
+    assert.deepStrictEqual(a.trackingOptions, ['none', 'sidereal', 'lunar', 'solar']);
+    assert.strictEqual(typeof a.updateSettings, 'function');       // settings
+    assert.strictEqual(typeof a.focusMove, 'function');            // focuser
+    assert.strictEqual(typeof a.fanSetMode, 'function');           // fan
+    assert.strictEqual(typeof a.sensorOk, 'function');             // environment
+    assert.strictEqual(typeof a.vibPoints, 'function');            // statistics
+    assert.deepStrictEqual(a.moveHistory, { intervals: [] });
+    assert.strictEqual(typeof a.sendToNina, 'function');           // tools
+    assert.strictEqual(typeof a.gotoDisabled, 'function');
+});
+
 test('joyStart/joyStop invoke the Wails MoveAxisSpeed binding with the computed rates', () => {
     const h = mountAppHarness({ MoveAxisSpeed: () => Promise.resolve() });
     const a = h.mount;

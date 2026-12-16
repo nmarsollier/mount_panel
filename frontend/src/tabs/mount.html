@@ -1,0 +1,108 @@
+    <!-- ═══ Mount ═══ -->
+    <section class="tab-content" x-show="tab === 'principal'">
+
+      <div class="panel mount-summary">
+        <span class="mount-name" x-text="mountName || 'Mount'"></span>
+        <span class="status" :class="mountStatusClass()" x-text="mountStatusText()"></span>
+      </div>
+
+      <div class="panel-row">
+        <div class="panel">
+          <div class="panel-header"><strong>Actions</strong></div>
+          <div class="row">
+            <button @click="home()" :disabled="homeDisabled()">HOME</button>
+            <button @click="goToStow()" :disabled="stowDisabled()">STOW</button>
+            <button @click="unstow()" :disabled="unstowDisabled()">UNSTOW</button>
+            <button @click="park()" x-show="!isParked" :disabled="parkDisabled()">PARK</button>
+            <button @click="unpark()" x-show="isParked" :disabled="unparkDisabled()">UNPARK</button>
+            <button class="danger" @click="stop()" :disabled="stopDisabled()">STOP</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><strong>Tracking</strong></div>
+          <div class="row">
+            <select x-model.number="selectedTracking" class="grow">
+              <template x-for="(m, i) in trackingOptions" :key="i">
+                <option :value="i" x-text="m"></option>
+              </template>
+            </select>
+            <button class="primary" @click="setTracking()" :disabled="trackingSetDisabled()">Set</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><strong>Motion Policy</strong></div>
+          <div class="stack">
+            <div class="row">
+              <label class="settings-label">Startup</label>
+              <select class="grow" :value="policyValue()"
+                @change="selectPolicy($event.target.value)" :disabled="policyDisabled()">
+                <option value="" disabled>—</option>
+                <option value="0">Fine</option>
+                <option value="1">High</option>
+              </select>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Active config</span>
+              <span class="metric-value" x-text="activeConfigLabel()"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-row">
+        <div class="panel">
+          <div class="panel-header"><strong>Move Axis</strong><span class="hint">hold to move</span></div>
+          <div class="joy-layout">
+            <div class="joy-speed">
+              <label>Speed</label>
+              <select x-model.number="joySpeed">
+                <template x-for="(s, i) in moveSpeeds" :key="i">
+                  <option :value="i" x-text="speedLabel(i)"></option>
+                </template>
+              </select>
+            </div>
+            <div class="axis-grid">
+              <div class="axis-row">
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('ra', -1)" @pointerup="joyStop('ra')"
+                  @pointerleave="joyStop('ra')" title="RA −">◀</button>
+                <span class="axis-label">RA</span>
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('ra', 1)" @pointerup="joyStop('ra')"
+                  @pointerleave="joyStop('ra')" title="RA +">▶</button>
+              </div>
+              <div class="axis-row">
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('dec', -1)" @pointerup="joyStop('dec')"
+                  @pointerleave="joyStop('dec')" title="DEC −">◀</button>
+                <span class="axis-label">DEC</span>
+                <button class="joy-btn" :disabled="joystickDisabled()" @pointerdown="joyStart('dec', 1)" @pointerup="joyStop('dec')"
+                  @pointerleave="joyStop('dec')" title="DEC +">▶</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><strong>Manual Slew</strong></div>
+          <div class="joy-layout">
+            <div class="joy-speed">
+              <label>Degrees</label>
+              <input type="text" inputmode="decimal" x-model.number="slew.degrees">
+            </div>
+            <div class="axis-grid">
+              <div class="axis-row">
+                <button class="joy-btn" @click="doSlew('ra', -1)" :disabled="slewDisabled()" title="RA −">◀</button>
+                <span class="axis-label">RA</span>
+                <button class="joy-btn" @click="doSlew('ra', 1)" :disabled="slewDisabled()" title="RA +">▶</button>
+              </div>
+              <div class="axis-row">
+                <button class="joy-btn" @click="doSlew('dec', -1)" :disabled="slewDisabled()" title="DEC −">◀</button>
+                <span class="axis-label">DEC</span>
+                <button class="joy-btn" @click="doSlew('dec', 1)" :disabled="slewDisabled()" title="DEC +">▶</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>

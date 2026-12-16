@@ -1,0 +1,42 @@
+    <!-- ═══ Fan ═══ -->
+    <section class="tab-content" x-show="tab === 'fan'">
+
+      <div class="panel">
+        <div class="panel-header"><strong>Fan</strong></div>
+        <div class="stack">
+          <div class="fan-head">
+            <span class="onoff" :class="eaf.fan_detected && eaf.fan.power ? 'on' : 'off'">
+              <i></i><b x-text="eaf.fan_detected ? (eaf.fan.power ? 'ON' : 'OFF') : '—'"></b>
+            </span>
+            <div class="fan-metrics">
+              <span>Mode <b x-text="eaf.fan_detected ? (eaf.fan.mode || '—') : '—'"></b></span>
+              <span>Speed <b x-text="eaf.fan_detected ? (eaf.fan.speed + '%') : '—'"></b></span>
+              <span>RPM <b x-text="eaf.fan_detected && eaf.fan.rpm != null ? eaf.fan.rpm : '—'"></b></span>
+            </div>
+          </div>
+          <div class="row">
+            <button :class="{ primary: eaf.fan.mode === 'off' }" @click="fanSetMode('off')" :disabled="!eaf.fan_detected">OFF</button>
+            <button :class="{ primary: eaf.fan.mode === 'auto' }" @click="fanSetMode('auto')" :disabled="!eaf.fan_detected">AUTO</button>
+            <button :class="{ primary: eaf.fan.mode === 'manual' }" @click="fanSetMode('manual')" :disabled="!eaf.fan_detected">MANUAL</button>
+          </div>
+          <div class="row">
+            <label class="settings-label">Speed</label>
+            <input type="range" min="0" max="100" step="1" class="grow" x-model.number="eaf.fan.speed"
+              @change="fanSetSpeed(eaf.fan.speed)" :disabled="!eaf.fan_detected || eaf.fan.mode !== 'manual'">
+            <span class="settings-value" x-text="eaf.fan_detected ? (eaf.fan.speed + '%') : '—'"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><strong>Primary Mirror</strong></div>
+        <div class="stack">
+          <div class="metric">
+            <span class="metric-label">Temperature</span>
+            <span class="metric-value" x-text="fmt(eaf.mirror.mirror_c, 2, ' °C')"></span>
+          </div>
+          <span class="sensor-error" x-show="eaf.mirror.error" x-text="eaf.mirror.error"></span>
+        </div>
+      </div>
+
+    </section>

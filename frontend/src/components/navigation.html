@@ -1,0 +1,15 @@
+    <!-- ═══ Tabs ═══ -->
+    <nav class="tabs">
+      <button x-show="mountConnected" :class="{ active: tab === 'principal' }"
+        @click="tab = 'principal'">Mount</button>
+      <button x-show="mountConnected" :class="{ active: tab === 'settings' }"
+        @click="tab = 'settings'">Settings</button>
+      <button x-show="eaf.detected" :class="{ active: tab === 'enfoque' }" @click="tab = 'enfoque'">Focuser</button>
+      <button x-show="eaf.fan_detected" :class="{ active: tab === 'fan' }" @click="tab = 'fan'">Fan</button>
+      <button x-show="eaf.amb_detected" :class="{ active: tab === 'ambiente' }"
+        @click="tab = 'ambiente'">Environment</button>
+      <button x-show="eaf.detected || eaf.fan_detected || eaf.amb_detected"
+        :class="{ active: tab === 'vibraciones' }"
+        @click="tab = 'vibraciones'">Statistics</button>
+      <button :class="{ active: tab === 'tools' }" @click="tab = 'tools'">Tools</button>
+    </nav>
