@@ -968,7 +968,7 @@ input::placeholder {
 <body>
   <div class="app" x-data="mountApp()">
 
-    <!-- ═══ Header ═══ -->
+        <!-- ═══ Header ═══ -->
     <header class="header">
       <div class="header-top">
         <span class="brand">Mount Panel</span>
@@ -1017,7 +1017,7 @@ input::placeholder {
       </div>
     </header>
 
-    <!-- ═══ Tabs ═══ -->
+        <!-- ═══ Tabs ═══ -->
     <nav class="tabs">
       <button x-show="mountConnected" :class="{ active: tab === 'principal' }"
         @click="tab = 'principal'">Mount</button>
@@ -1030,9 +1030,10 @@ input::placeholder {
       <button x-show="eaf.detected || eaf.fan_detected || eaf.amb_detected"
         :class="{ active: tab === 'vibraciones' }"
         @click="tab = 'vibraciones'">Statistics</button>
+      <button :class="{ active: tab === 'tools' }" @click="tab = 'tools'">Tools</button>
     </nav>
 
-    <!-- ═══ Mount ═══ -->
+        <!-- ═══ Mount ═══ -->
     <section class="tab-content" x-show="tab === 'principal'">
 
       <div class="panel mount-summary">
@@ -1139,52 +1140,9 @@ input::placeholder {
         </div>
       </div>
 
-      <div class="panel">
-        <div class="panel-header"><strong>Slew to Coordinates</strong></div>
-        <div class="coord-row">
-          <label>RA</label>
-          <input type="text" placeholder="HH:MM:SS" x-model="slewTarget.ra"
-            @blur="normalizeSlewField('ra')"
-            title="RA hours — sexagesimal HH:MM[:SS] or decimal hours">
-          <label>DEC</label>
-          <input type="text" placeholder="±DD:MM:SS" x-model="slewTarget.dec"
-            @blur="normalizeSlewField('dec')"
-            title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
-          <button class="primary" @click="doSlewToCoordinates()"
-            :disabled="gotoDisabled()">SLEW</button>
-        </div>
-        <div class="star-row">
-          <label>Star</label>
-          <select x-model="selectedStar" @change="selectStar()" @click="fetchBrightStars()">
-            <option value="">Select a bright star</option>
-            <template x-for="s in brightStars" :key="s.name">
-              <option :value="s.name"
-                x-text="s.name + ' — Alt ' + Math.round(s.alt) + '° — ' + s.side"></option>
-            </template>
-          </select>
-        </div>
-        <div class="star-row">
-          <label>NINA</label>
-          <select x-show="nina.instances.length > 1" x-model="nina.selected">
-            <option value="" disabled>Select destination camera</option>
-            <template x-for="i in nina.instances" :key="i.endpoint">
-              <option :value="i.endpoint" x-text="ninaInstanceLabel(i, nina.instances)"></option>
-            </template>
-          </select>
-          <span class="grow" x-show="nina.instances.length === 1"
-            x-text="ninaInstanceLabel(nina.instances[0], nina.instances)"></span>
-          <span class="grow hint" x-show="nina.instances.length === 0">No N.I.N.A. detected. Check Advanced API plugin.</span>
-          <button class="primary" @click="sendToNina()" :disabled="sendToNinaDisabled()">SEND</button>
-          <button @click="fetchNina()" title="Refresh N.I.N.A. instances">↻</button>
-        </div>
-        <div class="star-row" x-show="nina.lastError">
-          <span class="sensor-error grow" x-text="nina.lastError"></span>
-        </div>
-      </div>
-
     </section>
 
-    <!-- ═══ Settings ═══ -->
+        <!-- ═══ Settings ═══ -->
     <section class="tab-content" x-show="tab === 'settings'">
 
       <div class="panel">
@@ -1279,7 +1237,7 @@ input::placeholder {
 
     </section>
 
-    <!-- ═══ Focuser (EAF: focuser + fan) ═══ -->
+        <!-- ═══ Focuser (EAF: focuser + fan) ═══ -->
     <section class="tab-content" x-show="tab === 'enfoque'">
 
       <div class="panel">
@@ -1330,7 +1288,7 @@ input::placeholder {
 
     </section>
 
-    <!-- ═══ Fan ═══ -->
+        <!-- ═══ Fan ═══ -->
     <section class="tab-content" x-show="tab === 'fan'">
 
       <div class="panel">
@@ -1373,7 +1331,7 @@ input::placeholder {
 
     </section>
 
-    <!-- ═══ Environment ═══ -->
+        <!-- ═══ Environment ═══ -->
     <section class="tab-content" x-show="tab === 'ambiente'">
 
       <div class="panel">
@@ -1472,7 +1430,7 @@ input::placeholder {
 
     </section>
 
-    <!-- ═══ Vibrations ═══ -->
+        <!-- ═══ Vibrations ═══ -->
     <section class="tab-content" x-show="tab === 'vibraciones'">
 
       <!-- Charts: one panel per chart, stacked as rows below each other. The
@@ -1551,7 +1509,55 @@ input::placeholder {
 
     </section>
 
-    <!-- ═══ Disconnect confirmation (UI01) ═══ -->
+        <!-- ═══ Tools ═══ -->
+    <section class="tab-content" x-show="tab === 'tools'">
+
+      <div class="panel">
+        <div class="panel-header"><strong>Slew to Coordinates</strong></div>
+        <div class="coord-row">
+          <label>RA</label>
+          <input type="text" placeholder="HH:MM:SS" x-model="slewTarget.ra"
+            @blur="normalizeSlewField('ra')"
+            title="RA hours — sexagesimal HH:MM[:SS] or decimal hours">
+          <label>DEC</label>
+          <input type="text" placeholder="±DD:MM:SS" x-model="slewTarget.dec"
+            @blur="normalizeSlewField('dec')"
+            title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
+          <button class="primary" @click="doSlewToCoordinates()"
+            :disabled="gotoDisabled()">SLEW</button>
+        </div>
+        <div class="star-row">
+          <label>Star</label>
+          <select x-model="selectedStar" @change="selectStar()" @click="fetchBrightStars()">
+            <option value="">Select a bright star</option>
+            <template x-for="s in brightStars" :key="s.name">
+              <option :value="s.name"
+                x-text="s.name + ' — Alt ' + Math.round(s.alt) + '° — ' + s.side"></option>
+            </template>
+          </select>
+        </div>
+        <div class="star-row">
+          <label>NINA</label>
+          <select x-show="nina.instances.length > 1" x-model="nina.selected">
+            <option value="" disabled>Select destination camera</option>
+            <template x-for="i in nina.instances" :key="i.endpoint">
+              <option :value="i.endpoint" x-text="ninaInstanceLabel(i, nina.instances)"></option>
+            </template>
+          </select>
+          <span class="grow" x-show="nina.instances.length === 1"
+            x-text="ninaInstanceLabel(nina.instances[0], nina.instances)"></span>
+          <span class="grow hint" x-show="nina.instances.length === 0">No N.I.N.A. detected. Check Advanced API plugin.</span>
+          <button class="primary" @click="sendToNina()" :disabled="sendToNinaDisabled()">SEND</button>
+          <button @click="fetchNina()" title="Refresh N.I.N.A. instances">↻</button>
+        </div>
+        <div class="star-row" x-show="nina.lastError">
+          <span class="sensor-error grow" x-text="nina.lastError"></span>
+        </div>
+      </div>
+
+    </section>
+
+        <!-- ═══ Disconnect confirmation (UI01) ═══ -->
     <div class="modal-overlay" x-show="pendingDisconnect" @keydown.escape="cancelDisconnect()"
       @click.self="cancelDisconnect()">
       <div class="modal"
@@ -1566,6 +1572,7 @@ input::placeholder {
         </div>
       </div>
     </div>
+
 
   </div>
 
@@ -2060,42 +2067,17 @@ if (typeof module !== 'undefined' && module.exports) {
     globalThis.AppLogic = AppLogic;
 }
 
-/* Default (unavailable) MOUNT v6 motion telemetry. The authoritative status
- * replaces it; a failed acquisition falls back to it so stale telemetry is never
- * retained. A fresh object per call avoids shared mutable state across instances. */
-function defaultMotion() {
-    return {selected_policy: '', active_config: '', ra_limited_dps: 0, dec_limited_dps: 0, ra_exec_dps: 0, dec_exec_dps: 0};
-}
+'use strict';
 
-function mountApp() {
-    // Wails exposes the Go App binding at window.go.<package>.<Struct>.
+/* Mount tab: mount actions (HOME/STOW/UNSTOW/PARK/UNPARK/STOP), tracking and motion-policy
+ * selection, the Move Axis / Manual Slew joysticks, and the mount admission predicates. Holds
+ * the mount-tab UI state (speed ladder, tracking selector, slew degrees); the mount status and
+ * flags it reads are shared state owned by app.js. A factory returns fresh state per component
+ * instance, so instances never share mutable state. */
+function mountTab() {
     const app = () => window.go.ui.App;
 
     return {
-        tab: null,
-        status: {ra: '--:--:--', dec: '--:--:--'},
-        mountName: '',
-        lst: '--:--:--',
-        pierSide: '--',
-        isError: false,
-        isDisconnected: false,
-        isPositionUncertain: false,
-        mountState: '--',
-        flags: {},
-        mountConnected: false,
-        hasPower: true,
-        debug: {},
-        // MOUNT v6 Fine/High motion telemetry (Status.Motion) and the effective
-        // mechanical capabilities (Status.Capabilities), both read-only firmware
-        // observations refreshed through the existing status poll.
-        motion: defaultMotion(),
-        caps: {},
-        serverSettings: {lat: 0, lon: 0, elevation: 0, guide_rate_ra: 0, guide_rate_dec: 0},
-        settingsDraft: {lat: 0, lon: 0, elevation: 0},
-        settingsDirty: false,
-        guideDraft: {ra: 0, dec: 0},
-        guideDirty: false,
-        mountTime: '--',
         slew: {degrees: 5},
         joySpeed: -1,        // index into moveSpeeds; set to fastest once fetched
         moveSpeeds: [],      // deg/s ladder, from capabilities
@@ -2104,107 +2086,9 @@ function mountApp() {
         // filtered to HighVelocityDps, so ladder index i always maps to the i-th
         // multiplier below (presentation only).
         speedMultipliers: [2, 8, 32, 128, 256, 512, 1024, 2048, 4096],
-        slewTarget: {ra: '', dec: ''},
-        serverTracking: 'none',
-        isParked: false,
-        isHome: false,
-        operationId: 0,
         selectedTracking: null,
         trackingOptions: ['none', 'sidereal', 'lunar', 'solar'],
         joyRates: {ra: 0, dec: 0},
-        eaf: {detected: false, power: false, health: 'unknown',
-              focuser: {counter_steps: 0, counter_valid: true, state: 'ready', is_moving: false, enabled: true, driver_ok: true},
-              fan: {mode: 'off', power: false, speed: 0, rpm: null},
-              mirror: {error: null, mirror_c: null},
-              environment: {error: null, ambient_c: null, humidity_pct: null, dew_point_c: null},
-              vibration: {error: null, rms_total: null, accel_peak_total: null, vel_rms_total: null, vel_peak_total: null, iso_zone: null},
-              orientation: {error: null, pitch_deg: null, roll_deg: null, ax_g: null, ay_g: null, az_g: null}},
-        focusStep: 100,
-        vibHistory: { samples: [], stats: {} },
-        moveHistory: { intervals: [] },
-        tempHistory: { samples: [] },
-        mountMoving: false,
-        vibHover: null,
-        tempHover: null,
-        pendingDisconnect: null,  // { device, label } while a disconnect confirmation is open
-        brightStars: [],          // AST06 focusing-target recommendations
-        selectedStar: '',
-        selectedStarJ2000: null,  // { ra, dec } J2000 degrees of the selected star
-        nina: { instances: [], selected: '', busy: false, lastError: '' },
-
-        /* Run a binding promise and refresh status. */
-        run(promise) {
-            return promise
-                .then(() => this.fetchStatus())
-                .then(() => this.fetchEAFStatus())
-                .catch(() => {});
-        },
-
-        fetchStatus() {
-            app().Status().then(j => {
-                const hdr = AppLogic.statusHeader(j);
-                this.status = {ra: hdr.ra, dec: hdr.dec};
-                this.mountName = j.name || '';
-                this.lst = hdr.lst;
-                this.pierSide = j.pier_side || '--';
-                this.mountTime = j.time || '--';
-                this.serverTracking = j.tracking || 'none';
-                const flags = AppLogic.statusFlags(j);
-                this.mountState = j.status || '--';
-                this.flags = flags;
-                this.isParked = flags.isParked;
-                this.isHome = j.is_home === true;
-                this.operationId = j.operation_id || 0;
-                this.isError = flags.isError;
-                this.isDisconnected = flags.isDisconnected;
-                this.isPositionUncertain = flags.isPositionUncertain;
-                this.mountConnected = flags.mountConnected;
-                this.hasPower = flags.hasPower;
-                // "slewing" only: the mount reports a nonzero speed while
-                // sidereal tracking, which is not a movement event.
-                this.mountMoving = flags.mountMoving;
-                this.debug = j.debug || {};
-                this.motion = j.motion || defaultMotion();
-                this.caps = j.capabilities || {};
-
-                const s = j.settings;
-                if (s) {
-                    this.serverSettings = {
-                        lat: s.lat != null ? s.lat : 0,
-                        lon: s.lon != null ? s.lon : 0,
-                        elevation: s.elevation != null ? s.elevation : 0,
-                        guide_rate_ra: s.guide_rate_ra != null ? s.guide_rate_ra : 0,
-                        guide_rate_dec: s.guide_rate_dec != null ? s.guide_rate_dec : 0,
-                    };
-                    // Only overwrite the draft when the user is not editing.
-                    if (!this.settingsDirty) {
-                        this.settingsDraft = {
-                            lat: this.serverSettings.lat,
-                            lon: this.serverSettings.lon,
-                            elevation: this.serverSettings.elevation,
-                        };
-                    }
-                    if (!this.guideDirty) {
-                        this.guideDraft = {
-                            ra: this.serverSettings.guide_rate_ra,
-                            dec: this.serverSettings.guide_rate_dec,
-                        };
-                    }
-                }
-
-                if (this.selectedTracking === null) {
-                    const idx = this.trackingOptions.indexOf(j.tracking);
-                    this.selectedTracking = idx >= 0 ? idx : 0;
-                }
-                this.normalizeTab();
-            }).catch(() => {
-                // A failed status acquisition must not retain stale motion telemetry:
-                // reset to the unavailable defaults (mirrors fetchEAFStatus clearing
-                // detection). The policy selector is disabled until a valid policy
-                // is observed again.
-                this.motion = defaultMotion();
-            });
-        },
 
         stop() {
             this.run(app().Stop());
@@ -2212,76 +2096,11 @@ function mountApp() {
         home() {
             this.run(app().Home());
         },
-        setStow() {
-            this.run(app().SetStow());
-        },
         goToStow() {
             this.run(app().GoToStow());
         },
         unstow() {
             this.run(app().Unstow());
-        },
-
-        /* Header chips toggle the connection: connect when down (immediate),
-         * disconnect when up (requires confirmation identifying the device, UI01). */
-        toggleMount() {
-            if (this.mountConnected) {
-                this.confirmDisconnect('mount', 'Mount');
-            } else {
-                this.run(app().ConnectMount());
-            }
-        },
-        toggleEAF() {
-            if (this.eaf.detected) {
-                this.confirmDisconnect('eaf', 'EAF');
-            } else {
-                this.run(app().ConnectEAF());
-            }
-        },
-        toggleFan() {
-            if (this.eaf.fan_detected) {
-                this.confirmDisconnect('fan', 'Fan');
-            } else {
-                this.run(app().ConnectFan());
-            }
-        },
-        toggleAmb() {
-            if (this.eaf.amb_detected) {
-                this.confirmDisconnect('amb', 'AMB');
-            } else {
-                this.run(app().ConnectAmb());
-            }
-        },
-
-        /* Open the disconnect confirmation for a device. */
-        confirmDisconnect(device, label) {
-            this.pendingDisconnect = { device, label };
-        },
-
-        /* Dismiss the confirmation without disconnecting (safe default). */
-        cancelDisconnect() {
-            this.pendingDisconnect = null;
-        },
-
-        /* Confirm the pending disconnect. */
-        doDisconnect() {
-            const p = this.pendingDisconnect;
-            this.pendingDisconnect = null;
-            if (!p) return;
-            switch (p.device) {
-                case 'mount':
-                    this.run(app().DisconnectMount());
-                    break;
-                case 'eaf':
-                    this.run(app().DisconnectEAF());
-                    break;
-                case 'fan':
-                    this.run(app().DisconnectFan());
-                    break;
-                case 'amb':
-                    this.run(app().DisconnectAmb());
-                    break;
-            }
         },
         park() {
             this.run(app().Park());
@@ -2320,10 +2139,6 @@ function mountApp() {
             return AppLogic.activeConfigLabel(this.motion.active_config);
         },
 
-        setLimit(action) {
-            this.run(app().SetLimit(action));
-        },
-
         // --- Joystick (continuous move) ---
         joyStart(axis, dir) {
             const dps = AppLogic.joyDps(this.moveSpeeds, this.joySpeed);
@@ -2344,107 +2159,10 @@ function mountApp() {
             this.run(app().MoveAxisBy(axisName, dir * deg));
         },
 
-        doSlewToCoordinates() {
-            const raHours = AppLogic.parseRA(this.slewTarget.ra);
-            const decDeg = AppLogic.parseDEC(this.slewTarget.dec);
-            if (raHours == null || decDeg == null) return;
-            // Normalize both fields before slewing (same rules as blur).
-            this.normalizeSlewField('ra');
-            this.normalizeSlewField('dec');
-            this.run(app().SlewTo(raHours, decDeg));
-        },
-
-        /* SLEW is disabled while either coordinate field is invalid (or on error). */
-        slewCoordValid() {
-            return AppLogic.parseRA(this.slewTarget.ra) != null
-                && AppLogic.parseDEC(this.slewTarget.dec) != null;
-        },
-
-        /* Normalize a valid sexagesimal field to colon-separated notation on blur;
-         * decimal and invalid input are left as typed. */
-        normalizeSlewField(field) {
-            const normalize = field === 'ra' ? AppLogic.normalizeRA : AppLogic.normalizeDEC;
-            const norm = normalize(this.slewTarget[field]);
-            if (norm != null) this.slewTarget[field] = norm;
-        },
-
-        /* Populate the RA/DEC inputs from the selected bright star. Selecting a
-         * star only fills coordinates; motion stays with the SLEW button. The
-         * star's J2000 coordinates are captured for the Send-to-NINA action. */
-        selectStar() {
-            const s = this.brightStars.find(x => x.name === this.selectedStar);
-            if (s) {
-                this.slewTarget.ra = s.ra;
-                this.slewTarget.dec = s.dec;
-                this.selectedStarJ2000 = { ra: s.ra_j2000_deg, dec: s.dec_j2000_deg };
-            } else {
-                this.selectedStarJ2000 = null;
-            }
-        },
-
-        /* Read and validate the location draft; null when invalid. */
-        locationDraft() {
-            return AppLogic.parseLocation(this.settingsDraft);
-        },
-
-        updateSettings() {
-            const loc = this.locationDraft();
-            if (!loc) return;
-            this.run(
-                app().SetLocation(loc.lat, loc.lon, loc.elev)
-                    .then(() => { this.settingsDirty = false; })
-            );
-        },
-
-        /* Read and validate the guide-rate draft (sidereal fractions); null when invalid. */
-        guideRateDraft() {
-            return AppLogic.parseGuideRates(this.guideDraft);
-        },
-
-        updateGuideRates() {
-            const g = this.guideRateDraft();
-            if (!g) return;
-            this.run(
-                app().SetGuideRates(g.ra, g.dec)
-                    .then(() => { this.guideDirty = false; })
-            );
-        },
-
-        /* --- Focuser (EAF: focuser + fan) --- */
-        fetchEAFStatus() {
-            app().EAFStatus().then(j => {
-                if (j) this.eaf = j;
-                this.normalizeTab();
-            }).catch(() => {
-                // A failed acquisition must not leave a stale snapshot looking
-                // operational: mark the focuser undetected until the next poll.
-                this.eaf.detected = false;
-                this.normalizeTab();
-            });
-        },
-
-        /* --- Vibration history --- */
-        fetchVibrationHistory() {
-            app().VibrationHistory().then(j => {
-                if (j) this.vibHistory = j;
-            }).catch(() => {
-            });
-        },
-
-        /* --- Temperature history --- */
-        fetchTemperatureHistory() {
-            app().TemperatureHistory().then(j => {
-                if (j) this.tempHistory = j;
-            }).catch(() => {
-            });
-        },
-
-        /* --- Mount movement history (chart overlay) --- */
-        fetchMovementHistory() {
-            app().MovementHistory().then(j => {
-                if (j) this.moveHistory = j;
-            }).catch(() => {
-            });
+        /* Sidereal-multiplier label for a MoveAxis ladder index (presentation only). */
+        speedLabel(i) {
+            const m = this.speedMultipliers[i];
+            return m ? m + '×' : '—';
         },
 
         /* Load the MoveAxis speed ladder from the mount capabilities. */
@@ -2457,177 +2175,6 @@ function mountApp() {
                     }
                 }
             }).catch(() => {
-            });
-        },
-
-        /* Load the AST06 bright-star recommendations. Refreshing the list never
-         * touches slewTarget or selectedStar, so manual coordinates are preserved. */
-        fetchBrightStars() {
-            app().BrightStars().then(list => {
-                this.brightStars = list || [];
-            }).catch(() => {
-                this.brightStars = [];
-            });
-        },
-
-        /* --- NINA framing send (NINA01) --- */
-        /* Discover local N.I.N.A. instances on demand. Never background-polled;
-         * the refresh control calls this even when the Send action is disabled. */
-        fetchNina() {
-            app().NinaDiscover().then(list => {
-                this.nina.instances = list || [];
-                if (this.nina.selected && !this.nina.instances.some(i => i.endpoint === this.nina.selected)) {
-                    this.nina.selected = '';
-                }
-            }).catch(() => {
-                this.nina.instances = [];
-            });
-        },
-
-        ninaTarget() {
-            return AppLogic.ninaTarget(this.nina.instances, this.nina.selected, this.selectedStarJ2000 != null);
-        },
-
-        ninaInstanceLabel(inst, all) {
-            return AppLogic.ninaInstanceLabel(inst, all);
-        },
-
-        sendToNinaDisabled() {
-            return this.nina.busy || !this.ninaTarget().endpoint;
-        },
-
-        /* Send the selected star's J2000 coordinates to the chosen instance's
-         * Framing Assistant. The destination identity and coordinates are
-         * captured before the async discovery, then re-verified against the
-         * fresh list, so a selection change mid-flight or an endpoint reused by
-         * a different instance can never redirect the send. This never moves the
-         * mount, syncs or plate-solves. */
-        sendToNina() {
-            const target = this.ninaTarget();
-            const star = this.selectedStarJ2000;
-            if (!target.endpoint || !star) return;
-
-            const chosen = this.nina.instances.find(i => i.endpoint === target.endpoint);
-            const endpoint = target.endpoint;
-            const cameraName = chosen ? chosen.camera_name : '';
-            const profileName = chosen ? chosen.profile_name : '';
-            const raDeg = star.ra;
-            const decDeg = star.dec;
-
-            this.nina.busy = true;
-            this.nina.lastError = '';
-
-            app().NinaDiscover().then(list => {
-                this.nina.instances = list || [];
-                const fresh = this.nina.instances.find(i => i.endpoint === endpoint);
-                if (!fresh) {
-                    this.nina.lastError = 'N.I.N.A. instance no longer available';
-                    return;
-                }
-                if (fresh.camera_name !== cameraName || fresh.profile_name !== profileName) {
-                    this.nina.lastError = 'N.I.N.A. instance changed — send aborted';
-                    return;
-                }
-                return app().NinaSendFraming(endpoint, raDeg, decDeg);
-            }).then(() => { this.nina.busy = false; })
-              .catch(err => {
-                  this.nina.busy = false;
-                  this.nina.lastError = err ? String(err) : 'Send failed';
-              });
-        },
-
-        /* Sidereal-multiplier label for a MoveAxis ladder index (presentation only). */
-        speedLabel(i) {
-            const m = this.speedMultipliers[i];
-            return m ? m + '×' : '—';
-        },
-
-        /* Move to the first visible tab when the active one's device disconnects,
-         * or clear the tab entirely when nothing is connected so no section shows.
-         * Statistics is available when any of the three accessory devices is
-         * connected (its temperature chart aggregates all three); the vibration
-         * chart inside it remains gated on AMB. */
-        normalizeTab() {
-            const visible = [];
-            if (this.mountConnected) visible.push('principal', 'settings');
-            if (this.eaf.detected) visible.push('enfoque');
-            if (this.eaf.fan_detected) visible.push('fan');
-            if (this.eaf.amb_detected) visible.push('ambiente');
-            if (this.eaf.detected || this.eaf.fan_detected || this.eaf.amb_detected) visible.push('vibraciones');
-            if (!visible.length) {
-                this.tab = null;
-                return;
-            }
-            if (!visible.includes(this.tab)) this.tab = visible[0];
-        },
-
-        focusMoveDisabled() {
-            return AppLogic.focusMoveDisabled(this.eaf);
-        },
-
-        focusEnableDisabled() {
-            return AppLogic.focusEnableDisabled(this.eaf);
-        },
-
-        focusMove(dir) {
-            const step = Math.max(1, Math.round(this.focusStep || 100));
-            this.run(app().FocusMove(dir * step));
-        },
-
-        focusStop() {
-            this.run(app().FocusStop());
-        },
-
-        focusToggleEnabled() {
-            this.run(app().FocusSetEnabled(!this.eaf.focuser.enabled));
-        },
-
-        focuserHeaderState() {
-            return AppLogic.focuserHeaderState(this.eaf);
-        },
-
-        /* The reference is re-established by ENABLE, which is offered only from
-         * the voluntary-disabled state (see AppLogic.focusReferenceMissing). */
-        focusReferenceMissing() {
-            return AppLogic.focusReferenceMissing(this.eaf);
-        },
-
-        fanSetMode(mode) {
-            this.run(app().FanSetMode(mode));
-        },
-
-        fanSetSpeed(pct) {
-            const v = Math.max(1, Math.min(100, Math.round(pct)));
-            this.run(app().FanSetSpeed(v));
-        },
-
-        /* Render a sensor reading with fixed decimals, or "—" when absent (null). */
-        fmt(v, digits, suffix) {
-            return AppLogic.fmt(v, digits, suffix);
-        },
-
-        fatalMessage() {
-            return AppLogic.fatalMessage(this.hasPower);
-        },
-
-        disconnectedMessage() {
-            return AppLogic.disconnectedMessage();
-        },
-
-        mountStatusText() {
-            return AppLogic.mountStatusText({
-                isError: this.isError,
-                isDisconnected: this.isDisconnected,
-                isPositionUncertain: this.isPositionUncertain,
-                hasPower: this.hasPower,
-            });
-        },
-
-        mountStatusClass() {
-            return AppLogic.mountStatusClass({
-                isError: this.isError,
-                isDisconnected: this.isDisconnected,
-                isPositionUncertain: this.isPositionUncertain,
             });
         },
 
@@ -2668,8 +2215,80 @@ function mountApp() {
             return AppLogic.slewRelativeDisabled(this.flags);
         },
 
-        gotoDisabled() {
-            return AppLogic.gotoDisabled(this.flags, this.slewCoordValid());
+        mountStatusText() {
+            return AppLogic.mountStatusText({
+                isError: this.isError,
+                isDisconnected: this.isDisconnected,
+                isPositionUncertain: this.isPositionUncertain,
+                hasPower: this.hasPower,
+            });
+        },
+
+        mountStatusClass() {
+            return AppLogic.mountStatusClass({
+                isError: this.isError,
+                isDisconnected: this.isDisconnected,
+                isPositionUncertain: this.isPositionUncertain,
+            });
+        },
+    };
+}
+
+/* Browser: expose a global; node:test: CommonJS export (mirrors app-logic.js). */
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = mountTab;
+} else {
+    globalThis.mountTab = mountTab;
+}
+
+'use strict';
+
+/* Settings tab: location/guide-rate drafts and persistence, the "set current position as"
+ * reference/limit controls, and their admission predicates. The drafts are initialized and
+ * kept in sync with the shared server settings by app.js's fetchStatus. */
+function settingsTab() {
+    const app = () => window.go.ui.App;
+
+    return {
+        settingsDraft: {lat: 0, lon: 0, elevation: 0},
+        settingsDirty: false,
+        guideDraft: {ra: 0, dec: 0},
+        guideDirty: false,
+
+        setStow() {
+            this.run(app().SetStow());
+        },
+
+        setLimit(action) {
+            this.run(app().SetLimit(action));
+        },
+
+        /* Read and validate the location draft; null when invalid. */
+        locationDraft() {
+            return AppLogic.parseLocation(this.settingsDraft);
+        },
+
+        updateSettings() {
+            const loc = this.locationDraft();
+            if (!loc) return;
+            this.run(
+                app().SetLocation(loc.lat, loc.lon, loc.elev)
+                    .then(() => { this.settingsDirty = false; })
+            );
+        },
+
+        /* Read and validate the guide-rate draft (sidereal fractions); null when invalid. */
+        guideRateDraft() {
+            return AppLogic.parseGuideRates(this.guideDraft);
+        },
+
+        updateGuideRates() {
+            const g = this.guideRateDraft();
+            if (!g) return;
+            this.run(
+                app().SetGuideRates(g.ra, g.dec)
+                    .then(() => { this.guideDirty = false; })
+            );
         },
 
         setHomeDisabled() {
@@ -2683,6 +2302,57 @@ function mountApp() {
         limitsDisabled() {
             return AppLogic.limitsDisabled(this.flags);
         },
+    };
+}
+
+/* Browser: expose a global; node:test: CommonJS export (mirrors app-logic.js). */
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = settingsTab;
+} else {
+    globalThis.settingsTab = settingsTab;
+}
+
+'use strict';
+
+/* Focuser tab: focuser motor controls and the focuser/EAF status presentation. The EAF
+ * snapshot (eaf) is shared state owned by app.js; this mixin reads it and holds only the
+ * focus-step input. */
+function focuserTab() {
+    const app = () => window.go.ui.App;
+
+    return {
+        focusStep: 100,
+
+        focusMoveDisabled() {
+            return AppLogic.focusMoveDisabled(this.eaf);
+        },
+
+        focusEnableDisabled() {
+            return AppLogic.focusEnableDisabled(this.eaf);
+        },
+
+        focusMove(dir) {
+            const step = Math.max(1, Math.round(this.focusStep || 100));
+            this.run(app().FocusMove(dir * step));
+        },
+
+        focusStop() {
+            this.run(app().FocusStop());
+        },
+
+        focusToggleEnabled() {
+            this.run(app().FocusSetEnabled(!this.eaf.focuser.enabled));
+        },
+
+        focuserHeaderState() {
+            return AppLogic.focuserHeaderState(this.eaf);
+        },
+
+        /* The reference is re-established by ENABLE, which is offered only from
+         * the voluntary-disabled state (see AppLogic.focusReferenceMissing). */
+        focusReferenceMissing() {
+            return AppLogic.focusReferenceMissing(this.eaf);
+        },
 
         eafStatusText() {
             return AppLogic.eafStatusText(this.eaf);
@@ -2691,13 +2361,102 @@ function mountApp() {
         eafStatusClass() {
             return AppLogic.eafStatusClass(this.eaf);
         },
+    };
+}
 
+/* Browser: expose a global; node:test: CommonJS export (mirrors app-logic.js). */
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = focuserTab;
+} else {
+    globalThis.focuserTab = focuserTab;
+}
+
+'use strict';
+
+/* Fan tab: fan mode/speed controls. Fan state lives in the shared EAF snapshot (eaf.fan);
+ * this mixin holds only the command handlers. */
+function fanTab() {
+    const app = () => window.go.ui.App;
+
+    return {
+        fanSetMode(mode) {
+            this.run(app().FanSetMode(mode));
+        },
+
+        fanSetSpeed(pct) {
+            const v = Math.max(1, Math.min(100, Math.round(pct)));
+            this.run(app().FanSetSpeed(v));
+        },
+    };
+}
+
+/* Browser: expose a global; node:test: CommonJS export (mirrors app-logic.js). */
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = fanTab;
+} else {
+    globalThis.fanTab = fanTab;
+}
+
+'use strict';
+
+/* Environment tab: ambient/humidity/vibration sensor availability and error presentation.
+ * Reads the shared EAF snapshot (eaf); holds no local state. */
+function environmentTab() {
+    return {
         sensorOk(key) {
             return AppLogic.sensorOk(this.eaf, key);
         },
 
         sensorError() {
             return AppLogic.sensorError(this.eaf);
+        },
+    };
+}
+
+/* Browser: expose a global; node:test: CommonJS export (mirrors app-logic.js). */
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = environmentTab;
+} else {
+    globalThis.environmentTab = environmentTab;
+}
+
+'use strict';
+
+/* Statistics tab: vibration and temperature charts (inline SVG, no library) and the mount
+ * movement strip. Holds the chart histories and hover state, and the fetchers that feed only
+ * this tab. A factory returns fresh state per component instance. */
+function statisticsTab() {
+    const app = () => window.go.ui.App;
+
+    return {
+        vibHistory: { samples: [], stats: {} },
+        moveHistory: { intervals: [] },
+        tempHistory: { samples: [] },
+        vibHover: null,
+        tempHover: null,
+
+        /* --- Vibration history --- */
+        fetchVibrationHistory() {
+            app().VibrationHistory().then(j => {
+                if (j) this.vibHistory = j;
+            }).catch(() => {
+            });
+        },
+
+        /* --- Temperature history --- */
+        fetchTemperatureHistory() {
+            app().TemperatureHistory().then(j => {
+                if (j) this.tempHistory = j;
+            }).catch(() => {
+            });
+        },
+
+        /* --- Mount movement history (chart overlay) --- */
+        fetchMovementHistory() {
+            app().MovementHistory().then(j => {
+                if (j) this.moveHistory = j;
+            }).catch(() => {
+            });
         },
 
         /* --- Vibration chart (inline SVG, no library) --- */
@@ -2840,6 +2599,397 @@ function mountApp() {
             const f = this.tempHover.eaf_c != null ? this.tempHover.eaf_c.toFixed(1) + '°' : '—';
             return `${t} · Ambient ${a} · Mirror ${m} · Focuser ${f}`;
         },
+    };
+}
+
+/* Browser: expose a global; node:test: CommonJS export (mirrors app-logic.js). */
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = statisticsTab;
+} else {
+    globalThis.statisticsTab = statisticsTab;
+}
+
+'use strict';
+
+/* Tools tab: "Slew to Coordinates" — coordinate GOTO, the bright-star selector and the
+ * Send-to-N.I.N.A. action. All of it is independent of the mount connection, so this tab
+ * stays available whenever the app runs. */
+function toolsTab() {
+    const app = () => window.go.ui.App;
+
+    return {
+        slewTarget: {ra: '', dec: ''},
+        brightStars: [],          // AST06 focusing-target recommendations
+        selectedStar: '',
+        selectedStarJ2000: null,  // { ra, dec } J2000 degrees of the selected star
+        nina: { instances: [], selected: '', busy: false, lastError: '' },
+
+        doSlewToCoordinates() {
+            const raHours = AppLogic.parseRA(this.slewTarget.ra);
+            const decDeg = AppLogic.parseDEC(this.slewTarget.dec);
+            if (raHours == null || decDeg == null) return;
+            // Normalize both fields before slewing (same rules as blur).
+            this.normalizeSlewField('ra');
+            this.normalizeSlewField('dec');
+            this.run(app().SlewTo(raHours, decDeg));
+        },
+
+        /* SLEW is disabled while either coordinate field is invalid (or on error). */
+        slewCoordValid() {
+            return AppLogic.parseRA(this.slewTarget.ra) != null
+                && AppLogic.parseDEC(this.slewTarget.dec) != null;
+        },
+
+        /* Normalize a valid sexagesimal field to colon-separated notation on blur;
+         * decimal and invalid input are left as typed. */
+        normalizeSlewField(field) {
+            const normalize = field === 'ra' ? AppLogic.normalizeRA : AppLogic.normalizeDEC;
+            const norm = normalize(this.slewTarget[field]);
+            if (norm != null) this.slewTarget[field] = norm;
+        },
+
+        /* Populate the RA/DEC inputs from the selected bright star. Selecting a
+         * star only fills coordinates; motion stays with the SLEW button. The
+         * star's J2000 coordinates are captured for the Send-to-NINA action. */
+        selectStar() {
+            const s = this.brightStars.find(x => x.name === this.selectedStar);
+            if (s) {
+                this.slewTarget.ra = s.ra;
+                this.slewTarget.dec = s.dec;
+                this.selectedStarJ2000 = { ra: s.ra_j2000_deg, dec: s.dec_j2000_deg };
+            } else {
+                this.selectedStarJ2000 = null;
+            }
+        },
+
+        /* Load the AST06 bright-star recommendations. Refreshing the list never
+         * touches slewTarget or selectedStar, so manual coordinates are preserved. */
+        fetchBrightStars() {
+            app().BrightStars().then(list => {
+                this.brightStars = list || [];
+            }).catch(() => {
+                this.brightStars = [];
+            });
+        },
+
+        /* --- NINA framing send (NINA01) --- */
+        /* Discover local N.I.N.A. instances on demand. Never background-polled;
+         * the refresh control calls this even when the Send action is disabled. */
+        fetchNina() {
+            app().NinaDiscover().then(list => {
+                this.nina.instances = list || [];
+                if (this.nina.selected && !this.nina.instances.some(i => i.endpoint === this.nina.selected)) {
+                    this.nina.selected = '';
+                }
+            }).catch(() => {
+                this.nina.instances = [];
+            });
+        },
+
+        ninaTarget() {
+            return AppLogic.ninaTarget(this.nina.instances, this.nina.selected, this.selectedStarJ2000 != null);
+        },
+
+        ninaInstanceLabel(inst, all) {
+            return AppLogic.ninaInstanceLabel(inst, all);
+        },
+
+        sendToNinaDisabled() {
+            return this.nina.busy || !this.ninaTarget().endpoint;
+        },
+
+        /* Send the selected star's J2000 coordinates to the chosen instance's
+         * Framing Assistant. The destination identity and coordinates are
+         * captured before the async discovery, then re-verified against the
+         * fresh list, so a selection change mid-flight or an endpoint reused by
+         * a different instance can never redirect the send. This never moves the
+         * mount, syncs or plate-solves. */
+        sendToNina() {
+            const target = this.ninaTarget();
+            const star = this.selectedStarJ2000;
+            if (!target.endpoint || !star) return;
+
+            const chosen = this.nina.instances.find(i => i.endpoint === target.endpoint);
+            const endpoint = target.endpoint;
+            const cameraName = chosen ? chosen.camera_name : '';
+            const profileName = chosen ? chosen.profile_name : '';
+            const raDeg = star.ra;
+            const decDeg = star.dec;
+
+            this.nina.busy = true;
+            this.nina.lastError = '';
+
+            app().NinaDiscover().then(list => {
+                this.nina.instances = list || [];
+                const fresh = this.nina.instances.find(i => i.endpoint === endpoint);
+                if (!fresh) {
+                    this.nina.lastError = 'N.I.N.A. instance no longer available';
+                    return;
+                }
+                if (fresh.camera_name !== cameraName || fresh.profile_name !== profileName) {
+                    this.nina.lastError = 'N.I.N.A. instance changed — send aborted';
+                    return;
+                }
+                return app().NinaSendFraming(endpoint, raDeg, decDeg);
+            }).then(() => { this.nina.busy = false; })
+              .catch(err => {
+                  this.nina.busy = false;
+                  this.nina.lastError = err ? String(err) : 'Send failed';
+              });
+        },
+
+        gotoDisabled() {
+            return AppLogic.gotoDisabled(this.flags, this.slewCoordValid());
+        },
+    };
+}
+
+/* Browser: expose a global; node:test: CommonJS export (mirrors app-logic.js). */
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = toolsTab;
+} else {
+    globalThis.toolsTab = toolsTab;
+}
+
+'use strict';
+
+/* Default (unavailable) MOUNT v6 motion telemetry. The authoritative status
+ * replaces it; a failed acquisition falls back to it so stale telemetry is never
+ * retained. A fresh object per call avoids shared mutable state across instances. */
+function defaultMotion() {
+    return {selected_policy: '', active_config: '', ra_limited_dps: 0, dec_limited_dps: 0, ra_exec_dps: 0, dec_exec_dps: 0};
+}
+
+/* Resolve one tab mixin. The browser build inlines each tab file before this one and exposes
+ * it as a global (globalThis.<name>Tab); under node:test each is a CommonJS module. */
+function tabMixin(name) {
+    if (typeof module !== 'undefined' && module.exports) {
+        return require('./tabs/' + name + '.js');
+    }
+    return globalThis[name + 'Tab'];
+}
+
+const createMountTab = tabMixin('mount');
+const createSettingsTab = tabMixin('settings');
+const createFocuserTab = tabMixin('focuser');
+const createFanTab = tabMixin('fan');
+const createEnvironmentTab = tabMixin('environment');
+const createStatisticsTab = tabMixin('statistics');
+const createToolsTab = tabMixin('tools');
+
+function mountApp() {
+    // Wails exposes the Go App binding at window.go.<package>.<Struct>.
+    const app = () => window.go.ui.App;
+
+    /* Shared shell: reactive device/status state, device connections, status polling and tab
+     * navigation. Tab-specific handlers and local UI state live in the tab mixins merged
+     * below, so the whole object is a single Alpine component with one source of truth. */
+    const shared = {
+        tab: null,
+        status: {ra: '--:--:--', dec: '--:--:--'},
+        mountName: '',
+        lst: '--:--:--',
+        pierSide: '--',
+        isError: false,
+        isDisconnected: false,
+        isPositionUncertain: false,
+        mountState: '--',
+        flags: {},
+        mountConnected: false,
+        hasPower: true,
+        debug: {},
+        // MOUNT v6 Fine/High motion telemetry (Status.Motion) and the effective
+        // mechanical capabilities (Status.Capabilities), both read-only firmware
+        // observations refreshed through the existing status poll.
+        motion: defaultMotion(),
+        caps: {},
+        serverSettings: {lat: 0, lon: 0, elevation: 0, guide_rate_ra: 0, guide_rate_dec: 0},
+        mountTime: '--',
+        serverTracking: 'none',
+        isParked: false,
+        isHome: false,
+        operationId: 0,
+        eaf: {detected: false, power: false, health: 'unknown',
+              focuser: {counter_steps: 0, counter_valid: true, state: 'ready', is_moving: false, enabled: true, driver_ok: true},
+              fan: {mode: 'off', power: false, speed: 0, rpm: null},
+              mirror: {error: null, mirror_c: null},
+              environment: {error: null, ambient_c: null, humidity_pct: null, dew_point_c: null},
+              vibration: {error: null, rms_total: null, accel_peak_total: null, vel_rms_total: null, vel_peak_total: null, iso_zone: null},
+              orientation: {error: null, pitch_deg: null, roll_deg: null, ax_g: null, ay_g: null, az_g: null}},
+        mountMoving: false,
+        pendingDisconnect: null,  // { device, label } while a disconnect confirmation is open
+
+        /* Run a binding promise and refresh status. */
+        run(promise) {
+            return promise
+                .then(() => this.fetchStatus())
+                .then(() => this.fetchEAFStatus())
+                .catch(() => {});
+        },
+
+        fetchStatus() {
+            app().Status().then(j => {
+                const hdr = AppLogic.statusHeader(j);
+                this.status = {ra: hdr.ra, dec: hdr.dec};
+                this.mountName = j.name || '';
+                this.lst = hdr.lst;
+                this.pierSide = j.pier_side || '--';
+                this.mountTime = j.time || '--';
+                this.serverTracking = j.tracking || 'none';
+                const flags = AppLogic.statusFlags(j);
+                this.mountState = j.status || '--';
+                this.flags = flags;
+                this.isParked = flags.isParked;
+                this.isHome = j.is_home === true;
+                this.operationId = j.operation_id || 0;
+                this.isError = flags.isError;
+                this.isDisconnected = flags.isDisconnected;
+                this.isPositionUncertain = flags.isPositionUncertain;
+                this.mountConnected = flags.mountConnected;
+                this.hasPower = flags.hasPower;
+                // "slewing" only: the mount reports a nonzero speed while
+                // sidereal tracking, which is not a movement event.
+                this.mountMoving = flags.mountMoving;
+                this.debug = j.debug || {};
+                this.motion = j.motion || defaultMotion();
+                this.caps = j.capabilities || {};
+
+                const s = j.settings;
+                if (s) {
+                    this.serverSettings = {
+                        lat: s.lat != null ? s.lat : 0,
+                        lon: s.lon != null ? s.lon : 0,
+                        elevation: s.elevation != null ? s.elevation : 0,
+                        guide_rate_ra: s.guide_rate_ra != null ? s.guide_rate_ra : 0,
+                        guide_rate_dec: s.guide_rate_dec != null ? s.guide_rate_dec : 0,
+                    };
+                    // Only overwrite the draft when the user is not editing.
+                    // settingsDraft/guideDraft live in the settings mixin.
+                    if (!this.settingsDirty) {
+                        this.settingsDraft = {
+                            lat: this.serverSettings.lat,
+                            lon: this.serverSettings.lon,
+                            elevation: this.serverSettings.elevation,
+                        };
+                    }
+                    if (!this.guideDirty) {
+                        this.guideDraft = {
+                            ra: this.serverSettings.guide_rate_ra,
+                            dec: this.serverSettings.guide_rate_dec,
+                        };
+                    }
+                }
+
+                // selectedTracking/trackingOptions live in the mount mixin.
+                if (this.selectedTracking === null) {
+                    const idx = this.trackingOptions.indexOf(j.tracking);
+                    this.selectedTracking = idx >= 0 ? idx : 0;
+                }
+                this.normalizeTab();
+            }).catch(() => {
+                // A failed status acquisition must not retain stale motion telemetry:
+                // reset to the unavailable defaults (mirrors fetchEAFStatus clearing
+                // detection). The policy selector is disabled until a valid policy
+                // is observed again.
+                this.motion = defaultMotion();
+            });
+        },
+
+        /* --- Focuser (EAF: focuser + fan) --- */
+        fetchEAFStatus() {
+            app().EAFStatus().then(j => {
+                if (j) this.eaf = j;
+                this.normalizeTab();
+            }).catch(() => {
+                // A failed acquisition must not leave a stale snapshot looking
+                // operational: mark the focuser undetected until the next poll.
+                this.eaf.detected = false;
+                this.normalizeTab();
+            });
+        },
+
+        /* Header chips toggle the connection: connect when down (immediate),
+         * disconnect when up (requires confirmation identifying the device, UI01). */
+        toggleMount() {
+            if (this.mountConnected) {
+                this.confirmDisconnect('mount', 'Mount');
+            } else {
+                this.run(app().ConnectMount());
+            }
+        },
+        toggleEAF() {
+            if (this.eaf.detected) {
+                this.confirmDisconnect('eaf', 'EAF');
+            } else {
+                this.run(app().ConnectEAF());
+            }
+        },
+        toggleFan() {
+            if (this.eaf.fan_detected) {
+                this.confirmDisconnect('fan', 'Fan');
+            } else {
+                this.run(app().ConnectFan());
+            }
+        },
+        toggleAmb() {
+            if (this.eaf.amb_detected) {
+                this.confirmDisconnect('amb', 'AMB');
+            } else {
+                this.run(app().ConnectAmb());
+            }
+        },
+
+        /* Open the disconnect confirmation for a device. */
+        confirmDisconnect(device, label) {
+            this.pendingDisconnect = { device, label };
+        },
+
+        /* Dismiss the confirmation without disconnecting (safe default). */
+        cancelDisconnect() {
+            this.pendingDisconnect = null;
+        },
+
+        /* Confirm the pending disconnect. */
+        doDisconnect() {
+            const p = this.pendingDisconnect;
+            this.pendingDisconnect = null;
+            if (!p) return;
+            switch (p.device) {
+                case 'mount':
+                    this.run(app().DisconnectMount());
+                    break;
+                case 'eaf':
+                    this.run(app().DisconnectEAF());
+                    break;
+                case 'fan':
+                    this.run(app().DisconnectFan());
+                    break;
+                case 'amb':
+                    this.run(app().DisconnectAmb());
+                    break;
+            }
+        },
+
+        /* Render a sensor reading with fixed decimals, or "—" when absent (null). */
+        fmt(v, digits, suffix) {
+            return AppLogic.fmt(v, digits, suffix);
+        },
+
+        /* Move to the first visible tab when the active one's device disconnects.
+         * Statistics is available when any of the three accessory devices is
+         * connected (its temperature chart aggregates all three); the vibration
+         * chart inside it remains gated on AMB. Tools is always visible, so the
+         * list is never empty. */
+        normalizeTab() {
+            const visible = [];
+            if (this.mountConnected) visible.push('principal', 'settings');
+            if (this.eaf.detected) visible.push('enfoque');
+            if (this.eaf.fan_detected) visible.push('fan');
+            if (this.eaf.amb_detected) visible.push('ambiente');
+            if (this.eaf.detected || this.eaf.fan_detected || this.eaf.amb_detected) visible.push('vibraciones');
+            visible.push('tools');
+            if (!visible.includes(this.tab)) this.tab = visible[0];
+        },
 
         init() {
             this.fetchStatus();
@@ -2851,8 +3001,19 @@ function mountApp() {
             this.fetchBrightStars();
             this.fetchNina();
             setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); }, 1000);
-        }
-    }
+        },
+    };
+
+    return Object.assign(
+        shared,
+        createMountTab(),
+        createSettingsTab(),
+        createFocuserTab(),
+        createFanTab(),
+        createEnvironmentTab(),
+        createStatisticsTab(),
+        createToolsTab(),
+    );
 }
 
 /* CommonJS export for the node:test harness. In the browser build `module` is undefined, so

@@ -1,0 +1,48 @@
+    <!-- ═══ Header ═══ -->
+    <header class="header">
+      <div class="header-top">
+        <span class="brand">Mount Panel</span>
+        <div class="conn-status">
+          <button class="conn-chip" :class="mountConnected ? 'conn-on' : 'conn-off'"
+            :title="mountConnected ? 'Disconnect mount' : 'Connect mount'"
+            @click="toggleMount()">
+            <i></i>Mount
+          </button>
+          <button class="conn-chip" :class="eaf.detected ? 'conn-on' : 'conn-off'"
+            :title="eaf.detected ? 'Disconnect EAF' : 'Connect EAF'"
+            @click="toggleEAF()">
+            <i></i>EAF
+          </button>
+          <button class="conn-chip" :class="eaf.fan_detected ? 'conn-on' : 'conn-off'"
+            :title="eaf.fan_detected ? 'Disconnect fan' : 'Connect fan'"
+            @click="toggleFan()">
+            <i></i>Fan
+          </button>
+          <button class="conn-chip" :class="eaf.amb_detected ? 'conn-on' : 'conn-off'"
+            :title="eaf.amb_detected ? 'Disconnect AMB' : 'Connect AMB'"
+            @click="toggleAmb()">
+            <i></i>AMB
+          </button>
+        </div>
+      </div>
+      <div class="header-coords">
+        <span><i>RA</i><b x-text="status.ra"></b></span>
+        <span><i>DEC</i><b x-text="status.dec"></b></span>
+        <span><i>LST</i><b x-text="lst"></b></span>
+      </div>
+      <div class="header-info">
+        <span>Tracking <b x-text="serverTracking"></b></span>
+        <span>State <b x-text="mountState"></b></span>
+        <span>Power <b x-text="hasPower ? 'ON' : 'OFF'" :class="{ 'power-off': !hasPower }"></b></span>
+        <span>Pier <b x-text="pierSide"></b></span>
+        <span>Lat <b x-text="serverSettings.lat"></b></span>
+        <span>Lon <b x-text="serverSettings.lon"></b></span>
+        <span>Elev <b x-text="serverSettings.elevation"></b>m</span>
+      </div>
+      <div class="header-info">
+        <span>Temperature <b x-text="fmt(eaf.environment.ambient_c, 1, '°C')"></b></span>
+        <span>Focuser <b x-text="focuserHeaderState()"></b></span>
+        <span>Fan <b x-text="eaf.fan_detected ? (eaf.fan.speed + '%') : '—'"></b></span>
+        <span>Vibration <b x-text="fmt(eaf.vibration.vel_rms_total, 2, ' mm/s')"></b></span>
+      </div>
+    </header>

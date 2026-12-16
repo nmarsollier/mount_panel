@@ -1,0 +1,47 @@
+    <!-- ═══ Tools ═══ -->
+    <section class="tab-content" x-show="tab === 'tools'">
+
+      <div class="panel">
+        <div class="panel-header"><strong>Slew to Coordinates</strong></div>
+        <div class="coord-row">
+          <label>RA</label>
+          <input type="text" placeholder="HH:MM:SS" x-model="slewTarget.ra"
+            @blur="normalizeSlewField('ra')"
+            title="RA hours — sexagesimal HH:MM[:SS] or decimal hours">
+          <label>DEC</label>
+          <input type="text" placeholder="±DD:MM:SS" x-model="slewTarget.dec"
+            @blur="normalizeSlewField('dec')"
+            title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
+          <button class="primary" @click="doSlewToCoordinates()"
+            :disabled="gotoDisabled()">SLEW</button>
+        </div>
+        <div class="star-row">
+          <label>Star</label>
+          <select x-model="selectedStar" @change="selectStar()" @click="fetchBrightStars()">
+            <option value="">Select a bright star</option>
+            <template x-for="s in brightStars" :key="s.name">
+              <option :value="s.name"
+                x-text="s.name + ' — Alt ' + Math.round(s.alt) + '° — ' + s.side"></option>
+            </template>
+          </select>
+        </div>
+        <div class="star-row">
+          <label>NINA</label>
+          <select x-show="nina.instances.length > 1" x-model="nina.selected">
+            <option value="" disabled>Select destination camera</option>
+            <template x-for="i in nina.instances" :key="i.endpoint">
+              <option :value="i.endpoint" x-text="ninaInstanceLabel(i, nina.instances)"></option>
+            </template>
+          </select>
+          <span class="grow" x-show="nina.instances.length === 1"
+            x-text="ninaInstanceLabel(nina.instances[0], nina.instances)"></span>
+          <span class="grow hint" x-show="nina.instances.length === 0">No N.I.N.A. detected. Check Advanced API plugin.</span>
+          <button class="primary" @click="sendToNina()" :disabled="sendToNinaDisabled()">SEND</button>
+          <button @click="fetchNina()" title="Refresh N.I.N.A. instances">↻</button>
+        </div>
+        <div class="star-row" x-show="nina.lastError">
+          <span class="sensor-error grow" x-text="nina.lastError"></span>
+        </div>
+      </div>
+
+    </section>

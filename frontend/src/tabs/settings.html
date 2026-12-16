@@ -1,0 +1,94 @@
+    <!-- ═══ Settings ═══ -->
+    <section class="tab-content" x-show="tab === 'settings'">
+
+      <div class="panel">
+        <div class="panel-header"><strong>Capabilities</strong></div>
+        <div class="debug-grid">
+          <div class="debug-group">
+            <div class="debug-label">Velocity</div>
+            <div class="debug-row"><span>Fine</span> <span x-text="fmt(caps.fine_velocity_dps, 3, ' °/s')"></span></div>
+            <div class="debug-row"><span>High</span> <span x-text="fmt(caps.high_velocity_dps, 3, ' °/s')"></span></div>
+          </div>
+          <div class="debug-group">
+            <div class="debug-label">Resolution</div>
+            <div class="debug-row"><span>Fine</span> <span x-text="fmt(caps.fine_resolution_arcsec, 4, '″')"></span></div>
+            <div class="debug-row"><span>High</span> <span x-text="fmt(caps.high_resolution_arcsec, 4, '″')"></span></div>
+          </div>
+          <div class="debug-group">
+            <div class="debug-label">Acceleration</div>
+            <div class="debug-row"><span>Accel</span> <span x-text="fmt(caps.accel_dps2, 2, ' °/s²')"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><strong>Debug</strong></div>
+        <div class="debug-grid">
+          <div class="debug-group">
+            <div class="debug-label">RA Axis</div>
+            <div class="debug-row"><span>Angle</span> <span x-text="debug.ra_axis_deg?.toFixed(4) + '°'"></span></div>
+            <div class="debug-row"><span>Speed</span> <span x-text="debug.ra_speed?.toFixed(6) + ' °/s'"></span></div>
+            <div class="debug-row"><span>Limited</span> <span x-text="fmt(motion.ra_limited_dps, 6, ' °/s')"></span></div>
+            <div class="debug-row"><span>Executed</span> <span x-text="fmt(motion.ra_exec_dps, 6, ' °/s')"></span></div>
+          </div>
+          <div class="debug-group">
+            <div class="debug-label">DEC Axis</div>
+            <div class="debug-row"><span>Angle</span> <span x-text="debug.dec_axis_deg?.toFixed(4) + '°'"></span></div>
+            <div class="debug-row"><span>Speed</span> <span x-text="debug.dec_speed?.toFixed(6) + ' °/s'"></span></div>
+            <div class="debug-row"><span>Limited</span> <span x-text="fmt(motion.dec_limited_dps, 6, ' °/s')"></span></div>
+            <div class="debug-row"><span>Executed</span> <span x-text="fmt(motion.dec_exec_dps, 6, ' °/s')"></span></div>
+          </div>
+          <div class="debug-group">
+            <div class="debug-label">Limits (°)</div>
+            <div class="debug-row"><span>RA</span> <span
+                x-text="'[' + debug.limits?.ra_min + ', ' + debug.limits?.ra_max + ']'"></span></div>
+            <div class="debug-row"><span>DEC</span> <span
+                x-text="'[' + debug.limits?.dec_min + ', ' + debug.limits?.dec_max + ']'"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><strong>Settings</strong></div>
+        <div class="settings-row">
+          <span class="settings-label">Date &amp; time</span>
+          <span class="settings-value" x-text="mountTime">--</span>
+        </div>
+        <div class="settings-row">
+          <span class="settings-label">Location</span>
+          <span class="settings-fields">
+            <input type="text" inputmode="decimal" placeholder="Lat" x-model.number="settingsDraft.lat"
+              @input="settingsDirty = true" class="settings-input" title="Latitude">
+            <input type="text" inputmode="decimal" placeholder="Lon" x-model.number="settingsDraft.lon"
+              @input="settingsDirty = true" class="settings-input" title="Longitude">
+            <input type="text" inputmode="numeric" placeholder="Elev" x-model.number="settingsDraft.elevation"
+              @input="settingsDirty = true" class="settings-input settings-input-short" title="Elevation (m)">
+          </span>
+          <button @click="updateSettings()">Update</button>
+        </div>
+        <div class="settings-row">
+          <span class="settings-label">Guide rate</span>
+          <span class="settings-fields">
+            <input type="text" inputmode="decimal" placeholder="RA" x-model.number="guideDraft.ra"
+              @input="guideDirty = true" class="settings-input settings-input-short" title="Guide rate RA (× sidereal)">
+            <input type="text" inputmode="decimal" placeholder="Dec" x-model.number="guideDraft.dec"
+              @input="guideDirty = true" class="settings-input settings-input-short" title="Guide rate DEC (× sidereal)">
+          </span>
+          <button @click="updateGuideRates()">Update</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><strong>Set current position as</strong></div>
+        <div class="row">
+          <button @click="setLimit('set_home')" :disabled="setHomeDisabled()">HOME</button>
+          <button @click="setStow()" :disabled="setStowDisabled()">STOW</button>
+          <button @click="setLimit('set_ra_left')" :disabled="limitsDisabled()">RA Left</button>
+          <button @click="setLimit('set_ra_right')" :disabled="limitsDisabled()">RA Right</button>
+          <button @click="setLimit('set_dec_left')" :disabled="limitsDisabled()">DEC Left</button>
+          <button @click="setLimit('set_dec_right')" :disabled="limitsDisabled()">DEC Right</button>
+          <button class="danger" @click="setLimit('clear_limits')" :disabled="limitsDisabled()">Clear</button>
+        </div>
+      </div>
+
+    </section>

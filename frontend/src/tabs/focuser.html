@@ -1,0 +1,50 @@
+    <!-- ═══ Focuser (EAF: focuser + fan) ═══ -->
+    <section class="tab-content" x-show="tab === 'enfoque'">
+
+      <div class="panel">
+        <div class="panel-header"><strong>Status</strong></div>
+        <div class="stack">
+          <div class="status" :class="eafStatusClass()" x-text="eafStatusText()"></div>
+          <div class="metric">
+            <span class="metric-label">Position</span>
+            <span class="metric-value" x-text="(eaf.detected && eaf.focuser.counter_valid) ? eaf.focuser.counter_steps : '—'"></span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Temperature</span>
+            <span class="metric-value" x-text="fmt(eaf.focuser.temp_c, 2, ' °C')"></span>
+          </div>
+          <span class="sensor-error" x-show="eaf.detected && eaf.focuser.sensor_fault">
+            Temperature sensor fault
+          </span>
+          <div class="status status-warn" x-show="focusReferenceMissing()">
+            No position reference — toggle ENABLE to re-establish the focuser's reference.
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><strong>Focuser</strong></div>
+        <div class="stack">
+          <div class="joy-layout">
+            <div class="joy-speed">
+              <label>Distance (steps)</label>
+              <input type="number" min="1" step="1" class="settings-input" x-model.number="focusStep">
+            </div>
+            <div class="axis-grid">
+              <div class="axis-row">
+                <button class="joy-btn" @click="focusMove(-1)" :disabled="focusMoveDisabled()" title="Focus −">◀</button>
+                <span class="axis-label">Focus</span>
+                <button class="joy-btn" @click="focusMove(1)" :disabled="focusMoveDisabled()" title="Focus +">▶</button>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <button class="danger" @click="focusStop()"
+              :disabled="!eaf.detected || !eaf.focuser.is_moving">STOP</button>
+            <button @click="focusToggleEnabled()" :disabled="focusEnableDisabled()"
+              x-text="eaf.focuser.enabled ? 'DISABLE' : 'ENABLE'"></button>
+          </div>
+        </div>
+      </div>
+
+    </section>
