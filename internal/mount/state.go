@@ -239,6 +239,18 @@ func (m *Mount) DestinationSideOfPier(raHours, decDeg float64) (int, error) {
 	return axis.PierSide, nil
 }
 
+// DestinationSideOfPierJ2000 predicts, without moving, which pier side a slew to
+// the given J2000 coordinates (RA hours, DEC degrees) would select, precessing to
+// mean-of-date first. It reuses the same planner as SlewTo, so the destination
+// side is determined by the full German geometry rather than inferred from hour
+// angle alone. A fork always returns pierUnknown; an unconfigured site or a
+// disconnected mount is refused.
+func (m *Mount) DestinationSideOfPierJ2000(raJ2000Hours, decJ2000Deg float64) (int, error) {
+	astro := m.captureAstro()
+	raMD, decMD := precessJ2000ToDate(raJ2000Hours, decJ2000Deg, 0, 0, astro.site.unixSec)
+	return m.DestinationSideOfPier(raMD, decMD)
+}
+
 // Slewing reports whether a finite slew is in progress.
 func (m *Mount) Slewing() (bool, error) {
 	s, err := m.state(alpacaFreshness)

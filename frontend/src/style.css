@@ -581,6 +581,96 @@ button:disabled {
     min-width: 0;
 }
 
+/* ═══ Dual Scope Alignment (NINA02) ═══ */
+
+.ds-layout {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ds-side {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.ds-side label,
+.ds-col label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-dim);
+}
+
+.ds-side select {
+    width: 100%;
+}
+
+.ds-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ds-actions button {
+    width: 42px;
+    height: 34px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.ds-coords {
+    display: flex;
+    gap: 12px;
+    margin-top: 8px;
+}
+
+.ds-col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ds-col input,
+.ds-col .ds-readonly {
+    width: 100%;
+    box-sizing: border-box;
+    font-variant-numeric: tabular-nums;
+}
+
+.ds-col .ds-readonly {
+    padding: 7px 12px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 13px;
+    min-height: 18px;
+}
+
+/* Object search: input + button occupy ~50% of the row, leaving the rest for the
+ * inline error message. */
+.ds-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 1 50%;
+    min-width: 0;
+}
+
+.ds-search input {
+    flex: 1;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+}
+
 /* ═══ Settings ═══ */
 
 .settings-row {

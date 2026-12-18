@@ -4,10 +4,12 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
 	"github.com/nmarsollier/mount_panel/internal/amb"
+	"github.com/nmarsollier/mount_panel/internal/dual_scope"
 	"github.com/nmarsollier/mount_panel/internal/eaf"
 	"github.com/nmarsollier/mount_panel/internal/fan"
 	"github.com/nmarsollier/mount_panel/internal/mount"
@@ -46,6 +48,85 @@ func (a *App) NinaDiscover() []nina.Instance {
 // degrees) to the Framing Assistant of the instance at endpoint.
 func (a *App) NinaSendFraming(endpoint string, raDeg, decDeg float64) error {
 	return nina.SetCoordinates(context.Background(), endpoint, raDeg, decDeg)
+}
+
+// DualScopeCalibrate captures and plate-solves the two selected N.I.N.A. instances
+// and returns the optical alignment. It re-verifies the endpoints against a fresh
+// discovery and never issues mount motion or sync.
+func (a *App) DualScopeCalibrate(mainEndpoint, guideEndpoint string) (dual_scope.Calibration, error) {
+	instances := nina.Discover(context.Background())
+	main, ok := findNina(instances, mainEndpoint)
+	if !ok {
+		return dual_scope.Calibration{}, fmt.Errorf("main telescope instance not found")
+	}
+	guide, ok := findNina(instances, guideEndpoint)
+	if !ok {
+		return dual_scope.Calibration{}, fmt.Errorf("guidescope instance not found")
+	}
+	if main.Endpoint == guide.Endpoint {
+		return dual_scope.Calibration{}, fmt.Errorf("main and guidescope must be distinct instances")
+	}
+	return dual_scope.Calibrate(context.Background(), main, guide)
+}
+
+// DualScopeConfig returns the single saved dual-scope calibration. It returns
+// (nil, nil) when none is saved yet, and (nil, err) when the saved configuration
+// is incomplete or invalid (the error is surfaced to the operator).
+func (a *App) DualScopeConfig() (*dual_scope.Calibration, error) {
+	cal, ok, err := dual_scope.Load()
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, nil
+	}
+	return &cal, nil
+}
+
+// DualScopeSaveConfig persists the single dual-scope calibration, overwriting any
+// existing configuration.
+func (a *App) DualScopeSaveConfig(cal dual_scope.Calibration) error {
+	return dual_scope.Save(cal)
+}
+
+// ResolveObject resolves an object name to J2000 coordinates from the embedded
+// OpenNGC catalog.
+func (a *App) ResolveObject(query string) (dual_scope.Object, error) {
+	return dual_scope.Resolve(query)
+}
+
+// DualScopeAdjust computes the adjusted guidescope coordinates for a target using
+// the calibration and the destination-side flip determination.
+func (a *App) DualScopeAdjust(cal dual_scope.Calibration, raDeg, decDeg float64) (dual_scope.Adjustment, error) {
+	flipped, known := dualScopeFlip(cal, raDeg, decDeg)
+	adj, err := dual_scope.AdjustTarget(cal, raDeg, decDeg, flipped)
+	if err != nil {
+		return dual_scope.Adjustment{}, err
+	}
+	adj.FlipKnown = known
+	return adj, nil
+}
+
+// DualScopeSendAdjusted verifies the guidescope identity against the calibration
+// and sends the adjusted J2000 coordinates to its Framing Assistant. It uses the
+// caller's flip decision (matching the displayed adjustment) and refuses to send
+// when that determination is unknown, so it never silently discards an unknown
+// flip.
+func (a *App) DualScopeSendAdjusted(cal dual_scope.Calibration, guideEndpoint string, raDeg, decDeg float64, flipped bool, flipKnown bool) error {
+	if !flipKnown {
+		return fmt.Errorf("meridian side unknown — connect the mount to determine it before sending")
+	}
+	return dual_scope.SendAdjusted(context.Background(), cal, guideEndpoint, raDeg, decDeg, flipped)
+}
+
+// findNina returns the instance with the given endpoint, or not-found.
+func findNina(instances []nina.Instance, endpoint string) (nina.Instance, bool) {
+	for _, i := range instances {
+		if i.Endpoint == endpoint {
+			return i, true
+		}
+	}
+	return nina.Instance{}, false
 }
 
 // ConnectMount makes a single manual connection attempt to the mount.

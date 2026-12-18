@@ -73,6 +73,7 @@ initiative out of order.
 | ALP01 | Logical Alpaca device architecture (package rename + common-infrastructure independence + unified Switch) | CP0 design approved | **CLOSED — owner-accepted** (CP0–CP8 complete; Monturita CDC + Alpaca + NINA owner-confirmed; ConformU NOT RUN, deferred) |
 | STOW01 | Configurable storage position (mechanical stow) | — | **Completed — owner-accepted and closed** (CP0 approved; CP1 implemented and reviewed; CP2 physically validated and owner-accepted) — see [`analysis/STOW01_CP0_DESIGN.md`](analysis/STOW01_CP0_DESIGN.md) |
 | NINA01 | NINA Framing Assistant integration (send bright star; AST06 polar ordering) | — | Implemented — owner functionally validated; final closure pending owner test results — see [`analysis/NINA01_CP0_DESIGN.md`](analysis/NINA01_CP0_DESIGN.md) |
+| NINA02 | Dual Scope Alignment (calibrate main/guidescope optical offset; adjusted guidescope coordinates) | NINA01 (reuse `internal/nina`) | **Implementation + automated validation complete; physical validation pending** — see [`analysis/NINA02_CP0_DESIGN.md`](analysis/NINA02_CP0_DESIGN.md) |
 
 ## Pending Initiatives
 
@@ -340,6 +341,46 @@ star focusing → imaging) surfaces polar-proximate stars first.
   configuration or background polling.
 - No firmware, serial protocol, mount domain authority or Alpaca contract changes.
 - Revises the AST06 ordering contract (see [`analysis/AST06_DESIGN.md`](analysis/AST06_DESIGN.md) §3).
+
+## NINA02 — Dual Scope Alignment
+
+**Status:** **Implementation and automated validation complete; physical validation pending.** CP0
+approved; CP1/CP1.1 delivered, with the independent-review passes, the offline OpenNGC catalog, and the
+final source-level validation (including the N.I.N.A. mount identity-contract correction). Physical
+validation (CP2) is the owner's to perform; no physical acceptance is claimed. Design and source/API
+findings in [`analysis/NINA02_CP0_DESIGN.md`](analysis/NINA02_CP0_DESIGN.md); nothing committed.
+
+### Motivation
+
+Long-focal-length telescopes often cannot plate-solve reliably (too few stars in field). NINA02 uses a
+wide-field guidescope as a calibrated astrometric reference for the main telescope, without requiring
+perfect mechanical alignment between the two optical axes.
+
+### Functional scope
+
+- Select two distinct local N.I.N.A. Advanced API V2 instances (Main Telescope, Guidescope), identified
+  by camera/profile name — never by transient port — and independent of any mount_panel mount connection.
+- Calibrate the relative optical displacement from two simultaneous plate-solves (one per instrument),
+  using the plate solvers configured in the respective N.I.N.A. instances. Never issues mount SYNC /
+  slew / reslew / reference change.
+- Single-point instrument-frame transform in Go (main telescope's solved PositionAngle + local tangent
+  basis; RA wraparound, declination scaling, J2000, zero offset, flip). Valid for fixed-camera
+  equatorial mounts; the pier side is explicitly selected by the operator, not inferred from hour angle
+  (no multi-point flexure model).
+- Named calibration profiles persisted under the gateway config convention (`dual_scope.json`), keyed by
+  N.I.N.A. profile + camera identity (never transient port).
+- Object resolution by name/catalog designation via CDS Sesame (J2000).
+- Compute and send the adjusted J2000 guidescope coordinates (coordinates only, via the existing
+  `nina.SetCoordinates`) so the main telescope centres the chosen object; the operator runs Slew and
+  Center in N.I.N.A.
+
+### Architectural constraints
+
+- Reuses `internal/nina` (discovery, client, endpoint validation, `SetCoordinates`); adds a plate-solve
+  request (`CaptureSolve`) and a new `internal/dual_scope` domain (transform, resolver, profiles,
+  calibrate); additive `ui.App` bindings and a Tools-tab panel.
+- No firmware, serial protocol, mount domain authority or Alpaca contract change; no new plate-solving
+  engine, no automatic telescope movement, no guiding/imaging pipeline.
 
 ## Current checkpoint
 

@@ -590,6 +590,96 @@ button:disabled {
     min-width: 0;
 }
 
+/* ═══ Dual Scope Alignment (NINA02) ═══ */
+
+.ds-layout {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ds-side {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.ds-side label,
+.ds-col label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-dim);
+}
+
+.ds-side select {
+    width: 100%;
+}
+
+.ds-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ds-actions button {
+    width: 42px;
+    height: 34px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.ds-coords {
+    display: flex;
+    gap: 12px;
+    margin-top: 8px;
+}
+
+.ds-col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ds-col input,
+.ds-col .ds-readonly {
+    width: 100%;
+    box-sizing: border-box;
+    font-variant-numeric: tabular-nums;
+}
+
+.ds-col .ds-readonly {
+    padding: 7px 12px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 13px;
+    min-height: 18px;
+}
+
+/* Object search: input + button occupy ~50% of the row, leaving the rest for the
+ * inline error message. */
+.ds-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 1 50%;
+    min-width: 0;
+}
+
+.ds-search input {
+    flex: 1;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+}
+
 /* ═══ Settings ═══ */
 
 .settings-row {
@@ -1555,6 +1645,97 @@ input::placeholder {
         </div>
       </div>
 
+      <!-- ═══ Dual Scope Alignment (NINA02) ═══ -->
+      <div class="panel">
+        <div class="panel-header"><strong>Dual Scope Alignment</strong></div>
+
+        <div class="ds-layout">
+          <div class="ds-side">
+            <label>Main Telescope</label>
+            <select x-model="dualScope.main">
+              <option value="" disabled>Select N.I.N.A. instance</option>
+              <template x-for="i in nina.instances" :key="i.endpoint">
+                <option :value="i.endpoint" x-text="ninaInstanceLabel(i, nina.instances)"></option>
+              </template>
+            </select>
+          </div>
+          <div class="ds-actions">
+            <button class="primary" title="Calibrate — capture and plate-solve both scopes" aria-label="Calibrate"
+              @click="calibrateDualScope()" :disabled="dualScopeCalibrateDisabled()">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+                <path d="M21 3v5h-5" />
+                <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+                <path d="M8 16H3v5" />
+              </svg>
+            </button>
+            <button title="Save Configuration" aria-label="Save Configuration"
+              @click="saveDualScopeConfig()" :disabled="dualScope.busy || !dualScope.calibration">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+                <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
+                <path d="M7 3v4a1 1 0 0 0 1 1h7" />
+              </svg>
+            </button>
+          </div>
+          <div class="ds-side">
+            <label>Guidescope</label>
+            <select x-model="dualScope.guide">
+              <option value="" disabled>Select N.I.N.A. instance</option>
+              <template x-for="i in nina.instances" :key="i.endpoint">
+                <option :value="i.endpoint" x-text="ninaInstanceLabel(i, nina.instances)"></option>
+              </template>
+            </select>
+          </div>
+        </div>
+
+        <div class="star-row" x-show="dualScope.calibration">
+          <span class="grow"
+            x-text="'Offset ' + Math.round(dualScope.calibration.angular_offset_deg * 3600) + '″  ·  θ ' + fmt(dualScope.calibration.theta_m, 1, '°') + (dualScope.calibration.side_of_pier ? '  ·  ' + dualScope.calibration.side_of_pier : '')"></span>
+        </div>
+
+        <div class="star-row">
+          <label>Object</label>
+          <div class="ds-search">
+            <input type="text" x-model="dualScope.query" placeholder="M42, NGC 253, IC 434"
+              @input="dualScope.searchError = ''" @keyup.enter="searchDualScopeObject()">
+            <button @click="searchDualScopeObject()" :disabled="dualScope.busy || !dualScope.query.trim()">Search</button>
+          </div>
+          <span class="sensor-error grow" x-show="dualScope.searchError" x-text="dualScope.searchError"></span>
+        </div>
+
+        <div class="ds-coords">
+          <div class="ds-col">
+            <label>Original (J2000)</label>
+            <input type="text" placeholder="HH:MM:SS" x-model="dualScope.originalRA"
+              @input="computeDualScopeAdjustment()" @blur="normalizeDualScopeField('ra')"
+              title="RA hours — sexagesimal HH:MM[:SS] or decimal hours">
+            <input type="text" placeholder="±DD:MM:SS" x-model="dualScope.originalDec"
+              @input="computeDualScopeAdjustment()" @blur="normalizeDualScopeField('dec')"
+              title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
+          </div>
+          <div class="ds-col">
+            <label>Adjusted (J2000)</label>
+            <span class="ds-readonly" x-text="dualScope.adjustment ? fmtRA(dualScope.adjustment.adjusted_ra_deg) : '--:--:--'"></span>
+            <span class="ds-readonly" x-text="dualScope.adjustment ? fmtDec(dualScope.adjustment.adjusted_dec_deg) : '--:--:--'"></span>
+          </div>
+        </div>
+
+        <div class="star-row" x-show="dualScope.adjustment && !dualScope.adjustment.flip_known">
+          <span class="hint grow">Meridian side could not be determined — the correction assumes the calibration side.</span>
+        </div>
+
+        <div class="star-row">
+          <button class="primary" @click="sendAdjustedToGuidescope()" :disabled="dualScopeSendDisabled()">Send to Guidescope Framing Assistant</button>
+        </div>
+
+        <div class="star-row" x-show="dualScope.lastError">
+          <span class="sensor-error grow" x-text="dualScope.lastError"></span>
+        </div>
+      </div>
+
     </section>
 
         <!-- ═══ Disconnect confirmation (UI01) ═══ -->
@@ -2017,6 +2198,75 @@ function ninaInstanceLabel(inst, all) {
     return clash ? base + ' — ' + inst.endpoint : base;
 }
 
+/* ── Dual Scope Alignment (NINA02) ────────────────────────────────────
+ * Pure display/validation helpers for the Dual Scope panel. The transform,
+ * calibration, profile persistence and object resolution all live in Go; these
+ * only format values and decide what the UI offers. */
+
+/* Render J2000 RA in degrees as sexagesimal "HH:MM:SS.ss". Integer centiseconds
+ * of time with proper carry: seconds never reach 60.00 and hours never reach 24. */
+function formatRADegrees(deg) {
+    if (deg == null || isNaN(deg)) return '--:--:--';
+    let cs = Math.round(deg / 15 * 360000);
+    const h = Math.floor(cs / 360000); cs -= h * 360000;
+    const m = Math.floor(cs / 6000);   cs -= m * 6000;
+    const s = cs / 100;
+    return pad2(h % 24) + ':' + pad2(m) + ':' + s.toFixed(2).padStart(5, '0');
+}
+
+/* Render J2000 Dec in degrees as sexagesimal "±DD:MM:SS.ss" (same carry rules). */
+function formatDecDegrees(deg) {
+    if (deg == null || isNaN(deg)) return '--:--:--';
+    const sign = deg < 0 ? '-' : '+';
+    let cs = Math.round(Math.abs(deg) * 360000); // centi-arcseconds
+    const d = Math.floor(cs / 360000); cs -= d * 360000;
+    const m = Math.floor(cs / 6000);   cs -= m * 6000;
+    const s = cs / 100;
+    return sign + pad2(d) + ':' + pad2(m) + ':' + s.toFixed(2).padStart(5, '0');
+}
+
+function pad2(n) {
+    return String(n).padStart(2, '0');
+}
+
+/* Two dual-scope instance selections must both be present and distinct. */
+function distinctInstances(main, guide) {
+    return !!main && !!guide && main !== guide;
+}
+
+/* Mirror of the Go dual_scope identity match: the camera is the physical optical
+ * configuration and must match whenever both are known; the stable profile ID
+ * (else the profile name) must match too. */
+function instrumentMatches(instrument, instance) {
+    if (instrument.camera_name && instance.camera_name !== instrument.camera_name) {
+        return false;
+    }
+    if (instrument.profile_id) {
+        return instance.profile_id === instrument.profile_id;
+    }
+    return instrument.profile_name && instance.profile_name === instrument.profile_name;
+}
+
+/* Map a saved instrument identity to a uniquely-matching discovered instance's
+ * endpoint, or null when there is no match or the match is ambiguous. */
+function dualScopeRestore(mainInstrument, guideInstrument, instances) {
+    const resolve = (instrument) => {
+        if (!instrument) return null;
+        const hits = (instances || []).filter(i => instrumentMatches(instrument, i));
+        return hits.length === 1 ? hits[0].endpoint : null;
+    };
+    return { main: resolve(mainInstrument), guide: resolve(guideInstrument) };
+}
+
+/* Map an object-search error to a concise, user-facing message. */
+function dualScopeSearchError(err) {
+    const msg = err ? String(err) : '';
+    if (msg.indexOf('not found') !== -1) return 'Object not found';
+    if (msg.indexOf('ambiguous') !== -1) return 'Ambiguous object name';
+    if (msg.indexOf('name required') !== -1) return 'Enter an object name';
+    return 'Search failed';
+}
+
 const AppLogic = {
     parseLocation: parseLocation,
     parseGuideRates: parseGuideRates,
@@ -2058,6 +2308,12 @@ const AppLogic = {
     activeConfigLabel: activeConfigLabel,
     ninaTarget: ninaTarget,
     ninaInstanceLabel: ninaInstanceLabel,
+    formatRADegrees: formatRADegrees,
+    formatDecDegrees: formatDecDegrees,
+    distinctInstances: distinctInstances,
+    instrumentMatches: instrumentMatches,
+    dualScopeRestore: dualScopeRestore,
+    dualScopeSearchError: dualScopeSearchError,
 };
 
 /* Browser build: expose a global; node:test: CommonJS export. */
@@ -2624,6 +2880,16 @@ function toolsTab() {
         selectedStarJ2000: null,  // { ra, dec } J2000 degrees of the selected star
         nina: { instances: [], selected: '', busy: false, lastError: '' },
 
+        /* Dual Scope Alignment (NINA02): main/guidescope instance selection, the
+         * single persisted calibration, object search and adjusted coordinates. */
+        dualScope: {
+            main: '', guide: '',        // selected instance endpoints
+            query: '',                  // object search input
+            originalRA: '', originalDec: '', // editable J2000 (RA hours, DEC degrees)
+            busy: false, lastError: '', searchError: '', adjustToken: 0,
+            calibration: null, object: null, adjustment: null,
+        },
+
         doSlewToCoordinates() {
             const raHours = AppLogic.parseRA(this.slewTarget.ra);
             const decDeg = AppLogic.parseDEC(this.slewTarget.dec);
@@ -2681,6 +2947,10 @@ function toolsTab() {
                 if (this.nina.selected && !this.nina.instances.some(i => i.endpoint === this.nina.selected)) {
                     this.nina.selected = '';
                 }
+                const eps = this.nina.instances.map(i => i.endpoint);
+                if (this.dualScope.main && !eps.includes(this.dualScope.main)) this.dualScope.main = '';
+                if (this.dualScope.guide && !eps.includes(this.dualScope.guide)) this.dualScope.guide = '';
+                this.restoreDualScopeSelections();
             }).catch(() => {
                 this.nina.instances = [];
             });
@@ -2741,6 +3011,142 @@ function toolsTab() {
         gotoDisabled() {
             return AppLogic.gotoDisabled(this.flags, this.slewCoordValid());
         },
+
+        /* --- Dual Scope Alignment (NINA02) --- */
+        /* Restore the single saved calibration on startup, reporting a load error
+         * clearly rather than silently ignoring it. */
+        fetchDualScopeConfig() {
+            app().DualScopeConfig().then(cal => {
+                if (cal) this.dualScope.calibration = cal;
+                this.restoreDualScopeSelections();
+            }).catch(err => {
+                this.dualScope.lastError = err ? String(err) : 'Failed to load configuration';
+            });
+        },
+
+        /* Re-select the main/guidescope instances by their saved identities when a
+         * unique match is discovered. An ambiguous or absent match is never chosen. */
+        restoreDualScopeSelections() {
+            const cal = this.dualScope.calibration;
+            if (!cal) return;
+            const restored = AppLogic.dualScopeRestore(cal.main, cal.guide, this.nina.instances);
+            if (!this.dualScope.main && restored.main) this.dualScope.main = restored.main;
+            if (!this.dualScope.guide && restored.guide) this.dualScope.guide = restored.guide;
+        },
+
+        dualScopeCalibrateDisabled() {
+            return this.dualScope.busy || !AppLogic.distinctInstances(this.dualScope.main, this.dualScope.guide);
+        },
+
+        /* Capture + plate-solve both instruments and compute the optical offset.
+         * Never moves the mount or syncs. */
+        calibrateDualScope() {
+            if (!AppLogic.distinctInstances(this.dualScope.main, this.dualScope.guide)) return;
+            this.dualScope.busy = true;
+            this.dualScope.lastError = '';
+            app().DualScopeCalibrate(this.dualScope.main, this.dualScope.guide)
+                .then(cal => {
+                    this.dualScope.calibration = cal;
+                    this.computeDualScopeAdjustment();
+                })
+                .catch(err => { this.dualScope.lastError = err ? String(err) : 'Calibration failed'; })
+                .then(() => { this.dualScope.busy = false; });
+        },
+
+        /* Persist the current calibration, overwriting any existing one. */
+        saveDualScopeConfig() {
+            const cal = this.dualScope.calibration;
+            if (!cal) return;
+            this.dualScope.busy = true;
+            this.dualScope.lastError = '';
+            app().DualScopeSaveConfig(cal)
+                .catch(err => { this.dualScope.lastError = err ? String(err) : 'Save failed'; })
+                .then(() => { this.dualScope.busy = false; });
+        },
+
+        /* Resolve an object name to J2000 coordinates via the embedded OpenNGC
+         * catalog and populate the editable Original RA/DEC inputs. */
+        searchDualScopeObject() {
+            const q = (this.dualScope.query || '').trim();
+            if (!q) return;
+            this.dualScope.busy = true;
+            this.dualScope.searchError = '';
+            app().ResolveObject(q)
+                .then(obj => {
+                    this.dualScope.object = obj;
+                    this.dualScope.originalRA = AppLogic.formatRADegrees(obj.ra_deg);
+                    this.dualScope.originalDec = AppLogic.formatDecDegrees(obj.dec_deg);
+                    this.computeDualScopeAdjustment();
+                })
+                .catch(err => {
+                    this.dualScope.object = null;
+                    this.dualScope.searchError = AppLogic.dualScopeSearchError(err);
+                })
+                .then(() => { this.dualScope.busy = false; });
+        },
+
+        /* Parse the editable Original RA/DEC (RA hours, DEC degrees) into J2000
+         * degrees, or null when invalid. */
+        parseDualScopeOriginal() {
+            const raHours = AppLogic.parseRA(this.dualScope.originalRA);
+            const decDeg = AppLogic.parseDEC(this.dualScope.originalDec);
+            if (raHours == null || decDeg == null) return null;
+            return { raDeg: raHours * 15, decDeg: decDeg };
+        },
+
+        /* Normalize a valid sexagesimal Original field on blur. */
+        normalizeDualScopeField(field) {
+            const key = field === 'ra' ? 'originalRA' : 'originalDec';
+            const normalize = field === 'ra' ? AppLogic.normalizeRA : AppLogic.normalizeDEC;
+            const norm = normalize(this.dualScope[key]);
+            if (norm != null) this.dualScope[key] = norm;
+        },
+
+        /* Recompute the adjusted coordinates from the current calibration and
+         * Original coordinates. Each call invalidates any prior adjustment and
+         * discards stale async responses. */
+        computeDualScopeAdjustment() {
+            const cal = this.dualScope.calibration;
+            const parsed = this.parseDualScopeOriginal();
+            const token = ++this.dualScope.adjustToken; // invalidate any in-flight adjustment
+            this.dualScope.adjustment = null;
+            if (!cal || !parsed) return;
+            app().DualScopeAdjust(cal, parsed.raDeg, parsed.decDeg)
+                .then(adj => {
+                    if (token === this.dualScope.adjustToken) this.dualScope.adjustment = adj;
+                })
+                .catch(err => {
+                    if (token !== this.dualScope.adjustToken) return;
+                    this.dualScope.adjustment = null;
+                    this.dualScope.lastError = err ? String(err) : 'Adjust failed';
+                });
+        },
+
+        dualScopeSendDisabled() {
+            return this.dualScope.busy || !this.dualScope.calibration || !this.dualScope.adjustment
+                || !this.dualScope.adjustment.flip_known || !this.dualScope.guide;
+        },
+
+        /* Send the adjusted J2000 coordinates to the guidescope's Framing
+         * Assistant. The flip decision is taken from the displayed adjustment so
+         * the sent coordinates always match the displayed Adjusted values; the Go
+         * binding refuses to send when the flip is unknown (coordinates only —
+         * never motion, solve, sync or sequence). */
+        sendAdjustedToGuidescope() {
+            const cal = this.dualScope.calibration;
+            const parsed = this.parseDualScopeOriginal();
+            const guide = this.dualScope.guide;
+            const adj = this.dualScope.adjustment;
+            if (!adj || !cal || !parsed || !guide) return;
+            this.dualScope.busy = true;
+            this.dualScope.lastError = '';
+            app().DualScopeSendAdjusted(cal, guide, parsed.raDeg, parsed.decDeg, adj.flipped, adj.flip_known)
+                .catch(err => { this.dualScope.lastError = err ? String(err) : 'Send failed'; })
+                .then(() => { this.dualScope.busy = false; });
+        },
+
+        fmtRA(deg) { return AppLogic.formatRADegrees(deg); },
+        fmtDec(deg) { return AppLogic.formatDecDegrees(deg); },
     };
 }
 
@@ -3000,6 +3406,7 @@ function mountApp() {
             this.fetchTemperatureHistory();
             this.fetchBrightStars();
             this.fetchNina();
+            this.fetchDualScopeConfig();
             setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); }, 1000);
         },
     };

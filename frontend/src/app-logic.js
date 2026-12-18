@@ -439,6 +439,75 @@ function ninaInstanceLabel(inst, all) {
     return clash ? base + ' — ' + inst.endpoint : base;
 }
 
+/* ── Dual Scope Alignment (NINA02) ────────────────────────────────────
+ * Pure display/validation helpers for the Dual Scope panel. The transform,
+ * calibration, profile persistence and object resolution all live in Go; these
+ * only format values and decide what the UI offers. */
+
+/* Render J2000 RA in degrees as sexagesimal "HH:MM:SS.ss". Integer centiseconds
+ * of time with proper carry: seconds never reach 60.00 and hours never reach 24. */
+function formatRADegrees(deg) {
+    if (deg == null || isNaN(deg)) return '--:--:--';
+    let cs = Math.round(deg / 15 * 360000);
+    const h = Math.floor(cs / 360000); cs -= h * 360000;
+    const m = Math.floor(cs / 6000);   cs -= m * 6000;
+    const s = cs / 100;
+    return pad2(h % 24) + ':' + pad2(m) + ':' + s.toFixed(2).padStart(5, '0');
+}
+
+/* Render J2000 Dec in degrees as sexagesimal "±DD:MM:SS.ss" (same carry rules). */
+function formatDecDegrees(deg) {
+    if (deg == null || isNaN(deg)) return '--:--:--';
+    const sign = deg < 0 ? '-' : '+';
+    let cs = Math.round(Math.abs(deg) * 360000); // centi-arcseconds
+    const d = Math.floor(cs / 360000); cs -= d * 360000;
+    const m = Math.floor(cs / 6000);   cs -= m * 6000;
+    const s = cs / 100;
+    return sign + pad2(d) + ':' + pad2(m) + ':' + s.toFixed(2).padStart(5, '0');
+}
+
+function pad2(n) {
+    return String(n).padStart(2, '0');
+}
+
+/* Two dual-scope instance selections must both be present and distinct. */
+function distinctInstances(main, guide) {
+    return !!main && !!guide && main !== guide;
+}
+
+/* Mirror of the Go dual_scope identity match: the camera is the physical optical
+ * configuration and must match whenever both are known; the stable profile ID
+ * (else the profile name) must match too. */
+function instrumentMatches(instrument, instance) {
+    if (instrument.camera_name && instance.camera_name !== instrument.camera_name) {
+        return false;
+    }
+    if (instrument.profile_id) {
+        return instance.profile_id === instrument.profile_id;
+    }
+    return instrument.profile_name && instance.profile_name === instrument.profile_name;
+}
+
+/* Map a saved instrument identity to a uniquely-matching discovered instance's
+ * endpoint, or null when there is no match or the match is ambiguous. */
+function dualScopeRestore(mainInstrument, guideInstrument, instances) {
+    const resolve = (instrument) => {
+        if (!instrument) return null;
+        const hits = (instances || []).filter(i => instrumentMatches(instrument, i));
+        return hits.length === 1 ? hits[0].endpoint : null;
+    };
+    return { main: resolve(mainInstrument), guide: resolve(guideInstrument) };
+}
+
+/* Map an object-search error to a concise, user-facing message. */
+function dualScopeSearchError(err) {
+    const msg = err ? String(err) : '';
+    if (msg.indexOf('not found') !== -1) return 'Object not found';
+    if (msg.indexOf('ambiguous') !== -1) return 'Ambiguous object name';
+    if (msg.indexOf('name required') !== -1) return 'Enter an object name';
+    return 'Search failed';
+}
+
 const AppLogic = {
     parseLocation: parseLocation,
     parseGuideRates: parseGuideRates,
@@ -480,6 +549,12 @@ const AppLogic = {
     activeConfigLabel: activeConfigLabel,
     ninaTarget: ninaTarget,
     ninaInstanceLabel: ninaInstanceLabel,
+    formatRADegrees: formatRADegrees,
+    formatDecDegrees: formatDecDegrees,
+    distinctInstances: distinctInstances,
+    instrumentMatches: instrumentMatches,
+    dualScopeRestore: dualScopeRestore,
+    dualScopeSearchError: dualScopeSearchError,
 };
 
 /* Browser build: expose a global; node:test: CommonJS export. */

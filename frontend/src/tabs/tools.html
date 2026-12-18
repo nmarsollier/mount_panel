@@ -44,4 +44,95 @@
         </div>
       </div>
 
+      <!-- ═══ Dual Scope Alignment (NINA02) ═══ -->
+      <div class="panel">
+        <div class="panel-header"><strong>Dual Scope Alignment</strong></div>
+
+        <div class="ds-layout">
+          <div class="ds-side">
+            <label>Main Telescope</label>
+            <select x-model="dualScope.main">
+              <option value="" disabled>Select N.I.N.A. instance</option>
+              <template x-for="i in nina.instances" :key="i.endpoint">
+                <option :value="i.endpoint" x-text="ninaInstanceLabel(i, nina.instances)"></option>
+              </template>
+            </select>
+          </div>
+          <div class="ds-actions">
+            <button class="primary" title="Calibrate — capture and plate-solve both scopes" aria-label="Calibrate"
+              @click="calibrateDualScope()" :disabled="dualScopeCalibrateDisabled()">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+                <path d="M21 3v5h-5" />
+                <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+                <path d="M8 16H3v5" />
+              </svg>
+            </button>
+            <button title="Save Configuration" aria-label="Save Configuration"
+              @click="saveDualScopeConfig()" :disabled="dualScope.busy || !dualScope.calibration">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+                <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
+                <path d="M7 3v4a1 1 0 0 0 1 1h7" />
+              </svg>
+            </button>
+          </div>
+          <div class="ds-side">
+            <label>Guidescope</label>
+            <select x-model="dualScope.guide">
+              <option value="" disabled>Select N.I.N.A. instance</option>
+              <template x-for="i in nina.instances" :key="i.endpoint">
+                <option :value="i.endpoint" x-text="ninaInstanceLabel(i, nina.instances)"></option>
+              </template>
+            </select>
+          </div>
+        </div>
+
+        <div class="star-row" x-show="dualScope.calibration">
+          <span class="grow"
+            x-text="'Offset ' + Math.round(dualScope.calibration.angular_offset_deg * 3600) + '″  ·  θ ' + fmt(dualScope.calibration.theta_m, 1, '°') + (dualScope.calibration.side_of_pier ? '  ·  ' + dualScope.calibration.side_of_pier : '')"></span>
+        </div>
+
+        <div class="star-row">
+          <label>Object</label>
+          <div class="ds-search">
+            <input type="text" x-model="dualScope.query" placeholder="M42, NGC 253, IC 434"
+              @input="dualScope.searchError = ''" @keyup.enter="searchDualScopeObject()">
+            <button @click="searchDualScopeObject()" :disabled="dualScope.busy || !dualScope.query.trim()">Search</button>
+          </div>
+          <span class="sensor-error grow" x-show="dualScope.searchError" x-text="dualScope.searchError"></span>
+        </div>
+
+        <div class="ds-coords">
+          <div class="ds-col">
+            <label>Original (J2000)</label>
+            <input type="text" placeholder="HH:MM:SS" x-model="dualScope.originalRA"
+              @input="computeDualScopeAdjustment()" @blur="normalizeDualScopeField('ra')"
+              title="RA hours — sexagesimal HH:MM[:SS] or decimal hours">
+            <input type="text" placeholder="±DD:MM:SS" x-model="dualScope.originalDec"
+              @input="computeDualScopeAdjustment()" @blur="normalizeDualScopeField('dec')"
+              title="DEC degrees — sexagesimal ±DD:MM[:SS] or decimal degrees">
+          </div>
+          <div class="ds-col">
+            <label>Adjusted (J2000)</label>
+            <span class="ds-readonly" x-text="dualScope.adjustment ? fmtRA(dualScope.adjustment.adjusted_ra_deg) : '--:--:--'"></span>
+            <span class="ds-readonly" x-text="dualScope.adjustment ? fmtDec(dualScope.adjustment.adjusted_dec_deg) : '--:--:--'"></span>
+          </div>
+        </div>
+
+        <div class="star-row" x-show="dualScope.adjustment && !dualScope.adjustment.flip_known">
+          <span class="hint grow">Meridian side could not be determined — the correction assumes the calibration side.</span>
+        </div>
+
+        <div class="star-row">
+          <button class="primary" @click="sendAdjustedToGuidescope()" :disabled="dualScopeSendDisabled()">Send to Guidescope Framing Assistant</button>
+        </div>
+
+        <div class="star-row" x-show="dualScope.lastError">
+          <span class="sensor-error grow" x-text="dualScope.lastError"></span>
+        </div>
+      </div>
+
     </section>

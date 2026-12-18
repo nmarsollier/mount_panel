@@ -1232,3 +1232,248 @@ test('NINA: fetchNina refreshes the list and drops a stale selection', async () 
     assert.strictEqual(a.nina.instances.length, 1);
     assert.strictEqual(a.nina.selected, '');
 });
+
+// ── Dual Scope Alignment (NINA02) ────────────────────────────────────
+
+test('formatRADegrees renders J2000 RA degrees as sexagesimal', () => {
+    assert.strictEqual(AppLogic.formatRADegrees(83.8201), '05:35:16.82');
+    assert.strictEqual(AppLogic.formatRADegrees(0), '00:00:00.00');
+    assert.strictEqual(AppLogic.formatRADegrees(null), '--:--:--');
+    assert.strictEqual(AppLogic.formatRADegrees(NaN), '--:--:--');
+});
+
+test('formatDecDegrees renders J2000 Dec degrees as signed sexagesimal', () => {
+    assert.strictEqual(AppLogic.formatDecDegrees(-5.3876), '-05:23:15.36');
+    assert.strictEqual(AppLogic.formatDecDegrees(5.3876), '+05:23:15.36');
+    assert.strictEqual(AppLogic.formatDecDegrees(null), '--:--:--');
+});
+
+test('distinctInstances requires two selected, distinct endpoints', () => {
+    assert.strictEqual(AppLogic.distinctInstances('a', 'b'), true);
+    assert.strictEqual(AppLogic.distinctInstances('a', 'a'), false);
+    assert.strictEqual(AppLogic.distinctInstances('', 'b'), false);
+    assert.strictEqual(AppLogic.distinctInstances('a', ''), false);
+});
+
+test('formatRADegrees carries seconds and wraps hours', () => {
+    // 3.74999985° = 0.24999999h = 14m 59.99964s -> rounds to 15m, not 14m 60s.
+    assert.strictEqual(AppLogic.formatRADegrees(3.74999985), '00:15:00.00');
+    // 360° = 24h wraps to 00h.
+    assert.strictEqual(AppLogic.formatRADegrees(360), '00:00:00.00');
+});
+
+test('formatDecDegrees carries seconds without reaching 60', () => {
+    // 0.24999999° = 14' 59.99996" -> rounds to 15', not 14' 60".
+    assert.strictEqual(AppLogic.formatDecDegrees(0.24999999), '+00:15:00.00');
+    assert.strictEqual(AppLogic.formatDecDegrees(-0.24999999), '-00:15:00.00');
+});
+
+test('formatRADegrees and parseRA round-trip to within one centisecond', () => {
+    for (const deg of [0, 83.8201, 359.999, 180, 12.345678]) {
+        const hours = AppLogic.parseRA(AppLogic.formatRADegrees(deg));
+        assert.ok(hours != null, `parseRA of ${deg} was null`);
+        assert.ok(Math.abs(hours * 15 - deg) < 0.001, `${deg} -> ${hours * 15}`);
+    }
+});
+
+test('formatDecDegrees and parseDEC round-trip to within one centiarcsec', () => {
+    for (const deg of [0, -5.3876, 89.999, -89.999, 45.123456]) {
+        const dec = AppLogic.parseDEC(AppLogic.formatDecDegrees(deg));
+        assert.ok(dec != null, `parseDEC of ${deg} was null`);
+        assert.ok(Math.abs(dec - deg) < 0.001, `${deg} -> ${dec}`);
+    }
+});
+
+test('instrumentMatches requires the camera and the profile identity', () => {
+    const inst = (o) => Object.assign({ endpoint: 'e', profile_id: '', profile_name: '', camera_name: '' }, o);
+    assert.strictEqual(AppLogic.instrumentMatches(
+        { profile_id: 'a', camera_name: 'C1' }, inst({ profile_id: 'a', camera_name: 'C1' })), true);
+    assert.strictEqual(AppLogic.instrumentMatches(
+        { profile_id: 'a', camera_name: 'C1' }, inst({ profile_id: 'a', camera_name: 'C2' })), false);
+    assert.strictEqual(AppLogic.instrumentMatches(
+        { profile_name: 'P', camera_name: 'C1' }, inst({ profile_name: 'P', camera_name: 'C1' })), true);
+    assert.strictEqual(AppLogic.instrumentMatches(
+        { profile_name: 'P', camera_name: 'C1' }, inst({ profile_name: 'P', camera_name: 'C2' })), false);
+});
+
+test('dualScopeRestore selects only a unique identity match', () => {
+    const inst = (endpoint, profile_id, camera_name) => ({ endpoint, profile_id, profile_name: '', camera_name });
+    const main = { profile_id: 'a', profile_name: '', camera_name: 'C1' };
+    const guide = { profile_id: 'b', profile_name: '', camera_name: 'C2' };
+    const r = AppLogic.dualScopeRestore(main, guide, [
+        inst('http://e1', 'a', 'C1'),
+        inst('http://e2', 'b', 'C2'),
+        inst('http://e3', 'c', 'C3'),
+    ]);
+    assert.deepStrictEqual(r, { main: 'http://e1', guide: 'http://e2' });
+});
+
+test('dualScopeRestore leaves an ambiguous or absent match null', () => {
+    const inst = (endpoint, profile_id, camera_name) => ({ endpoint, profile_id, profile_name: '', camera_name });
+    const main = { profile_id: 'a', profile_name: '', camera_name: 'C1' };
+    const ambiguous = AppLogic.dualScopeRestore(main, null, [
+        inst('http://e1', 'a', 'C1'),
+        inst('http://e2', 'a', 'C1'), // duplicate identity
+    ]);
+    assert.strictEqual(ambiguous.main, null);
+
+    const absent = AppLogic.dualScopeRestore({ profile_id: 'x', profile_name: '', camera_name: 'C9' }, null, [
+        inst('http://e1', 'a', 'C1'),
+    ]);
+    assert.strictEqual(absent.main, null);
+});
+
+test('dualScopeSearchError maps to concise user-facing messages', () => {
+    assert.strictEqual(AppLogic.dualScopeSearchError(new Error('dual_scope: object "x" not found')), 'Object not found');
+    assert.strictEqual(AppLogic.dualScopeSearchError(new Error('dual_scope: object "x" is ambiguous')), 'Ambiguous object name');
+    assert.strictEqual(AppLogic.dualScopeSearchError(new Error('dual_scope: object name required')), 'Enter an object name');
+    assert.strictEqual(AppLogic.dualScopeSearchError(new Error('boom')), 'Search failed');
+});
+
+test('NINA02: search failure reports an inline error and clears it on re-search', async () => {
+    const h = mountAppHarness({
+        ResolveObject: () => Promise.reject(new Error('dual_scope: object "nope" not found')),
+    });
+    const a = h.mount;
+    a.dualScope.query = 'nope';
+    a.searchDualScopeObject();
+    await flush();
+    assert.strictEqual(a.dualScope.searchError, 'Object not found');
+    assert.strictEqual(a.dualScope.lastError, ''); // calibration/save/send errors untouched
+
+    a.dualScope.query = 'm42';
+    a.searchDualScopeObject();
+    assert.strictEqual(a.dualScope.searchError, ''); // cleared when starting another search
+});
+
+test('NINA02: calibrateDualScope invokes DualScopeCalibrate with distinct endpoints', async () => {
+    const h = mountAppHarness({
+        DualScopeCalibrate: (main, guide) => Promise.resolve({ main, guide, angular_offset_deg: 0.05, theta_m: 10 }),
+    });
+    const a = h.mount;
+    a.dualScope.main = 'http://127.0.0.1:1888';
+    a.dualScope.guide = 'http://127.0.0.1:1889';
+    assert.strictEqual(a.dualScopeCalibrateDisabled(), false);
+    a.calibrateDualScope();
+    await flush();
+    assert.strictEqual(h.calls.DualScopeCalibrate.length, 1);
+    assert.deepStrictEqual(h.calls.DualScopeCalibrate[0], ['http://127.0.0.1:1888', 'http://127.0.0.1:1889']);
+    assert.ok(a.dualScope.calibration);
+});
+
+test('NINA02: calibrate is disabled when the two instances are not distinct', () => {
+    const a = mountAppHarness({}).mount;
+    a.dualScope.main = 'http://127.0.0.1:1888';
+    a.dualScope.guide = 'http://127.0.0.1:1888';
+    assert.strictEqual(a.dualScopeCalibrateDisabled(), true);
+});
+
+test('NINA02: parseDualScopeOriginal converts RA hours to degrees', () => {
+    const a = mountAppHarness({}).mount;
+    a.dualScope.originalRA = '06:00:00';
+    a.dualScope.originalDec = '-30:00:00';
+    assert.deepStrictEqual(a.parseDualScopeOriginal(), { raDeg: 90.0, decDeg: -30.0 });
+
+    a.dualScope.originalRA = '';
+    assert.strictEqual(a.parseDualScopeOriginal(), null);
+});
+
+test('NINA02: search resolves an object and send forwards adjusted J2000 coordinates', async () => {
+    const cal = { offset: { dx: 0, dy: 0, dz: 1 }, theta_m: 0 };
+    const h = mountAppHarness({
+        ResolveObject: (q) => Promise.resolve({ name: q, ra_deg: 90.0, dec_deg: -30.0 }),
+        DualScopeAdjust: (c, ra, dec) => Promise.resolve({
+            original_ra_deg: ra, original_dec_deg: dec,
+            adjusted_ra_deg: 91.0, adjusted_dec_deg: -31.0,
+            offset: { dx: 0, dy: 0, dz: 1 },
+            flipped: false, flip_known: true,
+        }),
+        DualScopeSendAdjusted: () => Promise.resolve(),
+    });
+    const a = h.mount;
+    a.dualScope.guide = 'http://127.0.0.1:1889';
+    a.dualScope.calibration = cal;
+    a.dualScope.query = 'M42';
+
+    a.searchDualScopeObject();
+    await flush();
+    assert.ok(a.dualScope.object);
+    assert.strictEqual(a.dualScope.originalRA, '06:00:00.00');
+    assert.ok(a.dualScope.adjustment);
+    assert.strictEqual(a.dualScopeSendDisabled(), false);
+
+    a.sendAdjustedToGuidescope();
+    await flush();
+    assert.strictEqual(h.calls.DualScopeSendAdjusted.length, 1);
+    assert.deepStrictEqual(h.calls.DualScopeSendAdjusted[0], [cal, 'http://127.0.0.1:1889', 90.0, -30.0, false, true]);
+});
+
+test('NINA02: send is disabled when the flip determination is unknown', async () => {
+    const h = mountAppHarness({
+        DualScopeAdjust: () => Promise.resolve({
+            original_ra_deg: 90.0, original_dec_deg: -30.0,
+            adjusted_ra_deg: 91.0, adjusted_dec_deg: -31.0,
+            offset: { dx: 0, dy: 0, dz: 1 },
+            flipped: false, flip_known: false,
+        }),
+    });
+    const a = h.mount;
+    a.dualScope.guide = 'http://127.0.0.1:1889';
+    a.dualScope.calibration = { offset: { dx: 0, dy: 0, dz: 1 }, theta_m: 0 };
+    a.dualScope.originalRA = '06:00:00';
+    a.dualScope.originalDec = '-30:00:00';
+
+    a.computeDualScopeAdjustment();
+    await flush();
+    assert.ok(a.dualScope.adjustment);
+    assert.strictEqual(a.dualScopeSendDisabled(), true);
+});
+
+test('NINA02: a stale adjustment response is discarded when the input changes', async () => {
+    let resolveFirst, resolveSecond;
+    const first = new Promise(r => { resolveFirst = r; });
+    const second = new Promise(r => { resolveSecond = r; });
+    let call = 0;
+    const h = mountAppHarness({
+        DualScopeAdjust: () => (++call === 1 ? first : second),
+    });
+    const a = h.mount;
+    a.dualScope.calibration = { offset: { dx: 0, dy: 0, dz: 1 }, theta_m: 0 };
+    a.dualScope.originalRA = '06:00:00';
+    a.dualScope.originalDec = '-30:00:00';
+
+    a.computeDualScopeAdjustment();          // token 1, in flight
+    a.dualScope.originalRA = '07:00:00';
+    a.computeDualScopeAdjustment();          // token 2, invalidates token 1
+    assert.strictEqual(a.dualScope.adjustment, null);
+
+    resolveFirst({ adjusted_ra_deg: 1, adjusted_dec_deg: 1 }); // stale
+    await flush();
+    assert.strictEqual(a.dualScope.adjustment, null);          // discarded
+
+    resolveSecond({ adjusted_ra_deg: 2, adjusted_dec_deg: 2 }); // current
+    await flush();
+    assert.ok(a.dualScope.adjustment);
+    assert.strictEqual(a.dualScope.adjustment.adjusted_ra_deg, 2);
+});
+
+test('NINA02: fetchDualScopeConfig restores the saved calibration', async () => {
+    const cal = { offset: { dx: 0, dy: 0, dz: 1 }, theta_m: 0 };
+    const h = mountAppHarness({
+        DualScopeConfig: () => Promise.resolve(cal),
+    });
+    const a = h.mount;
+    a.fetchDualScopeConfig();
+    await flush();
+    assert.deepStrictEqual(a.dualScope.calibration, cal);
+});
+
+test('NINA02: fetchDualScopeConfig leaves calibration null when none is saved', async () => {
+    const h = mountAppHarness({
+        DualScopeConfig: () => Promise.resolve(null),
+    });
+    const a = h.mount;
+    a.fetchDualScopeConfig();
+    await flush();
+    assert.strictEqual(a.dualScope.calibration, null);
+});

@@ -41,7 +41,7 @@ func newFakeNINA(version, name, displayName, profileName string, connected bool)
 			b, _ := json.Marshal(cameraInfo{Connected: connected, Name: name, DisplayName: displayName})
 			writeEnvelopeJSON(w, string(b))
 		case "/v2/api/profile/show":
-			b, _ := json.Marshal(profileInfo{Name: profileName})
+			b, _ := json.Marshal(profileInfo{Name: profileName, Id: "id-" + profileName})
 			writeEnvelopeJSON(w, string(b))
 		default:
 			http.NotFound(w, r)

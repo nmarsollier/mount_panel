@@ -247,6 +247,7 @@ function mountApp() {
             this.fetchTemperatureHistory();
             this.fetchBrightStars();
             this.fetchNina();
+            this.fetchDualScopeConfig();
             setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); }, 1000);
         },
     };

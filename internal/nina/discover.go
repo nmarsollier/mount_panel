@@ -66,6 +66,7 @@ func probe(ctx context.Context, port int) Instance {
 	var prof profileInfo
 	if err := getJSON(ctx, endpoint+"/v2/api/profile/show?active=true", &prof); err == nil {
 		inst.ProfileName = prof.Name
+		inst.ProfileID = prof.Id
 	}
 
 	return inst

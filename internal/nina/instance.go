@@ -7,6 +7,7 @@ type Instance struct {
 	Endpoint    string `json:"endpoint"`     // "http://127.0.0.1:1888"
 	CameraName  string `json:"camera_name"`  // connected camera label, or ""
 	ProfileName string `json:"profile_name"` // active profile name, or ""
+	ProfileID   string `json:"profile_id"`   // stable active profile id, or ""
 	Connected   bool   `json:"connected"`    // camera connected
 }
 
@@ -28,7 +29,9 @@ type cameraInfo struct {
 	DisplayName string `json:"DisplayName"`
 }
 
-// profileInfo is the subset of /profile/show used for instance identity.
+// profileInfo is the subset of /profile/show used for instance identity. Id is
+// the stable N.I.N.A. profile identifier, preferred over the editable Name.
 type profileInfo struct {
 	Name string `json:"Name"`
+	Id   string `json:"Id"`
 }
