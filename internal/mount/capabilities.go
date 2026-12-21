@@ -1,15 +1,21 @@
 package mount
 
-// moveAxisPresets is the gateway-owned manual-speed ladder (2x/8x/32x/128x/256x/
-// 512x/1024x/2048x/4096x sidereal), derived from the gateway-owned sidereal rate
-// (D34/E485). The former firmware presets are no longer on the wire.
+// moveAxisPresets is the gateway-owned manual-speed ladder (deg/s), ordered slowest
+// to fastest: the sidereal multiples (2x/8x/32x/128x/256x/512x/1024x/2048x/4096x
+// sidereal, derived from the gateway-owned sidereal rate D34/E485) plus the fixed
+// 2/2.5/3/3.5/4 deg/s rates. The former firmware presets are no longer on the wire.
 var moveAxisPresets = []float64{
 	siderealDps * 2,
 	siderealDps * 8,
 	siderealDps * 32,
 	siderealDps * 128,
 	siderealDps * 256,
+	2,
 	siderealDps * 512,
+	2.5,
+	3,
+	3.5,
+	4,
 	siderealDps * 1024,
 	siderealDps * 2048,
 	siderealDps * 4096,
