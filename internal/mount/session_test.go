@@ -281,19 +281,20 @@ func TestMoveAxisMaxConsumesReportedCapability(t *testing.T) {
 }
 
 func TestMoveAxisSpeedsFiltersToCapability(t *testing.T) {
-	// The nine-preset ladder (2x..4096x sidereal ≈ 0.008..17.11 deg/s) is filtered
-	// to the reported High velocity. The nominal profile ceilings admit 7 presets
-	// (BFT 6 deg/s, through 1024x), 8 (H300 10 deg/s, through 2048x) or all 9
-	// (Monturita 20 deg/s, through 4096x); a zero capability yields an empty
-	// ladder. A preset exactly at the ceiling is accepted (<=).
+	// The fourteen-preset ladder (2x..4096x sidereal ≈ 0.008..17.11 deg/s plus the
+	// fixed 2/2.5/3/3.5/4 deg/s rates) is filtered to the reported High velocity.
+	// The nominal profile ceilings admit 12 presets (BFT 6 deg/s, through 1024x),
+	// 13 (H300 10 deg/s, through 2048x) or all 14 (Monturita 20 deg/s, through
+	// 4096x); a zero capability yields an empty ladder. A preset exactly at the
+	// ceiling is accepted (<=).
 	cases := []struct {
 		name    string
 		highVel string
 		wantLen int
 	}{
-		{"bft_nominal", "6.000000000", 7},
-		{"h300_nominal", "10.000000000", 8},
-		{"monturita_nominal", "20.000000000", 9},
+		{"bft_nominal", "6.000000000", 12},
+		{"h300_nominal", "10.000000000", 13},
+		{"monturita_nominal", "20.000000000", 14},
 		{"zero", "0.000000000", 0},
 		{"exact_preset", strconv.FormatFloat(siderealDps*256, 'f', -1, 64), 5},
 	}

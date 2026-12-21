@@ -12,11 +12,12 @@ function mountTab() {
         slew: {degrees: 5},
         joySpeed: -1,        // index into moveSpeeds; set to fastest once fetched
         moveSpeeds: [],      // deg/s ladder, from capabilities
-        // The manual-speed ladder is the gateway-owned 2x/8x/32x/128x/256x/512x/
-        // 1024x/2048x/4096x sidereal preset (mount.capabilities.go moveAxisPresets),
-        // filtered to HighVelocityDps, so ladder index i always maps to the i-th
-        // multiplier below (presentation only).
-        speedMultipliers: [2, 8, 32, 128, 256, 512, 1024, 2048, 4096],
+        // The manual-speed ladder is the gateway-owned deg/s ladder (mount.capabilities.go
+        // moveAxisPresets): 2x/8x/32x/128x/256x/512x/1024x/2048x/4096x sidereal plus the
+        // fixed 2/2.5/3/3.5/4 deg/s rates, filtered to HighVelocityDps. speedLabels
+        // parallels moveAxisPresets index-for-index (presentation only); the actual deg/s
+        // rate is moveSpeeds[i].
+        speedLabels: ['2×', '8×', '32×', '128×', '256×', '2 °/s', '512×', '2.5 °/s', '3 °/s', '3.5 °/s', '4 °/s', '1024×', '2048×', '4096×'],
         selectedTracking: null,
         trackingOptions: ['none', 'sidereal', 'lunar', 'solar'],
         joyRates: {ra: 0, dec: 0},
@@ -90,10 +91,9 @@ function mountTab() {
             this.run(app().MoveAxisBy(axisName, dir * deg));
         },
 
-        /* Sidereal-multiplier label for a MoveAxis ladder index (presentation only). */
+        /* Label for a MoveAxis ladder index (presentation only). */
         speedLabel(i) {
-            const m = this.speedMultipliers[i];
-            return m ? m + '×' : '—';
+            return this.speedLabels[i] || '—';
         },
 
         /* Load the MoveAxis speed ladder from the mount capabilities. */

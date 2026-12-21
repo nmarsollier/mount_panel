@@ -334,9 +334,9 @@ reproduces the saturation, never promotes the configuration, and never duplicate
 mechanical authority. The active configuration is immutable until the continuous
 session terminates.
 
-The joystick speed ladder is the gateway-owned 2x/8x/32x/128x/256x/512x/1024x/2048x/4096x
-sidereal preset, filtered to the effective High capability; it is independent of the selected policy
-and is never filtered by the active configuration or the instantaneous velocity.
+The joystick speed ladder is the gateway-owned deg/s ladder — the 2x/8x/32x/128x/256x/512x/1024x/2048x/4096x
+sidereal preset plus the fixed 2/2.5/3/3.5/4 deg/s rates — filtered to the effective High capability; it is
+independent of the selected policy and is never filtered by the active configuration or the instantaneous velocity.
 
 ### 7.5 STOP and finalization
 
