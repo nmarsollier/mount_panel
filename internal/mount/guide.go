@@ -1,5 +1,11 @@
 package mount
 
+import (
+	"time"
+
+	"github.com/nmarsollier/mount_panel/internal/pec"
+)
+
 // PulseGuide executes a guide pulse in the given direction (0 North, 1 South,
 // 2 East, 3 West) for the given duration in milliseconds. The gateway translates
 // the astronomical direction to a mechanical axis and signed correction velocity
@@ -35,11 +41,29 @@ func (m *Mount) PulseGuide(direction, durationMs int) error {
 	if !ok {
 		return invalidValue("Invalid guide direction")
 	}
+	sendTime := time.Now()
 	if err := cap.c.PulseGuide(uint8(axis), velocityDps, uint32(durationMs)); err != nil {
 		m.onSessionError(cap.c, err)
 		return err
 	}
+	acceptTime := time.Now()
 	m.invalidateState(cap.c)
+	// Capture accepted RA pulses for supervised PEC learning (CP4.2.1). The
+	// pre-pulse STATE s is still valid here and the send succeeded (accepted);
+	// an accepted request is not proof of executed displacement.
+	if axis == 0 {
+		m.pecObserve(pec.Observation{
+			SendWallClockMs:   sendTime.UnixMilli(),
+			AcceptWallClockMs: acceptTime.UnixMilli(),
+			PhaseDeg:          s.RaDeg,
+			VelocityDps:       velocityDps,
+			DurationMs:        uint32(durationMs),
+			PierSide:          pierSideLabel(sideOfPier(s, cap.meridianFlip)),
+			BootID:            s.BootID,
+			Tracking:          s.TrackingMaintained,
+			Uncertain:         s.PositionUncertain,
+		})
+	}
 	return nil
 }
 

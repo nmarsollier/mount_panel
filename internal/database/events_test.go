@@ -188,131 +188,7 @@ func TestRecordSensorMountTyped(t *testing.T) {
 	}
 }
 
-// ── EAF DS18B20 temperature persistence + v3→v4 migration (MP15/MP16) ────────
-
-// createV3DB writes a v3-shaped database: the shared events table plus the old
-// event_sensor_eaf (without the temperature columns), the mount detail tables (in
-// their pre-v5 shape), one historical row, and user_version=3.
-func createV3DB(t *testing.T, path string) {
-	t.Helper()
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatalf("open v3 db: %v", err)
-	}
-	defer db.Close()
-	for _, s := range []string{
-		`CREATE TABLE events (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, event_type TEXT NOT NULL, source TEXT NOT NULL, subject TEXT, correlation_id TEXT)`,
-		`CREATE TABLE event_sensor_eaf (event_id INTEGER PRIMARY KEY REFERENCES events(id), detected INTEGER, boot_id TEXT, power INTEGER, health TEXT, counter_steps INTEGER, is_moving INTEGER, op_status TEXT, driver_ok INTEGER, enabled INTEGER)`,
-		`CREATE TABLE event_mount_command (event_id INTEGER PRIMARY KEY REFERENCES events(id), family TEXT NOT NULL, msg_id INTEGER NOT NULL, ra_min REAL, ra_max REAL, dec_min REAL, dec_max REAL, ra_deg REAL, dec_deg REAL, ra_velocity_dps REAL, dec_velocity_dps REAL, axis INTEGER, velocity_dps REAL, duration_ms INTEGER, ra_auth_id INTEGER, dec_auth_id INTEGER)`,
-		`CREATE TABLE event_mount_response (event_id INTEGER PRIMARY KEY REFERENCES events(id), family TEXT NOT NULL, msg_id INTEGER NOT NULL, ok INTEGER NOT NULL, error TEXT, boot_id TEXT, proto INTEGER, device_type TEXT, device_id TEXT, name TEXT, firmware_version TEXT, capabilities_json TEXT, state TEXT, ra_deg REAL, dec_deg REAL, tracking_maintained INTEGER, move_axis_ra_active INTEGER, move_axis_dec_active INTEGER, pulse_guide_ra_active INTEGER, pulse_guide_dec_active INTEGER, at_home INTEGER, position_uncertain INTEGER, power INTEGER, operation_id INTEGER, positioning_completed INTEGER, termination_reason TEXT, config_rev INTEGER, ra_velocity_dps REAL, dec_velocity_dps REAL, ra_min REAL, ra_max REAL, dec_min REAL, dec_max REAL)`,
-		`INSERT INTO events (id, ts, event_type, source, subject) VALUES (1, 1, 'sensor.reading', 'eaf', 'status')`,
-		`INSERT INTO event_sensor_eaf (event_id, detected, boot_id, health, counter_steps) VALUES (1, 1, '00003039', 'ok', 100000)`,
-		`PRAGMA user_version = 3`,
-	} {
-		if _, err := db.Exec(s); err != nil {
-			t.Fatalf("seed v3 db: %v", err)
-		}
-	}
-}
-
-func TestMigrateV3toV4PreservesHistory(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "events.db")
-	createV3DB(t, path)
-
-	db, err := Open(path)
-	if err != nil {
-		t.Fatalf("Open (migrate v3→v4): %v", err)
-	}
-	defer db.Close()
-
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		t.Fatalf("read user_version: %v", err)
-	}
-	if version != schemaVersion {
-		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
-	}
-
-	// The historical row is preserved; the new columns are NULL.
-	var counterSteps int64
-	var tempValid, sensorFault sql.NullInt64
-	var tempC sql.NullFloat64
-	if err := db.QueryRow(
-		`SELECT counter_steps, temp_valid, temp_c, sensor_fault FROM event_sensor_eaf WHERE event_id = 1`,
-	).Scan(&counterSteps, &tempValid, &tempC, &sensorFault); err != nil {
-		t.Fatalf("select migrated row: %v", err)
-	}
-	if counterSteps != 100000 {
-		t.Fatalf("counter_steps = %d, want 100000 (history lost)", counterSteps)
-	}
-	if tempValid.Valid || tempC.Valid || sensorFault.Valid {
-		t.Fatalf("new columns should be NULL historically: valid=%v temp=%v fault=%v",
-			tempValid.Valid, tempC.Valid, sensorFault.Valid)
-	}
-}
-
-func TestMigrateV3toV4SecondOpenNoRepeat(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "events.db")
-	createV3DB(t, path)
-
-	db, err := Open(path)
-	if err != nil {
-		t.Fatalf("first Open: %v", err)
-	}
-	db.Close()
-
-	// A second open of the already-migrated database must not re-run the
-	// migration (the ALTER columns already exist) and must succeed.
-	db2, err := Open(path)
-	if err != nil {
-		t.Fatalf("second Open (no re-migration): %v", err)
-	}
-	defer db2.Close()
-}
-
-func TestMigrateV3toV4RollbackOnError(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "events.db")
-	createV3DB(t, path)
-
-	// Simulate a partially-migrated database: temp_valid already exists, so the
-	// first ALTER fails and the whole migration must roll back.
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`ALTER TABLE event_sensor_eaf ADD COLUMN temp_valid INTEGER`); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-
-	if _, err := Open(path); err == nil {
-		t.Fatal("Open should fail when the migration cannot complete")
-	}
-
-	// The failed migration must leave the database at v3 with no temp_c /
-	// sensor_fault columns added.
-	db2, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db2.Close()
-	var version int
-	if err := db2.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		t.Fatal(err)
-	}
-	if version != 3 {
-		t.Fatalf("user_version = %d, want 3 (rollback)", version)
-	}
-	var n int
-	if err := db2.QueryRow(
-		`SELECT count(*) FROM pragma_table_info('event_sensor_eaf') WHERE name = 'temp_c' OR name = 'sensor_fault'`,
-	).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	if n != 0 {
-		t.Fatalf("rollback leaked columns: temp_c/sensor_fault present (%d)", n)
-	}
-}
+// ── EAF DS18B20 temperature persistence (MP15/MP16) ────────
 
 // TestRecordSensorEAFTemperature exercises the full path (Record → Close →
 // Open) for the EAF temperature columns: valid, valid zero, NULL and fault.
@@ -406,67 +282,7 @@ func TestRecordSensorEAFTemperature(t *testing.T) {
 	}
 }
 
-// ── MOUNT v6 audit columns + v4→v5 migration (MA10 CP6.1) ───────────────────
-
-// createV4DB writes a v4-shaped database: the shared events table plus the mount
-// detail tables without the MOUNT v6 columns, one historical row, and
-// user_version=4.
-func createV4DB(t *testing.T, path string) {
-	t.Helper()
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatalf("open v4 db: %v", err)
-	}
-	defer db.Close()
-	for _, s := range []string{
-		`CREATE TABLE events (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, event_type TEXT NOT NULL, source TEXT NOT NULL, subject TEXT, correlation_id TEXT)`,
-		`CREATE TABLE event_mount_command (event_id INTEGER PRIMARY KEY REFERENCES events(id), family TEXT NOT NULL, msg_id INTEGER NOT NULL, ra_min REAL, ra_max REAL, dec_min REAL, dec_max REAL, ra_deg REAL, dec_deg REAL, ra_velocity_dps REAL, dec_velocity_dps REAL, axis INTEGER, velocity_dps REAL, duration_ms INTEGER, ra_auth_id INTEGER, dec_auth_id INTEGER)`,
-		`CREATE TABLE event_mount_response (event_id INTEGER PRIMARY KEY REFERENCES events(id), family TEXT NOT NULL, msg_id INTEGER NOT NULL, ok INTEGER NOT NULL, error TEXT, boot_id TEXT, proto INTEGER, device_type TEXT, device_id TEXT, name TEXT, firmware_version TEXT, capabilities_json TEXT, state TEXT, ra_deg REAL, dec_deg REAL, tracking_maintained INTEGER, move_axis_ra_active INTEGER, move_axis_dec_active INTEGER, pulse_guide_ra_active INTEGER, pulse_guide_dec_active INTEGER, at_home INTEGER, position_uncertain INTEGER, power INTEGER, operation_id INTEGER, positioning_completed INTEGER, termination_reason TEXT, config_rev INTEGER, ra_velocity_dps REAL, dec_velocity_dps REAL, ra_min REAL, ra_max REAL, dec_min REAL, dec_max REAL)`,
-		`INSERT INTO events (id, ts, event_type, source, subject) VALUES (1, 1, 'mount.response', 'mount', 'state')`,
-		`INSERT INTO event_mount_response (event_id, family, msg_id, ok, state) VALUES (1, 'state', 7, 1, 'ready')`,
-		`PRAGMA user_version = 4`,
-	} {
-		if _, err := db.Exec(s); err != nil {
-			t.Fatalf("seed v4 db: %v", err)
-		}
-	}
-}
-
-func TestMigrateV4toV5PreservesHistory(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "events.db")
-	createV4DB(t, path)
-
-	db, err := Open(path)
-	if err != nil {
-		t.Fatalf("Open (migrate v4→v5): %v", err)
-	}
-	defer db.Close()
-
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		t.Fatalf("read user_version: %v", err)
-	}
-	if version != schemaVersion {
-		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
-	}
-
-	// The historical row is preserved; the new columns are NULL.
-	var state string
-	var selectedPolicy, activeConfig sql.NullString
-	var raLimited, raExec sql.NullFloat64
-	if err := db.QueryRow(
-		`SELECT state, selected_policy, active_config, ra_limited_dps, ra_exec_dps FROM event_mount_response WHERE event_id = 1`,
-	).Scan(&state, &selectedPolicy, &activeConfig, &raLimited, &raExec); err != nil {
-		t.Fatalf("select migrated row: %v", err)
-	}
-	if state != "ready" {
-		t.Fatalf("state = %q, want ready (history lost)", state)
-	}
-	if selectedPolicy.Valid || activeConfig.Valid || raLimited.Valid || raExec.Valid {
-		t.Fatalf("new columns should be NULL historically: policy=%v config=%v limited=%v exec=%v",
-			selectedPolicy.Valid, activeConfig.Valid, raLimited.Valid, raExec.Valid)
-	}
-}
+// ── MOUNT v6/v7 audit columns ───────────────────
 
 // TestRecordMountResponseV6Fields exercises the mount.response INSERT path for the
 // MOUNT v6 STATE columns (selected policy, active configuration, limited/executed
@@ -514,5 +330,273 @@ func TestRecordMountResponseV6Fields(t *testing.T) {
 	}
 	if sp != "high" || ac != "fine" || rl != 0.004 || re != 0.0035 {
 		t.Fatalf("bad v6 columns: policy=%s config=%s limited=%v exec=%v", sp, ac, rl, re)
+	}
+}
+
+// TestRebuildsObsoleteSchema verifies a database from a previous schema revision
+// is dropped and rebuilt (history discarded) rather than additively migrated: a
+// v5-shaped database with one historical row, once opened, is at the current
+// version with no historical row and the new PEC columns present.
+func TestRebuildsObsoleteSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		`CREATE TABLE events (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, event_type TEXT NOT NULL, source TEXT NOT NULL, subject TEXT, correlation_id TEXT)`,
+		`CREATE TABLE event_mount_response (event_id INTEGER PRIMARY KEY REFERENCES events(id), family TEXT NOT NULL, msg_id INTEGER NOT NULL, ok INTEGER NOT NULL, error TEXT)`,
+		`INSERT INTO events (id, ts, event_type, source, subject) VALUES (1, 1, 'mount.response', 'mount', 'state')`,
+		`INSERT INTO event_mount_response (event_id, family, msg_id, ok) VALUES (1, 'state', 7, 1)`,
+		`PRAGMA user_version = 5`,
+	} {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatalf("seed v5 db: %v", err)
+		}
+	}
+	db.Close()
+
+	opened, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open (rebuild): %v", err)
+	}
+	defer opened.Close()
+
+	var version int
+	if err := opened.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
+	}
+
+	// History is discarded: the historical row is gone.
+	var n int
+	if err := opened.QueryRow(`SELECT count(*) FROM events`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("events = %d, want 0 (history discarded)", n)
+	}
+
+	// The new PEC columns exist.
+	var cols int
+	if err := opened.QueryRow(
+		`SELECT count(*) FROM pragma_table_info('event_mount_response') WHERE name IN ('pec_active', 'pec_velocity_dps')`,
+	).Scan(&cols); err != nil {
+		t.Fatal(err)
+	}
+	if cols != 2 {
+		t.Fatalf("pec columns present = %d, want 2", cols)
+	}
+}
+
+// TestRecordMountResponseV7Fields exercises the mount.response INSERT path for the
+// MOUNT v7 STATE columns (pec_active, pec_velocity_dps), so a column/value mismatch
+// surfaces as a test failure.
+func TestRecordMountResponseV7Fields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.db")
+	if err := Init(path); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+
+	pecActive := true
+	pecVel := 0.001
+	Record(Event{
+		Type:          TypeMountResponse,
+		Source:        SourceMount,
+		Subject:       "state",
+		CorrelationID: "7",
+		Details: MountResponse{
+			Family:         "state",
+			MsgID:          7,
+			OK:             true,
+			PecActive:      &pecActive,
+			PecVelocityDps: &pecVel,
+		},
+	})
+
+	Close()
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer db.Close()
+
+	var pa int
+	var pv float64
+	if err := db.QueryRow(
+		`SELECT pec_active, pec_velocity_dps FROM event_mount_response WHERE event_id = 1`,
+	).Scan(&pa, &pv); err != nil {
+		t.Fatalf("select mount response: %v", err)
+	}
+	if pa != 1 || pv != 0.001 {
+		t.Fatalf("bad v7 columns: pec_active=%d pec_velocity_dps=%v", pa, pv)
+	}
+}
+
+// TestRecordMountCommandPec exercises the mount.command INSERT path for the
+// PEC_CONFIG model columns (gain, count, serialized model) and the PEC_ENABLE
+// toggle, so a column/value mismatch surfaces as a test failure.
+func TestRecordMountCommandPec(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.db")
+	if err := Init(path); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+
+	gain := 0.5
+	count := uint32(1)
+	model := json.RawMessage(`[{"amplitude_arcsec":63,"period_deg":3.58,"phase_rad":0}]`)
+	Record(Event{
+		Type:          TypeMountCommand,
+		Source:        SourceMount,
+		Subject:       "config",
+		CorrelationID: "7",
+		Details: MountCommand{
+			Family:   "config",
+			MsgID:    7,
+			PecGain:  &gain,
+			PecCount: &count,
+			PecModel: model,
+		},
+	})
+
+	enable := true
+	Record(Event{
+		Type:          TypeMountCommand,
+		Source:        SourceMount,
+		Subject:       "control",
+		CorrelationID: "8",
+		Details: MountCommand{
+			Family:    "control",
+			MsgID:     8,
+			PecEnable: &enable,
+		},
+	})
+
+	Close()
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer db.Close()
+
+	var g float64
+	var c int
+	var m string
+	if err := db.QueryRow(
+		`SELECT pec_gain, pec_count, pec_model FROM event_mount_command WHERE event_id = 1`,
+	).Scan(&g, &c, &m); err != nil {
+		t.Fatalf("select pec_config: %v", err)
+	}
+	if g != 0.5 || c != 1 || m != `[{"amplitude_arcsec":63,"period_deg":3.58,"phase_rad":0}]` {
+		t.Fatalf("bad pec_config columns: gain=%v count=%d model=%s", g, c, m)
+	}
+
+	var en int
+	if err := db.QueryRow(
+		`SELECT pec_enable FROM event_mount_command WHERE event_id = 2`,
+	).Scan(&en); err != nil {
+		t.Fatalf("select pec_enable: %v", err)
+	}
+	if en != 1 {
+		t.Fatalf("pec_enable = %d, want 1", en)
+	}
+}
+
+// TestMountResponsePecAuditDistinguishesNullFalseZero verifies the pointer audit
+// fields distinguish "absent" (NULL) from "present false" (0) and "present zero"
+// (0.0): a STATE that does not carry the PEC fields persists NULL, while a
+// disabled PEC persists concrete 0 values.
+func TestMountResponsePecAuditDistinguishesNullFalseZero(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.db")
+	if err := Init(path); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+
+	// Absent PEC fields (nil) → NULL.
+	Record(Event{
+		Type:          TypeMountResponse,
+		Source:        SourceMount,
+		Subject:       "state",
+		CorrelationID: "1",
+		Details:       MountResponse{Family: "state", MsgID: 1, OK: true},
+	})
+
+	// Present disabled PEC: pec_active=false, pec_velocity_dps=0.0.
+	pecOff := false
+	zero := 0.0
+	Record(Event{
+		Type:          TypeMountResponse,
+		Source:        SourceMount,
+		Subject:       "state",
+		CorrelationID: "2",
+		Details: MountResponse{
+			Family:         "state",
+			MsgID:          2,
+			OK:             true,
+			PecActive:      &pecOff,
+			PecVelocityDps: &zero,
+		},
+	})
+
+	Close()
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer db.Close()
+
+	var active1, active2 sql.NullInt64
+	var vel1, vel2 sql.NullFloat64
+	if err := db.QueryRow(
+		`SELECT pec_active, pec_velocity_dps FROM event_mount_response WHERE event_id = 1`,
+	).Scan(&active1, &vel1); err != nil {
+		t.Fatalf("select null row: %v", err)
+	}
+	if active1.Valid || vel1.Valid {
+		t.Fatalf("absent PEC fields should be NULL: active=%v vel=%v", active1, vel1)
+	}
+	if err := db.QueryRow(
+		`SELECT pec_active, pec_velocity_dps FROM event_mount_response WHERE event_id = 2`,
+	).Scan(&active2, &vel2); err != nil {
+		t.Fatalf("select zero row: %v", err)
+	}
+	if !active2.Valid || active2.Int64 != 0 || !vel2.Valid || vel2.Float64 != 0 {
+		t.Fatalf("disabled PEC should be present 0: active=%v vel=%v", active2, vel2)
+	}
+}
+
+// TestReopenCurrentSchemaPreservesEvents verifies reopening a database already at
+// the current schema version does not rebuild: its events survive the reopen.
+func TestReopenCurrentSchemaPreservesEvents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.db")
+	if err := Init(path); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	Record(Event{
+		Type:          TypeMountResponse,
+		Source:        SourceMount,
+		Subject:       "state",
+		CorrelationID: "1",
+		Details:       MountResponse{Family: "state", MsgID: 1, OK: true},
+	})
+	Close()
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer db.Close()
+
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM events`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("events = %d, want 1 (preserved across reopen)", n)
 	}
 }

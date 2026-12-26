@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-// unstowState builds a 24-field STATE response with the lifecycle fields the
+// unstowState builds a 26-field STATE response with the lifecycle fields the
 // UNSTOW admission and completion wait consume. boot_id is fixed at 9999 to match
 // the NewForTest session identity used by newStowMount (no restart is detected).
 func unstowState(id, state, atHome, uncertain, opID, positioningCompleted, termination, power int, raDeg, decDeg float64) string {
-	return fmt.Sprintf("2,%d,0,%d,%.6f,%.6f,0,0,0,0,0,%d,%d,%d,%d,%d,%d,0,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n",
+	return fmt.Sprintf("2,%d,0,%d,%.6f,%.6f,0,0,0,0,0,%d,%d,%d,%d,%d,%d,0,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000,0,0.000000000\n",
 		id, state, raDeg, decDeg, atHome, uncertain, power, opID, positioningCompleted, termination)
 }
 

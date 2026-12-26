@@ -43,7 +43,7 @@ func TestFixedDecimalRepresentation(t *testing.T) {
 
 	// STATE: six-decimal executed position, nine-decimal commanded and
 	// limited/executed velocity references.
-	stateResp := "2,2,0,0,12.500000,-33.000000,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004178074,0.000000000,1,0,0.004000000,0.000000000,0.003500000,0.000000000\n"
+	stateResp := "2,2,0,0,12.500000,-33.000000,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004178074,0.000000000,1,0,0.004000000,0.000000000,0.003500000,0.000000000,0,0.000000000\n"
 	c2, _ := newClient(t, stateResp)
 	s, err := c2.State()
 	if err != nil {

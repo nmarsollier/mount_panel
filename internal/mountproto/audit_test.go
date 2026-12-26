@@ -23,6 +23,8 @@ func TestCommandFamily(t *testing.T) {
 		CmdPark:          "action",
 		CmdReset:         "action",
 		CmdSelectConfig:  "config",
+		CmdPecConfig:     "config",
+		CmdPecEnable:     "control",
 	}
 	for cmd, want := range cases {
 		if got := commandFamily[cmd]; got != want {
@@ -56,16 +58,30 @@ func TestCommandDetailsCarriesPolicy(t *testing.T) {
 	}
 }
 
+func TestCommandDetailsCarriesPecModel(t *testing.T) {
+	gain := 0.5
+	count := uint32(1)
+	payload := &database.MountCommand{PecGain: &gain, PecCount: &count}
+	got := commandDetails("config", 9, payload)
+	if got.Family != "config" || got.MsgID != 9 || got.PecGain == nil || *got.PecGain != 0.5 ||
+		got.PecCount == nil || *got.PecCount != 1 {
+		t.Fatalf("bad pec_config command details: %+v", got)
+	}
+}
+
 func TestResponseDetailsState(t *testing.T) {
 	out := &StateResponse{
 		State:              "tracking",
 		TrackingMaintained: true,
 		OperationID:        42,
 		RaDeg:              12.5,
+		BootID:             9999,
 		SelectedPolicy:     "high",
 		ActiveConfig:       "fine",
 		RaLimitedDps:       0.004,
 		RaExecDps:          0.0035,
+		PecActive:          true,
+		PecVelocityDps:     0.001,
 	}
 	got := responseDetails("state", 7, ResultOK, out)
 	if !got.OK || got.Error != "" || got.State == nil || *got.State != "tracking" {
@@ -88,6 +104,15 @@ func TestResponseDetailsState(t *testing.T) {
 	}
 	if got.RaExecDps == nil || *got.RaExecDps != 0.0035 {
 		t.Fatalf("ra_exec_dps not captured: %+v", got)
+	}
+	if got.BootID == nil || *got.BootID != "9999" {
+		t.Fatalf("state boot_id not captured: %+v", got)
+	}
+	if got.PecActive == nil || !*got.PecActive {
+		t.Fatalf("pec_active not captured: %+v", got)
+	}
+	if got.PecVelocityDps == nil || *got.PecVelocityDps != 0.001 {
+		t.Fatalf("pec_velocity_dps not captured: %+v", got)
 	}
 }
 

@@ -1,0 +1,44 @@
+    <!-- ═══ PEC ═══ -->
+    <section class="tab-content" x-show="tab === 'pec'">
+
+      <!-- Learning -->
+      <div class="panel">
+        <div class="panel-header"><strong>Learning</strong></div>
+        <div class="coord-row">
+          <button class="primary" @click="pecStart()" :disabled="!mountConnected || pecRunning()">Start</button>
+          <button @click="pecPause()" :disabled="!mountConnected || !pecLearning()">Pause</button>
+          <button @click="pecResume()" :disabled="!mountConnected || !pecPaused()">Resume</button>
+          <button @click="pecStop()" :disabled="!mountConnected || !pecRunning()">Stop</button>
+        </div>
+        <div class="star-row">
+          <span class="grow"
+            x-text="pec.status.state + ' · ' + pec.status.observations + ' obs · ' + pec.status.intervals + ' intervals · ' + pec.status.span_sec + ' s'"></span>
+        </div>
+        <div class="star-row" x-show="pec.status.pier_side">
+          <span class="hint grow" x-text="'pier side ' + pec.status.pier_side"></span>
+        </div>
+        <div class="star-row">
+          <button @click="pecExport()" :disabled="pec.status.state !== 'stopped' || pec.status.observations === 0">Export CSV</button>
+        </div>
+        <div class="star-row" x-show="pec.error">
+          <span class="sensor-error grow" x-text="pec.error"></span>
+        </div>
+      </div>
+
+      <!-- Learned Model (later checkpoint) -->
+      <div class="panel">
+        <div class="panel-header"><strong>Learned Model</strong></div>
+        <div class="star-row">
+          <span class="hint grow">Available in a later checkpoint.</span>
+        </div>
+      </div>
+
+      <!-- Compensation and Safety (later checkpoint) -->
+      <div class="panel">
+        <div class="panel-header"><strong>Compensation and Safety</strong></div>
+        <div class="star-row">
+          <span class="hint grow">Available in a later checkpoint.</span>
+        </div>
+      </div>
+
+    </section>

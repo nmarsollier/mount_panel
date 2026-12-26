@@ -8,11 +8,11 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
 )
 
-// stateWithDec builds a 27-field STATE (3 header + 24 payload) with the given
+// stateWithDec builds a 29-field STATE (3 header + 26 payload) with the given
 // dec_deg (sign selects the pier side) and position_uncertain. state is REST and
 // tracking_maintained is false (consistent: no continuous session at rest).
 func stateWithDec(id, decDeg, posUncertain int) string {
-	return fmt.Sprintf("2,%d,0,0,12.500000,%d.000000,0,0,0,0,0,0,%d,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n",
+	return fmt.Sprintf("2,%d,0,0,12.500000,%d.000000,0,0,0,0,0,0,%d,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000,0,0.000000000\n",
 		id, decDeg, posUncertain)
 }
 
@@ -194,7 +194,7 @@ func TestStatusReferenceValidityTransitions(t *testing.T) {
 	}{
 		{
 			"power down, uncertain",
-			"2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,1,0,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n",
+			"2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,1,0,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000,0,0.000000000\n",
 			false, true, false,
 		},
 		{
@@ -233,7 +233,7 @@ func TestStatusReferenceValidityTransitions(t *testing.T) {
 // Fine/High telemetry fields: selected policy, active configuration, and the limited
 // and executed velocities, distinct from the commanded reference velocity.
 func TestStatusPropagatesMotionFields(t *testing.T) {
-	state := "2,1,0,2,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.004178074,0.000000000,1,0,0.004000000,0.000000000,0.003500000,0.000000000\n"
+	state := "2,1,0,2,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.004178074,0.000000000,1,0,0.004000000,0.000000000,0.003500000,0.000000000,0,0.000000000\n"
 	c, _ := newQueueMountClient(state, configResp(2, 3))
 	defer c.Close()
 	m := NewForTest(c, 9999, true, germanCaps())
@@ -268,7 +268,7 @@ func TestStatusPropagatesMotionFields(t *testing.T) {
 // TestStatusPropagatesOperationID (R04) verifies the UI status exposes the
 // firmware operation_id, so the frontend UNSTOW admission can gate on it.
 func TestStatusPropagatesOperationID(t *testing.T) {
-	state := "2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,7,0,0,0,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n"
+	state := "2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,7,0,0,0,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000,0,0.000000000\n"
 	c, _ := newQueueMountClient(state, configResp(2, 3))
 	defer c.Close()
 	m := NewForTest(c, 9999, true, germanCaps())

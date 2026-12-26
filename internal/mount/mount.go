@@ -10,6 +10,7 @@ import (
 
 	"github.com/nmarsollier/mount_panel/internal/deviceconn"
 	"github.com/nmarsollier/mount_panel/internal/mountproto"
+	"github.com/nmarsollier/mount_panel/internal/pec"
 	"github.com/nmarsollier/mount_panel/internal/statecache"
 )
 
@@ -141,6 +142,11 @@ type Mount struct {
 	// reset on disconnect.
 	authID  [2]uint32 // guarded by mu; [0]=RA, [1]=DEC
 	renewal *renewalWorker
+
+	// pec is the session-scoped supervised PEC capture state (CP4.2.1), guarded by
+	// mu and finalized on disconnect. Capture only; no fitting at this checkpoint.
+	// It is a value (not a pointer) so a zero-value Mount is safe to use.
+	pec pec.Session
 
 	// limitsMu serializes the SetLimits-from-current read-modify-write (fresh STATE
 	// + cached CONFIG → CONFIG_LIMITS) so two concurrent setters cannot each read a
@@ -357,6 +363,7 @@ func (m *Mount) disconnectLocked(c *mountproto.Client) {
 			m.renewal = nil
 		}
 		m.resetCaches()
+		m.pec.Finalize()
 	}
 	m.mu.Unlock()
 }

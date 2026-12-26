@@ -6,11 +6,12 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/proto"
 )
 
-// StateResponse is a coherent 24-field snapshot of the whole mount (MOUNT v6). It
+// StateResponse is a coherent 26-field snapshot of the whole mount (MOUNT v7). It
 // is a single firmware observation: executed mechanical positions, the component
-// indicators, the lifecycle tuple, the commanded/limited/executed velocities and
-// the Fine/High selected policy and active configuration. No astronomical
-// coordinates, canonical steps or MRES are exposed.
+// indicators, the lifecycle tuple, the commanded/limited/executed velocities, the
+// Fine/High selected policy and active configuration, and the RA PEC active flag
+// and admitted PEC velocity. No astronomical coordinates, canonical steps or MRES
+// are exposed.
 type StateResponse struct {
 	State                string
 	RaDeg                float64
@@ -36,6 +37,8 @@ type StateResponse struct {
 	DecLimitedDps        float64
 	RaExecDps            float64
 	DecExecDps           float64
+	PecActive            bool
+	PecVelocityDps       float64
 }
 
 // State asks the mount for a coherent snapshot.
@@ -77,6 +80,8 @@ func (c *Client) parseState(resp *proto.CSVResponse) (any, error) {
 		DecLimitedDps:        ps.Float(f[21], "dec_limited_dps"),
 		RaExecDps:            ps.Float(f[22], "ra_exec_dps"),
 		DecExecDps:           ps.Float(f[23], "dec_exec_dps"),
+		PecActive:            ps.Bool(f[24], "pec_active"),
+		PecVelocityDps:       ps.Float(f[25], "pec_velocity_dps"),
 	}
 	if ps.Err() != nil {
 		return nil, ps.Err()

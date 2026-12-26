@@ -14,6 +14,7 @@ import (
 	"github.com/nmarsollier/mount_panel/internal/fan"
 	"github.com/nmarsollier/mount_panel/internal/mount"
 	"github.com/nmarsollier/mount_panel/internal/nina"
+	"github.com/nmarsollier/mount_panel/internal/pec"
 )
 
 // App is the Wails binding between the Alpine.js frontend and the mount.
@@ -275,6 +276,37 @@ func (a *App) SetLocation(lat, lon, elevation float64) error {
 // (1.0 = the sidereal rate); the mount persists them as deg/s.
 func (a *App) SetGuideRates(ra, dec float64) error {
 	return mount.Get().SetGuideRates(ra, dec)
+}
+
+// PecStatus returns the supervised PEC capture status (CP4.2.1).
+func (a *App) PecStatus() pec.Snapshot {
+	return mount.Get().PecStatus()
+}
+
+// StartPecLearning begins a supervised PEC learning session (capture only).
+func (a *App) StartPecLearning() error {
+	return mount.Get().StartPecLearning()
+}
+
+// PausePecLearning excludes an unsuitable span from the active learning session.
+func (a *App) PausePecLearning() error {
+	return mount.Get().PausePecLearning()
+}
+
+// ResumePecLearning resumes collection in a new interval.
+func (a *App) ResumePecLearning() error {
+	return mount.Get().ResumePecLearning()
+}
+
+// StopPecLearning finalizes the session for inspection and export.
+func (a *App) StopPecLearning() error {
+	return mount.Get().StopPecLearning()
+}
+
+// ExportPecSession returns the captured observations as CSV for offline validation
+// against PHD2 GuideLogs.
+func (a *App) ExportPecSession() (string, error) {
+	return mount.Get().ExportPecSession()
 }
 
 // FocusMove moves the focuser a relative number of steps.

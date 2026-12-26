@@ -21,6 +21,12 @@ Governance rules:
 
 ## Synchronization
 
+- Re-synchronized: **2026-12-26 (MOUNT v7 / PEC01)** — the mount snapshot was re-copied from
+  `mount_firmware/docs/specifications/PROTO01_SPECIFICATION.md` (MOUNT **v7**, `proto = 7`, the
+  PEC01 CP2.2 extension). Source == destination verified byte-identical (SHA-256
+  `d2e44ae54cde430b907b54d38013ebe301e8911b49be4cb8b740396a070ee194`). The mount row's
+  `Branch`/`HEAD commit`/`Source tree`/`Doc vs HEAD` columns are not refreshed (no commit identifier
+  is invented; the v7 document is a working-tree copy).
 - Re-synchronized: **2026-12-13 (EAF DS18B20)** — the EAF snapshot was updated to
   the upstream `eaf_firmware` **PROTO01 v3** contract: proto `2`→`3`, CAPABILITIES
   `flags` `63`→`575` (bit 9 `temperature_sensor`), and STATE extended from 9 to 12
@@ -55,7 +61,7 @@ Governance rules:
 | # | Identifier | Source repo | Original path | Branch | HEAD commit (full SHA) | Source tree | Doc vs HEAD | Proto | Approval status |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | common | `mount_firmware` | `docs/specifications/PROTO01_COMMON.md` | `main` | `6d832a58bb62b49cc4778c2a6bf05d9e711ced06` | dirty¹ | clean | —² | finalized normative |
-| 2 | mount | `mount_firmware` | `docs/specifications/PROTO01_SPECIFICATION.md` | `extract_maths` | `b6f76ffd82e36a34b1559a057d8d493a918e476b` | dirty³ | dirty³ | `3` | owner-approved (audit Part I; firmware implemented) |
+| 2 | mount | `mount_firmware` | `docs/specifications/PROTO01_SPECIFICATION.md` | `extract_maths` | `b6f76ffd82e36a34b1559a057d8d493a918e476b` | dirty³ | dirty³ | `7` | normative v7 (PEC01 CP2.2; firmware implemented + host-validated) |
 | 3 | eaf | `eaf_firmware` | `docs/PROTO01_SPECIFICATION.md` | `main` | `a4cee986f35c85ed178b63568e537fdb39d9a3cb` | clean | dirty⁴ | `3` | implemented (spec §3; "implemented in the firmware, flashing scripts and host test suite") |
 | 4 | fan | `fan_firmware` | `docs/PROTO01_SPECIFICATION.md` | `main` | `460d582c70c179710a4607a28ff8e0829100fb22` | clean | clean | `2` | owner decisions approved (§16) |
 | 5 | amb | `amb_firmware` | `docs/PROTO01_SPECIFICATION.md` | `main` | `69b4edf79314a537abf38b9c851da5a06d2526af` | clean | clean | `2` | owner decisions A–I approved (§15) |
@@ -94,7 +100,7 @@ Full 64-character SHA-256 digests. Source and destination must be identical.
 | # | Identifier | Source SHA-256 | Destination SHA-256 |
 |---|---|---|---|
 | 1 | common | `96b46fc866a680c2c4bcecaab06610598473fa736bfd9a79350e61451e2600ee` | `96b46fc866a680c2c4bcecaab06610598473fa736bfd9a79350e61451e2600ee` |
-| 2 | mount | `cc3d9763cf0f8078eaf952800ef4b622f3344489a5191c632a1cbbb1e695ed42` | `cc3d9763cf0f8078eaf952800ef4b622f3344489a5191c632a1cbbb1e695ed42` |
+| 2 | mount | `d2e44ae54cde430b907b54d38013ebe301e8911b49be4cb8b740396a070ee194` | `d2e44ae54cde430b907b54d38013ebe301e8911b49be4cb8b740396a070ee194` |
 | 3 | eaf | `609e99969173d0bb2f7f201059ddd8352d44d4338da1c4f5a243183743f37eb6` | `609e99969173d0bb2f7f201059ddd8352d44d4338da1c4f5a243183743f37eb6` |
 | 4 | fan | `55249a88e8b11e2253d03c8e60663dc5659d747b418e94f65abfd5cf0e980f2d` | `55249a88e8b11e2253d03c8e60663dc5659d747b418e94f65abfd5cf0e980f2d` |
 | 5 | amb | `bad73e7b6d8924eea20ec06ca1fc523427aa911c76f86898f4f9cffdd854fdb2` | `bad73e7b6d8924eea20ec06ca1fc523427aa911c76f86898f4f9cffdd854fdb2` |

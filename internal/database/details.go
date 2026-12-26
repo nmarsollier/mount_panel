@@ -40,6 +40,12 @@ type MountCommand struct {
 	DecMax *float64
 	// config (SELECT_CONFIG)
 	Policy *uint32
+	// config (PEC_CONFIG)
+	PecGain  *float64
+	PecCount *uint32
+	PecModel json.RawMessage
+	// control (PEC_ENABLE)
+	PecEnable *bool
 	// destination (SLEW_TO / SLEW_AND_TRACK)
 	RaDeg  *float64
 	DecDeg *float64
@@ -95,6 +101,8 @@ type MountResponse struct {
 	DecLimitedDps        *float64
 	RaExecDps            *float64
 	DecExecDps           *float64
+	PecActive            *bool
+	PecVelocityDps       *float64
 	// config
 	RaMin  *float64
 	RaMax  *float64

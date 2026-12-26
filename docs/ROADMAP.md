@@ -74,6 +74,7 @@ initiative out of order.
 | STOW01 | Configurable storage position (mechanical stow) | — | **Completed — owner-accepted and closed** (CP0 approved; CP1 implemented and reviewed; CP2 physically validated and owner-accepted) — see [`analysis/STOW01_CP0_DESIGN.md`](analysis/STOW01_CP0_DESIGN.md) |
 | NINA01 | NINA Framing Assistant integration (send bright star; AST06 polar ordering) | — | Implemented — owner functionally validated; final closure pending owner test results — see [`analysis/NINA01_CP0_DESIGN.md`](analysis/NINA01_CP0_DESIGN.md) |
 | NINA02 | Dual Scope Alignment (calibrate main/guidescope optical offset; adjusted guidescope coordinates) | NINA01 (reuse `internal/nina`) | **Implementation + automated validation complete; physical validation pending** — see [`analysis/NINA02_CP0_DESIGN.md`](analysis/NINA02_CP0_DESIGN.md) |
+| PEC01 | RA-only periodic-error correction (firmware execution; gateway learning/model/activation) | MOUNT v7 (firmware CP0–CP2 host-validated) | CP3.1 gateway MOUNT v7 migration **closed — owner-validated**; CP4.0 learning-algorithm design **accepted**; CP4.1 offline prototype **validated** (direct unguided PE + synthetic command-only recovery; real guided command-only pending); CP4.2 gateway service + UI **approved**; CP4.2.1 supervised capture **in progress** — see [`analysis/PEC01_CP4_2_DESIGN.md`](analysis/PEC01_CP4_2_DESIGN.md) |
 
 ## Pending Initiatives
 
@@ -381,6 +382,44 @@ perfect mechanical alignment between the two optical axes.
   calibrate); additive `ui.App` bindings and a Tools-tab panel.
 - No firmware, serial protocol, mount domain authority or Alpaca contract change; no new plate-solving
   engine, no automatic telescope movement, no guiding/imaging pipeline.
+
+## PEC01 — RA-only Periodic Error Correction
+
+**Status:** CP3.1 (gateway MOUNT v7 migration) **closed — owner-validated** (host regression/race/vet
+green; physical integration pending). CP4.0 (learning-algorithm design) **accepted**; CP4.1 (isolated
+offline prototype, `tools/pec_prototype/`) **validated** — the **direct unguided PE** prediction and the
+**synthetic command-only recovery** are confirmed, while the **real guided command-only reconstruction**
+remains pending; CP4.2 (gateway PEC service + operator UI) **approved**; **CP4.2.1 supervised capture is
+in progress**. The firmware owns mathematical evaluation, motion admission and execution (PEC01
+CP0–CP2, implemented and host-validated in `mount_firmware`); the gateway owns learning, model
+persistence, phase estimation, confidence and activation decisions (future checkpoints). See
+[`analysis/PEC01_CP4_2_DESIGN.md`](analysis/PEC01_CP4_2_DESIGN.md) and
+[`analysis/PEC01_CP4_DESIGN.md`](analysis/PEC01_CP4_DESIGN.md).
+
+### Motivation
+
+Mechanical periodic error (predominantly wave-generator-locked, ≈63–64 ″ peak-to-peak on the H300) is
+a repeatable disturbance PEC corrects open-loop. MOUNT v7 adds the firmware execution surface —
+`PEC_CONFIG` (command 19) loads the RA-only component model, `PEC_ENABLE` (command 20) activates it,
+and STATE reports `pec_active` and `pec_velocity_dps` — while the gateway owns the model and
+activation decisions.
+
+### Scope
+
+- **CP3 (gateway MOUNT v7 migration):** the gateway speaks `proto = 7`, parses the 26-field STATE,
+  serializes `PEC_CONFIG`/`PEC_ENABLE`, and records the PEC model and telemetry in the audit log
+  (schema v6, history discarded by owner decision). No learning, activation, persistence or UI.
+- **Deferred (KISS/YAGNI):** learning algorithm, phase estimation, confidence, model persistence
+  (future `config.json`), automatic activation, UI.
+
+### Architectural constraints
+
+- Learning is **supervised and operator-controlled** (Start/Pause/Resume/Stop → fit → Evaluate →
+  Accept/Discard); no continuous automatic learning. Only the accepted model persists in `config.json`.
+- The durable PEC model persists in `config.json` (D-PEC7), never the audit database (a disposable
+  event trail).
+- No firmware change in the gateway checkpoint; no Alpaca surface (ITelescopeV4 has no PEC property);
+  no UI change.
 
 ## Current checkpoint
 

@@ -35,6 +35,8 @@ func (m *Mount) SetTracking(enabled bool) error {
 			return err
 		}
 		m.clearAuth(c)
+		// A tracking stop is a lifecycle discontinuity for PEC capture.
+		m.pecSplit()
 		m.invalidateState(c)
 		return nil
 	}

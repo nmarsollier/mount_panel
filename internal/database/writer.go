@@ -230,6 +230,7 @@ func childInsert(s *statements, r row) (*sql.Stmt, []any) {
 			d.Axis, d.VelocityDps, d.DurationMs,
 			d.RaAuthID, d.DecAuthID,
 			d.Policy,
+			d.PecGain, d.PecCount, rawOrNil(d.PecModel), d.PecEnable,
 		}
 	case TypeMountResponse:
 		d := r.details.(MountResponse)
@@ -246,6 +247,7 @@ func childInsert(s *statements, r row) (*sql.Stmt, []any) {
 			d.SelectedPolicy, d.ActiveConfig,
 			d.RaLimitedDps, d.DecLimitedDps, d.RaExecDps, d.DecExecDps,
 			d.RaMin, d.RaMax, d.DecMin, d.DecMax,
+			d.PecActive, d.PecVelocityDps,
 		}
 	case TypeSensorReading:
 		switch r.source {

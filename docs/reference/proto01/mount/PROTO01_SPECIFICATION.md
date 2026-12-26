@@ -1,9 +1,11 @@
-# PROTO01 — Internal mount wire protocol: technical specification (MOUNT v5)
+# PROTO01 — Internal mount wire protocol: technical specification (MOUNT v7)
 
-**Status:** normative MOUNT v5 contract (`proto = 5`). Consolidated from the approved
+**Status:** normative MOUNT v7 contract (`proto = 7`). Consolidated from the approved
 MOUNT v4 target in `docs/audit/ASTRO01_AUDIT.md` Part I (D27–D37) and the committed firmware
-implementation in `main/proto/`, plus the MOUNT v5 CAPS extension (the sixteenth
-`max_manual_dps` field, CLEAN-CP5.3). Historical decisions remain in
+implementation in `main/proto/`, plus the MOUNT v6 Fine/High extension (MA10 CP4), and the MOUNT v7
+RA-only periodic-error-correction extension (PEC01 CP2.2): `PEC_CONFIG` loads the component model,
+`PEC_ENABLE` activates/deactivates it, and STATE reports the PEC active flag and the signed admitted
+PEC velocity. Historical decisions remain in
 `docs/audit/ASTRO01_AUDIT.md`; this document is the device specification, not the decision
 trail.
 
@@ -14,7 +16,7 @@ gateway keeps a byte-for-byte snapshot at `mount_panel/docs/reference/proto01/mo
 line size, parser, precision, session lifecycle and the common result codes `0–4` are
 normative in **[`PROTO01_COMMON.md`](PROTO01_COMMON.md)** and are not repeated here
 (§3, §4, §7, §8, §9, §10, §11, §12 point to it). This document
-defines the mount-specific v5 catalog, enums, domain result codes, domain semantics,
+defines the mount-specific v7 catalog, enums, domain result codes, domain semantics,
 migration and tests.
 
 ## 1. Scope and governance
@@ -34,18 +36,22 @@ limits, velocity ceilings, motion execution and the mechanical reference.
 
 ## 2. Coordinated migration and compatibility
 
-MOUNT v5 (`proto = 5`) adds a sixteenth CAPS data field (`max_manual_dps`, the static
-effective manual capability) to MOUNT v4. MOUNT v4 (`proto = 4`) in turn replaced MOUNT v3
-(`proto = 3`, ids 0–18) with a renumbered 17-command catalog: command id 6 is the unified
-`TRACKING` and id 7 (`TRACKING_UPDATE`) is retired and unassigned. No build flag, no dual
-dispatch, no permanent compatibility layer; the handshake rejects incompatible versions with
+MOUNT v6 (`proto = 6`) adds the Fine/High surface to MOUNT v5: a 16-field CAPS (effective Fine/High
+velocity + resolution, derived acceleration; the obsolete `max_slew_dps`/`max_continuous_dps`/
+`decel_dps2`/`max_manual_dps` fields are removed), a 24-field STATE (selected policy, active
+configuration, limited target and instantaneous executed velocity) and the `SELECT_CONFIG` command.
+MOUNT v5
+(`proto = 5`) in turn added the static `max_manual_dps` CAPS field to MOUNT v4, which replaced
+MOUNT v3 with a renumbered 17-command catalog (id 6 unified TRACKING, id 7 retired). No build flag,
+no dual dispatch, no permanent compatibility layer; the handshake rejects incompatible versions with
 `INCOMPATIBLE_PROTOCOL`. The three accessory firmwares (EAF/FAN/AMB) keep their own protocols
-unchanged (D37). The firmware speaks v5 only; the gateway client migrates on the coordinated
+unchanged (D37). The firmware speaks v7 only; the gateway client migrates on the coordinated
 branch and is not
 operationally deployed until the coordinated activation increment (ASTRO01.7.6) — no
 intermediate deployment removes GOTO/HOME/tracking/DestinationSideOfPier functionality,
 and the firmware C astronomy is preserved (AST-000) until its validated Go replacement is
-operational.
+operational. The `mount_panel` production integration (CP6) is implemented and the gateway speaks
+v7; the MOUNT v6 gateway is historical.
 
 ## 3. Unified message grammar
 
@@ -61,26 +67,26 @@ failed/malformed-handshake authorization revocation (cache preserved) are define
 
 | Field | Value |
 |---|---|
-| `proto` | `4` |
+| `proto` | `7` |
 | `device_type` | `0` (mount) |
 | `device_id` | profile id (`H300`/`bft`/`monturita`) — the only identity |
 | `firmware_version` | `0.1.0` |
 | `boot_id` | decimal uint32 |
 
-Example (compatible, id 1, proto 5, H300):
+Example (compatible, id 1, proto 7, H300):
 
 ```
-0,1,5\n            →  0,1,0,5,0,H300,0.1.0,383890973\n
+0,1,7\n            →  0,1,0,7,0,H300,0.1.0,383890973\n
 ```
 
 Example (incompatible):
 
 ```
-0,1,3\n            →  0,1,3,4\n
+0,1,3\n            →  0,1,3,7\n
 ```
 
 The incompatible response carries exactly one success field — the firmware's `proto`
-(`4`) — after the result code (`3`). The gateway decodes this path independently of the
+(`7`) — after the result code (`3`). The gateway decodes this path independently of the
 success path and reports both versions on mismatch.
 
 ---
@@ -95,8 +101,8 @@ adds `proto`).
 | # | Command | Request args | Success args | Notes |
 |---|---|---|---|---|
 | 0 | HANDSHAKE | 1 (`client_proto`) | 5 | §4; failure carries `proto` |
-| 1 | CAPS | 0 | 15 | §5.2 |
-| 2 | STATE | 0 | 18 | §5.3 |
+| 1 | CAPS | 0 | 16 | §5.2 |
+| 2 | STATE | 0 | 26 | §5.3 |
 | 3 | CONFIG_GET | 0 | 5 | §5.4 |
 | 4 | CONFIG_LIMITS | 4 | 1 | §5.5 |
 | 5 | SLEW_TO | 2 | 0 | §5.6 |
@@ -112,6 +118,9 @@ adds `proto`).
 | 15 | PARK | 0 | 0 | §5.13 |
 | 16 | UNPARK | 0 | 0 | §5.13 |
 | 17 | RESET | 0 | 0 | §5.13 |
+| 18 | SELECT_CONFIG | 1 | 0 | §5.14 |
+| 19 | PEC_CONFIG | 26 | 0 | §5.15 |
+| 20 | PEC_ENABLE | 1 | 0 | §5.16 |
 
 ### 5.1 `0 HANDSHAKE` — see §4
 
@@ -122,8 +131,9 @@ Request: `1,<id>`
 Response (success): `1,<id>,0,` then, in order:
 
 `<name>,<geometry>,<ra_reference_offset_deg>,<ra_hard_min>,<ra_hard_max>,<dec_hard_min>,
-<dec_hard_max>,<ra_def_min>,<ra_def_max>,<dec_def_min>,<dec_def_max>,<max_slew_dps>,
-<max_continuous_dps>,<accel_dps2>,<decel_dps2>,<max_manual_dps>`
+<dec_hard_max>,<ra_def_min>,<ra_def_max>,<dec_def_min>,<dec_def_max>,
+<fine_velocity_dps>,<high_velocity_dps>,<fine_resolution_arcsec>,<high_resolution_arcsec>,
+<accel_dps2>`
 
 - `name` — display name (text; `H300` / `BFT` / `Monturita`).
 - `geometry` — §6.2 (`0` german / `1` fork).
@@ -131,23 +141,24 @@ Response (success): `1,<id>,0,` then, in order:
   meridian, the mechanical scale the Go geometry consumes).
 - `ra/dec_hard_min/max` — mechanical (hard) axis limits, float, 6 decimals.
 - `ra/dec_def_min/max` — default operational limits, float, 6 decimals.
-- `max_slew_dps` — maximum finite slew velocity, float, 9 decimals.
-- `max_continuous_dps` — maximum admitted continuous velocity, float, 9 decimals.
-- `accel_dps2`, `decel_dps2` — slew acceleration/deceleration, float, 6 decimals.
-- `max_manual_dps` — **static effective manual (MoveAxis) capability**, float, 9 decimals.
-  It is the firmware-computed manual-only ceiling `min(max_manual_dps, max_continuous_dps,
-  pulse-budget ceiling at the continuous MRES)`, not the raw nominal manual profile
-  parameter and not a movement-admission guarantee. `0` means manual capability is
-  unavailable. Dynamic admission (state, authorization, limit proximity, fault) remains
-  authoritative in firmware and is not encoded here.
+- `fine_velocity_dps`, `high_velocity_dps` — the effective continuous velocity ceiling of the
+  Fine and High configurations, float, 9 decimals (the MA10 centralized capability `V_eff`, the
+  minimum of the configured motor RPM and the STEP-generation budget). MoveAxis auto-selects High
+  for fast motion, so `high_velocity_dps` is the effective maximum MoveAxis velocity; it is also the
+  principal finite-slew velocity (the finite trajectory runs its principal phase at High, then a
+  residual Fine correction when necessary).
+- `fine_resolution_arcsec`, `high_resolution_arcsec` — the nominal angular resolution (arcsec/pulse)
+  of each configuration, float, 6 decimals.
+- `accel_dps2` — the derived symmetric acceleration magnitude (deg/s²), float, 6 decimals
+  (`V_eff(High) / max_transition_time_s`), shared by finite and continuous motion.
 
 **Excluded (internal, D31):** gear ratio, full-step angle, canonical microsteps, MRES,
-chopper, pulse frequency/budget, quantization rules, slew/move speed tables and
-`gentle_distance_deg`. The firmware owns mechanical capabilities; the gateway must not
-duplicate them. Identity (`device_type`, `device_id`, `firmware_version`, `boot_id`) is
-carried by the handshake, not CAPS.
+chopper, pulse frequency/budget, quantization rules, slew/move speed tables, and the obsolete MA09
+`max_slew_dps`/`max_continuous_dps`/`decel_dps2`/`max_manual_dps` fields. The firmware owns mechanical
+capabilities; the gateway must not duplicate them. Identity (`device_type`, `device_id`,
+`firmware_version`, `boot_id`) is carried by the handshake, not CAPS.
 
-### 5.3 `2 STATE` (read) — 18 fields
+### 5.3 `2 STATE` (read) — 26 fields
 
 Request: `2,<id>`
 
@@ -156,7 +167,8 @@ Response (success): `2,<id>,0,` then, in order:
 `<state>,<ra_deg>,<dec_deg>,<tracking_maintained>,<move_axis_ra_active>,
 <move_axis_dec_active>,<pulse_guide_ra_active>,<pulse_guide_dec_active>,<at_home>,
 <position_uncertain>,<power>,<operation_id>,<positioning_completed>,<termination_reason>,
-<config_rev>,<boot_id>,<ra_velocity_dps>,<dec_velocity_dps>`
+<config_rev>,<boot_id>,<ra_velocity_dps>,<dec_velocity_dps>,<selected_policy>,
+<active_config>,<ra_limited_dps>,<dec_limited_dps>,<ra_exec_dps>,<dec_exec_dps>`
 
 - `state` — §6.3. `ra_deg`, `dec_deg` — executed mechanical axis position, float, 6
   decimals (degrees; no astronomical coordinates, no canonical steps on the wire, D32).
@@ -176,8 +188,29 @@ Response (success): `2,<id>,0,` then, in order:
   (E370/E376), float, 9 decimals: finite positioning → the signed cruise reference; fine
   correction / safe stopping / REST / PARKED / ERROR → `0`; TRACKING → effective `B+M+P`.
   Never instantaneous measured velocity (MA06 deferred).
+- `selected_policy` — the Fine/High **startup policy** (§6.7: `0` Fine / `1` High), set by
+  SELECT_CONFIG. Distinct from the active configuration; a change never reconfigures an active
+  session.
+- `active_config` — the **active mechanical configuration** (§6.7: `0` Fine / `1` High /
+  `2` none while at rest). The verified physical configuration in effect: it changes only when a
+  configuration transition (promotion or restoration) completes, never toward a pending target.
+- `ra_limited_dps`, `dec_limited_dps` — the **limited target velocity** (the saturated base+manual
+  target the transition is moving toward), float, 9 decimals, signed. The **timed guide contribution
+  is excluded** — this is the continuous base+manual component only, distinct from the commanded
+  reference (`ra_velocity_dps`) which includes the timed guide. For finite motion it is the signed
+  cruise reference. The original (unsaturated) client request is not retained or transmitted.
+- `ra_exec_dps`, `dec_exec_dps` — the **instantaneous executed velocity** (the generator's current
+  transition velocity), float, 9 decimals, signed. The timed guide contribution is excluded (this is
+  the continuous base component). A commanded generator reference, not measured physical motor
+  velocity.
+- `pec_active` — `1` when the RA PEC correction is currently applied, `0` otherwise (distinct from a
+  loaded-but-inactive model). `pec_velocity_dps` — the **signed admitted PEC velocity** on RA,
+  float, 9 decimals, signed (a commanded reference, separate from base and PulseGuide, R13/R19).
+  The composed `ra_velocity_dps`/`ra_limited_dps` already include the PEC contribution; these two
+  fields isolate the PEC component so the gateway can distinguish requested from applied/limited
+  correction. Never a measured physical velocity.
 
-The 18 fields are one coherent snapshot read under the existing locks; the gateway parses
+The 26 fields are one coherent snapshot read under the existing locks; the gateway parses
 them in one pass and never reconstructs lifecycle fields from unrelated observations.
 
 **Excluded (D32/E360):** `tracking`, astronomical RA/DEC, LST, SideOfPier, `time_valid`,
@@ -209,7 +242,7 @@ new limits.
 ### 5.6 `5 SLEW_TO` (write) — 2 → 0
 
 Request: `5,<id>,<ra_deg>,<dec_deg>` — absolute mechanical destination in axis degrees
-(signed float, 6 decimals). No speed parameter: the firmware uses `max_slew_dps`.
+(signed float, 6 decimals). No speed parameter: the firmware uses the effective High capability.
 Response: `5,<id>,0`. Requires REST and a valid reference (`POSITION_UNCERTAIN` otherwise).
 `operation_id` = this transaction id (D33).
 
@@ -278,11 +311,52 @@ ERROR (DEF-05) and does not clear a latched fault.
 - `RESET` `17,<id>` — Response `17,<id>,0` (or `17,<id>,4` if the reboot timer cannot be
   created); the firmware reboots ~200 ms later.
 
+### 5.14 `18 SELECT_CONFIG` (write) — 1 → 0
+
+Request: `18,<id>,<policy>` — `policy` §6.7 (`0` Fine / `1` High). Sets the continuous-motion
+**startup policy**. Response `18,<id>,0`. A policy change never directly reconfigures an active
+session (a selector change does not promote or restore) — it only affects the next session started
+from REST. Idempotent via the cache; `policy > 1` or a non-numeric value is `INVALID_REQUEST`.
+
+### 5.15 `19 PEC_CONFIG` (write) — 26 → 0
+
+Request: `19,<id>,<gain>,<count>,<A0>,<P0>,<φ0>,…,<A7>,<P7>,<φ7>` — the RA-only periodic-error
+model. Fixed arity: `gain`, `count`, then exactly **eight** component triplets; unused triplets are
+canonical zero padding and are ignored. Response `19,<id>,0`.
+
+- `gain` — partial-compensation gain, float, 6 decimals, `[0,1]`.
+- `count` — number of active components, uint, `0..8`. `count=0` is a valid empty model that
+  **cannot** be enabled.
+- `Ak` — component amplitude, float, 6 decimals, `≥ 0` arc-sec.
+- `Pk` — component period, float, 6 decimals, `≥ 0.01` output-axis degrees
+  (`MOTORS_PEC_MIN_PERIOD_DEG`; a shorter period is rejected).
+- `φk` — component phase, float, 6 decimals, radians.
+
+Validation (full pre-apply, side-effect-free): malformed/non-finite → `INVALID_REQUEST`; `gain`
+outside `[0,1]`, `count > 8`, any active component with `Ak < 0`, non-positive `Pk`, or the aggregate
+envelope `gain·Σ_{k<count}(Ak/3600)·(2π/Pk) > 0.10` → `OUT_OF_RANGE`; a request while PEC is active
+(disable first) → `INVALID_STATE`. A rejection preserves the previous model. The model is **inactive**
+until `PEC_ENABLE 1`.
+
+### 5.16 `20 PEC_ENABLE` (write) — 1 → 0
+
+Request: `20,<id>,<enable>` — `enable` `0`/`1`. Response `20,<id>,0`.
+
+- `enable=1` — activate the loaded model. Requires a loaded valid model (`count > 0`), maintained
+  **Fine** tracking, a valid reference, and no manual/stop/transition, and the complete D22 activation
+  candidate (base + manual + PEC envelope + active guide + instantaneous reference) must fit → else
+  `INVALID_STATE` for an eligibility failure, `OUT_OF_RANGE` for an inadmissible candidate.
+- `enable=0` — withdraw PEC: deactivate and ramp the published offset to zero through the existing
+  velocity-publication path, never reversing executed steps. Idempotent.
+
+PEC is disabled by default and never reactivates automatically after STOP, fault, session loss,
+SET_HOME, position uncertainty, manual motion, a configuration transition, or a base-rate change.
+
 ### 5.14 Exact examples
 
 ```
-# HANDSHAKE (compatible):     0,1,5\n              →  0,1,0,5,0,H300,0.1.0,383890973\n
-# HANDSHAKE (incompatible):   0,1,3\n              →  0,1,3,5\n
+# HANDSHAKE (compatible):     0,1,7\n              →  0,1,0,7,0,H300,0.1.0,383890973\n
+# HANDSHAKE (incompatible):   0,1,3\n              →  0,1,3,7\n
 # SLEW_TO (axis degrees):     5,2,90.000000,0.000000\n  →  5,2,0\n
 # SLEW_AND_TRACK:             9,3,90.000000,0.000000,0.004178074,0.000000000\n  →  9,3,0\n
 # MOVE_AXIS (RA −0.5 dps):    10,4,0,-0.500000000\n  →  10,4,0\n
@@ -317,15 +391,23 @@ Common enumeration (PROTO01_COMMON §3): `0` mount, `1` accessory. The mount rep
 ### 6.6 MOVE_AXIS_RENEW outcome
 Per-axis: `0` renewed (or no renewal requested), `13` INVALID_AUTHORIZATION.
 
+### 6.7 `selected_policy` and `active_config` (MA10 Fine/High)
+`selected_policy`: `0` Fine, `1` High (the startup policy; never reconfigures an active session).
+`active_config`: `0` Fine, `1` High, `2` none (the active mechanical configuration). It reports High
+during the principal finite-positioning trajectory, Fine during the residual finite-positioning
+correction, the active continuous session's configuration while one is admitted, and `2` (none) while
+at rest with no continuous session. High is a fixed-MRES hybrid configuration whose chopper mode changes
+autonomously inside the TMC2209 — the wire never reports an instantaneous electrical chopper state.
+
 ---
 
 ## 7. Request identity and idempotency
 
 Defined in [`PROTO01_COMMON.md`](PROTO01_COMMON.md) §4 (bounded idempotency cache,
 complete-response replay, lookup/collision precedence, rejected-action caching,
-handshake-before-replay, no auto-retry). Mount-specific scope (D27/E486): **all 13 write
+handshake-before-replay, no auto-retry). Mount-specific scope (D27/E486): **all 14 write
 commands are cached** — CONFIG_LIMITS, SLEW_TO, TRACKING, TRACKING_STOP, SLEW_AND_TRACK,
-MOVE_AXIS, MOVE_AXIS_RENEW, PULSE_GUIDE, STOP, SET_HOME, PARK, UNPARK, RESET. Reads
+MOVE_AXIS, MOVE_AXIS_RENEW, PULSE_GUIDE, STOP, SET_HOME, PARK, UNPARK, RESET, SELECT_CONFIG. Reads
 (HANDSHAKE, CAPS, STATE, CONFIG_GET) are not cached. A replayed
 `MOVE_AXIS_RENEW` re-emits the recorded `(ra_outcome, dec_outcome)` without re-executing,
 so a duplicate never extends a deadline a second time (E486).
@@ -386,8 +468,8 @@ Precision rules (exact integer serialization, fixed-decimal float serialization)
 [`PROTO01_COMMON.md`](PROTO01_COMMON.md) §7. Per-field decimal counts (D35/E362):
 
 - positions (`ra_deg`, `dec_deg`) and limits — **6 decimals**;
-- velocities (`ra_velocity_dps`, `dec_velocity_dps`, `max_slew_dps`,
-  `max_continuous_dps`, MOVE_AXIS/PULSE_GUIDE/TRACKING velocity fields) — **9 decimals**;
+- velocities (`ra_velocity_dps`, `dec_velocity_dps`, `ra_limited_dps`, `dec_limited_dps`,
+  `ra_exec_dps`, `dec_exec_dps`, MOVE_AXIS/PULSE_GUIDE/TRACKING velocity fields) — **9 decimals**;
 - acceleration (`accel_dps2`, `decel_dps2`) — **6 decimals**;
 - duration — integer milliseconds.
 
@@ -445,9 +527,9 @@ write, cancellation, and valid-session connectivity.
 **Gateway protocol unit tests (mandatory).** The `mount_panel` client (`internal/mountproto`) is
 covered by literal-wire tests (expected bytes from this specification, never the production encoder):
 
-- **Wire contract** — all 17 commands, success and rejection, exact arity and field order, signed
+- **Wire contract** — all 18 commands, success and rejection, exact arity and field order, signed
   values and precision (6/9 decimals), nonfinite/malformed input, result codes
-  `0/1/2/3/4/10/11/12/13`, CAPS (16 fields), STATE (18 fields) and CONFIG_GET (5 fields) decoding,
+  `0/1/2/3/4/10/11/12/13`, CAPS (16 fields), STATE (26 fields) and CONFIG_GET (5 fields) decoding,
   `operation_id` identity, the originating MOVE_AXIS authorization id, combined `MOVE_AXIS_RENEW`
   outcomes (command-level `INTERNAL` vs per-axis `13`), and truncated/malformed responses.
 - **Handshake** — success, `INCOMPATIBLE_PROTOCOL` (reported `proto`, genuinely different versions),
@@ -467,15 +549,16 @@ unchanged. No test is weakened, no tolerance relaxed, no timeout extended to obt
 
 ## 15. Approved decisions (resolved)
 
-The MOUNT v5 catalog is approved with the decisions in `docs/audit/ASTRO01_AUDIT.md` Part I and the
+The MOUNT v7 catalog is approved with the decisions in `docs/audit/ASTRO01_AUDIT.md` Part I and the
 B.0 register (D27–D37), all final, plus the CLEAN-CP5.3 mechanical-capability extension. Highlights:
-17-command catalog (id 6 unified TRACKING, id 7 retired) and 4/10–13 result codes (D27/D36); 16-field
-CAPS with no gear/MRES/canonical/chopper/pulse on the wire (D31), including the static effective
-manual capability `max_manual_dps`; 18-field coherent STATE with no astronomical/canonical fields
-(D32); explicit limits setter + SET HOME split (D27/C.6); absolute positioning only, no relative move
-(D14); gateway-owned astronomy (D06/D07/D08/D34); renewable MoveAxis authorization reusing the
-transaction id (D30); precision 6/9/6 + integer ms (D35); protocol version 5 (D37). No open owner
-decisions remain.
+20-command catalog (id 6 unified TRACKING, id 7 retired, id 18 SELECT_CONFIG, id 19 PEC_CONFIG, id 20 PEC_ENABLE) and 4/10–13 result codes
+(D27/D36); 16-field CAPS with no gear/MRES/canonical/chopper/pulse on the wire (D31), reporting the
+effective Fine/High velocity and resolution capabilities and the derived symmetric acceleration;
+26-field coherent STATE with no astronomical/canonical fields (D32), plus selected policy, active
+configuration, limited target and instantaneous executed velocity; explicit limits setter + SET HOME
+split (D27/C.6); absolute positioning only, no relative move (D14); gateway-owned astronomy
+(D06/D07/D08/D34); renewable MoveAxis authorization reusing the transaction id (D30); precision 6/9/6
++ integer ms (D35); protocol version 6. No open owner decisions remain.
 
 ---
 

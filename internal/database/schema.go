@@ -10,38 +10,17 @@ import (
 )
 
 // schemaVersion is bumped whenever the schema changes shape. On Open, a file
-// whose user_version differs is reconciled to the current schema:
+// whose user_version differs is reconciled to the current schema by dropping
+// every event table and rebuilding from scratch (see eventTables below — mount,
+// accessory and alpaca tables alike). The log is a disposable audit trail, not
+// durable state worth migrating: any historical version is treated as obsolete
+// and rebuilt, and no additive migration is retained.
 //
-//   - a **v3** database is migrated additively and non-destructively to v4 (the
-//     EAF DS18B20 temperature columns are appended to event_sensor_eaf, and every
-//     existing table and row is preserved);
-//   - any other historical version is treated as obsolete: **all** event tables
-//     are dropped and rebuilt from scratch (see eventTables below — this includes
-//     the accessory `event_sensor_eaf/fan/amb` and the alpaca tables, not only the
-//     mount tables). The log is an audit trail, not durable state worth migrating
-//     across those reshapes.
-//
-// Version 3 reshaped the mount detail tables (event_mount_command,
-// event_mount_response, event_sensor_mount) to the MOUNT v3 contract. Opening a
-// v2 database at that version drops and rebuilds every table, so **all** audit
-// history is lost — mount, accessory and alpaca alike. The accessory *schema* is
-// unchanged (same columns), but the accessory *history* is not preserved.
-//
-// Version 4 adds the focuser DS18B20 temperature columns (temp_valid, temp_c,
-// sensor_fault) to event_sensor_eaf. It is the first **additive** migration: a v3
-// database keeps its history, and the new columns are NULL for the rows written
-// before the migration. No destructive operation is performed on v3 databases.
-//
-// MOUNT v4 deliberately kept this version instead of bumping it: the v4 wire
-// drops max_expected_dps, so that column is retained (never written) to preserve
-// the audit history — see the column note in event_mount_command below.
-//
-// Version 5 adds the MOUNT v6 audit columns: the SELECT_CONFIG policy on
-// event_mount_command and the six Fine/High STATE telemetry fields on
-// event_mount_response. It is additive (ALTER TABLE ADD COLUMN) so a v4 database
-// keeps its history; the new columns are NULL for rows written before the
-// migration.
-const schemaVersion = 5
+// Version 5 added the MOUNT v6 audit columns (the SELECT_CONFIG policy and the six
+// Fine/High STATE telemetry fields). Version 6 adds the MOUNT v7 PEC columns (the
+// PEC model/command fields on event_mount_command and the two PEC STATE fields on
+// event_mount_response). Both reshaped the audit schema with history discarded.
+const schemaVersion = 6
 
 // eventTables lists every table owned by this package, in an order that drops
 // children before the parent (matters only if foreign keys are ever enforced).
@@ -100,16 +79,19 @@ CREATE TABLE IF NOT EXISTS event_mount_command (
     dec_deg          REAL,
     ra_velocity_dps  REAL,
     dec_velocity_dps REAL,
-    -- max_expected_dps is retained in the table (never written) so the MOUNT v4
-    -- migration does not bump schemaVersion and drop the audit history; the v4
-    -- commands no longer carry it, so the INSERT omits it and the column stays NULL.
+    -- max_expected_dps is retained (never written): the MOUNT v4 wire dropped it,
+    -- so the INSERT omits it and the column stays NULL.
     max_expected_dps REAL,
     axis             INTEGER,
     velocity_dps     REAL,
     duration_ms      INTEGER,
     ra_auth_id       INTEGER,
     dec_auth_id      INTEGER,
-    policy           INTEGER
+    policy           INTEGER,
+    pec_gain         REAL,
+    pec_count        INTEGER,
+    pec_model        TEXT,
+    pec_enable       INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS event_mount_response (
@@ -148,6 +130,8 @@ CREATE TABLE IF NOT EXISTS event_mount_response (
     dec_limited_dps       REAL,
     ra_exec_dps           REAL,
     dec_exec_dps          REAL,
+    pec_active            INTEGER,
+    pec_velocity_dps      REAL,
     ra_min                REAL,
     ra_max                REAL,
     dec_min               REAL,
@@ -242,9 +226,9 @@ const insertAlpacaCommandSQL = `INSERT INTO event_alpaca_command (event_id, meth
 
 const insertAlpacaResponseSQL = `INSERT INTO event_alpaca_response (event_id, status, error_number, error_message, client_transaction_id, server_transaction_id, value) VALUES (?, ?, ?, ?, ?, ?, ?)`
 
-const insertMountCommandSQL = `INSERT INTO event_mount_command (event_id, family, msg_id, ra_min, ra_max, dec_min, dec_max, ra_deg, dec_deg, ra_velocity_dps, dec_velocity_dps, axis, velocity_dps, duration_ms, ra_auth_id, dec_auth_id, policy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertMountCommandSQL = `INSERT INTO event_mount_command (event_id, family, msg_id, ra_min, ra_max, dec_min, dec_max, ra_deg, dec_deg, ra_velocity_dps, dec_velocity_dps, axis, velocity_dps, duration_ms, ra_auth_id, dec_auth_id, policy, pec_gain, pec_count, pec_model, pec_enable) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-const insertMountResponseSQL = `INSERT INTO event_mount_response (event_id, family, msg_id, ok, error, boot_id, proto, device_type, device_id, name, firmware_version, capabilities_json, state, ra_deg, dec_deg, tracking_maintained, move_axis_ra_active, move_axis_dec_active, pulse_guide_ra_active, pulse_guide_dec_active, at_home, position_uncertain, power, operation_id, positioning_completed, termination_reason, config_rev, ra_velocity_dps, dec_velocity_dps, selected_policy, active_config, ra_limited_dps, dec_limited_dps, ra_exec_dps, dec_exec_dps, ra_min, ra_max, dec_min, dec_max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertMountResponseSQL = `INSERT INTO event_mount_response (event_id, family, msg_id, ok, error, boot_id, proto, device_type, device_id, name, firmware_version, capabilities_json, state, ra_deg, dec_deg, tracking_maintained, move_axis_ra_active, move_axis_dec_active, pulse_guide_ra_active, pulse_guide_dec_active, at_home, position_uncertain, power, operation_id, positioning_completed, termination_reason, config_rev, ra_velocity_dps, dec_velocity_dps, selected_policy, active_config, ra_limited_dps, dec_limited_dps, ra_exec_dps, dec_exec_dps, ra_min, ra_max, dec_min, dec_max, pec_active, pec_velocity_dps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 const insertSensorMountSQL = `INSERT INTO event_sensor_mount (event_id, status, power, ra, dec, lst, pier_side, time, is_home, settings_lat, settings_lon, settings_elevation, ra_axis_deg, dec_axis_deg, ra_speed, dec_speed, guiding, limits_ra_min, limits_ra_max, limits_dec_min, limits_dec_max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
@@ -290,11 +274,11 @@ func Open(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-// applySchema reconciles the on-disk schema with the current one. A v3 database
-// is migrated additively (migrateV3toV4, then migrateV4toV5); a v4 database is
-// migrated additively (migrateV4toV5); any other mismatching version is dropped
-// and rebuilt from scratch before the current schema is applied. The user_version
-// is only updated after the schema is successfully applied.
+// applySchema reconciles the on-disk schema with the current one. Any database
+// whose user_version does not match schemaVersion is dropped and rebuilt from
+// scratch before the current schema is applied; the audit log is disposable and
+// no additive migration is retained. The user_version is only updated after the
+// schema is successfully applied.
 func applySchema(db *sql.DB) error {
 	var version int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
@@ -302,25 +286,9 @@ func applySchema(db *sql.DB) error {
 	}
 
 	if version != schemaVersion {
-		switch version {
-		case 3:
-			// Additive, non-destructive migrations in order.
-			if err := migrateV3toV4(db); err != nil {
+		for _, table := range eventTables {
+			if _, err := db.Exec("DROP TABLE IF EXISTS " + table); err != nil {
 				return err
-			}
-			if err := migrateV4toV5(db); err != nil {
-				return err
-			}
-		case 4:
-			// Additive, non-destructive migration to v5 (MOUNT v6 audit columns).
-			if err := migrateV4toV5(db); err != nil {
-				return err
-			}
-		default:
-			for _, table := range eventTables {
-				if _, err := db.Exec("DROP TABLE IF EXISTS " + table); err != nil {
-					return err
-				}
 			}
 		}
 	}
@@ -330,64 +298,4 @@ func applySchema(db *sql.DB) error {
 	}
 	_, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
 	return err
-}
-
-// migrateV3toV4 appends the three DS18B20 temperature columns to
-// event_sensor_eaf inside one transaction, preserving every existing table and
-// row. The pre-existing rows keep NULL for the new columns (no temperature was
-// recorded historically). The user_version is bumped within the same transaction
-// so a second open never re-runs the migration; a failed statement rolls the
-// whole migration back and leaves the database untouched at v3.
-func migrateV3toV4(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	for _, stmt := range []string{
-		"ALTER TABLE event_sensor_eaf ADD COLUMN temp_valid INTEGER",
-		"ALTER TABLE event_sensor_eaf ADD COLUMN temp_c REAL",
-		"ALTER TABLE event_sensor_eaf ADD COLUMN sensor_fault INTEGER",
-	} {
-		if _, err := tx.Exec(stmt); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec("PRAGMA user_version = 4"); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// migrateV4toV5 appends the MOUNT v6 audit columns — the SELECT_CONFIG policy on
-// event_mount_command and the six Fine/High STATE telemetry fields on
-// event_mount_response — inside one transaction, preserving every existing table
-// and row. Pre-existing rows keep NULL for the new columns. The user_version is
-// bumped within the same transaction; a failed statement rolls the whole
-// migration back and leaves the database untouched at v4.
-func migrateV4toV5(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	for _, stmt := range []string{
-		"ALTER TABLE event_mount_command ADD COLUMN policy INTEGER",
-		"ALTER TABLE event_mount_response ADD COLUMN selected_policy TEXT",
-		"ALTER TABLE event_mount_response ADD COLUMN active_config TEXT",
-		"ALTER TABLE event_mount_response ADD COLUMN ra_limited_dps REAL",
-		"ALTER TABLE event_mount_response ADD COLUMN dec_limited_dps REAL",
-		"ALTER TABLE event_mount_response ADD COLUMN ra_exec_dps REAL",
-		"ALTER TABLE event_mount_response ADD COLUMN dec_exec_dps REAL",
-	} {
-		if _, err := tx.Exec(stmt); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
-		return err
-	}
-	return tx.Commit()
 }

@@ -19,11 +19,11 @@ func stowCaps(deviceID string) *mountproto.CapabilitiesResponse {
 	return c
 }
 
-// stowState builds an 24-field STATE response with the given request id, state
+// stowState builds a 26-field STATE response with the given request id, state
 // enum, mechanical position and the movement/uncertainty flags the STOW admission
 // tests need.
 func stowState(id, state int, raDeg, decDeg float64, tracked, moveRA, moveDec, pulseRA, pulseDec, uncertain int) string {
-	return fmt.Sprintf("2,%d,0,%d,%.6f,%.6f,%d,%d,%d,%d,%d,0,%d,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n",
+	return fmt.Sprintf("2,%d,0,%d,%.6f,%.6f,%d,%d,%d,%d,%d,0,%d,1,0,0,0,3,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000,0,0.000000000\n",
 		id, state, raDeg, decDeg, tracked, moveRA, moveDec, pulseRA, pulseDec, uncertain)
 }
 

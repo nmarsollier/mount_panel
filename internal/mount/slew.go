@@ -105,6 +105,9 @@ func (m *Mount) slewToLocked(ra, dec float64) error {
 		// copy immediately rather than relying on renewal self-healing; a rejected GOTO
 		// disturbs no motion, so the authorization is preserved on error.
 		m.clearAuth(cap.c)
+		// A slew is a lifecycle discontinuity for PEC capture (position jump, and a
+		// possible meridian flip).
+		m.pecSplit()
 	}
 	m.invalidateState(cap.c)
 	m.onSessionError(cap.c, err)

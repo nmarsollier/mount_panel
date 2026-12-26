@@ -29,6 +29,8 @@ var commandFamily = map[uint32]string{
 	CmdUnpark:        "action",
 	CmdReset:         "action",
 	CmdSelectConfig:  "config",
+	CmdPecConfig:     "config",
+	CmdPecEnable:     "control",
 }
 
 // commandDetails builds the typed mount.command detail from the request family and
@@ -74,6 +76,7 @@ func responseDetails(family string, id uint32, result uint8, out any) database.M
 		resp.Capabilities = marshalCaps(o.Caps)
 	case *StateResponse:
 		resp.State = strPtr(o.State)
+		resp.BootID = strPtr(strconv.FormatUint(uint64(o.BootID), 10))
 		resp.RaDeg = floatPtr(o.RaDeg)
 		resp.DecDeg = floatPtr(o.DecDeg)
 		resp.TrackingMaintained = boolPtr(o.TrackingMaintained)
@@ -96,6 +99,8 @@ func responseDetails(family string, id uint32, result uint8, out any) database.M
 		resp.DecLimitedDps = floatPtr(o.DecLimitedDps)
 		resp.RaExecDps = floatPtr(o.RaExecDps)
 		resp.DecExecDps = floatPtr(o.DecExecDps)
+		resp.PecActive = boolPtr(o.PecActive)
+		resp.PecVelocityDps = floatPtr(o.PecVelocityDps)
 	case *ConfigResponse:
 		resp.ConfigRev = uint32Ptr(o.ConfigRev)
 		resp.RaMin = floatPtr(o.RaMin)

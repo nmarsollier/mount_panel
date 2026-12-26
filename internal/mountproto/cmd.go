@@ -1,8 +1,9 @@
 package mountproto
 
-// Command ids (MOUNT v6, PROTO01_SPECIFICATION §5). id 6 is the unified TRACKING;
+// Command ids (MOUNT v7, PROTO01_SPECIFICATION §5). id 6 is the unified TRACKING;
 // id 7 (TRACKING_UPDATE) is retired and unassigned; id 18 is the Fine/High
-// startup-policy selector.
+// startup-policy selector; id 19 loads the RA-only PEC model and id 20
+// activates/deactivates it.
 const (
 	CmdHandshake     uint32 = 0
 	CmdCaps          uint32 = 1
@@ -22,12 +23,14 @@ const (
 	CmdUnpark        uint32 = 16
 	CmdReset         uint32 = 17
 	CmdSelectConfig  uint32 = 18
+	CmdPecConfig     uint32 = 19
+	CmdPecEnable     uint32 = 20
 )
 
-// ProtoVersion is the CSV wire protocol version the gateway speaks (MOUNT v6).
-const ProtoVersion = 6
+// ProtoVersion is the CSV wire protocol version the gateway speaks (MOUNT v7).
+const ProtoVersion = 7
 
-// Result codes (MOUNT v6, PROTO01_SPECIFICATION §8).
+// Result codes (MOUNT v7, PROTO01_SPECIFICATION §8).
 const (
 	ResultOK                   uint8 = 0
 	ResultInvalidRequest       uint8 = 1
@@ -69,7 +72,7 @@ var (
 var responseArity = map[uint32]int{
 	CmdHandshake:     5,
 	CmdCaps:          16,
-	CmdState:         24,
+	CmdState:         26,
 	CmdConfigGet:     5,
 	CmdConfigLimits:  1,
 	CmdSlewTo:        0,
@@ -85,4 +88,6 @@ var responseArity = map[uint32]int{
 	CmdUnpark:        0,
 	CmdReset:         0,
 	CmdSelectConfig:  0,
+	CmdPecConfig:     0,
+	CmdPecEnable:     0,
 }

@@ -17,6 +17,7 @@ function tabMixin(name) {
 }
 
 const createMountTab = tabMixin('mount');
+const createPecTab = tabMixin('pec');
 const createSettingsTab = tabMixin('settings');
 const createFocuserTab = tabMixin('focuser');
 const createFanTab = tabMixin('fan');
@@ -230,6 +231,7 @@ function mountApp() {
         normalizeTab() {
             const visible = [];
             if (this.mountConnected) visible.push('principal', 'settings');
+            visible.push('pec');  // always visible (export survives disconnect)
             if (this.eaf.detected) visible.push('enfoque');
             if (this.eaf.fan_detected) visible.push('fan');
             if (this.eaf.amb_detected) visible.push('ambiente');
@@ -248,13 +250,15 @@ function mountApp() {
             this.fetchBrightStars();
             this.fetchNina();
             this.fetchDualScopeConfig();
-            setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); }, 1000);
+            this.fetchPecStatus();
+            setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); this.fetchPecStatus(); }, 1000);
         },
     };
 
     return Object.assign(
         shared,
         createMountTab(),
+        createPecTab(),
         createSettingsTab(),
         createFocuserTab(),
         createFanTab(),

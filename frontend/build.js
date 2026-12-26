@@ -14,7 +14,7 @@ const css = read('style.css');
 // app-logic.js is inlined first (exposes AppLogic); the tab mixins follow (expose their
 // globals); app.js last (references both). Order matches the tab bar.
 const appLogic = read('app-logic.js');
-const tabJs = ['mount', 'settings', 'focuser', 'fan', 'environment', 'statistics', 'tools']
+const tabJs = ['mount', 'pec', 'settings', 'focuser', 'fan', 'environment', 'statistics', 'tools']
     .map((name) => read(`tabs/${name}.js`))
     .join('\n');
 const js = read('app.js');
@@ -25,6 +25,7 @@ const partials = {
     HEADER: read('components/header.html'),
     NAVIGATION: read('components/navigation.html'),
     TAB_MOUNT: read('tabs/mount.html'),
+    TAB_PEC: read('tabs/pec.html'),
     TAB_SETTINGS: read('tabs/settings.html'),
     TAB_FOCUSER: read('tabs/focuser.html'),
     TAB_FAN: read('tabs/fan.html'),

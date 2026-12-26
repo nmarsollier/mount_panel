@@ -17,7 +17,7 @@ import (
 // error rather than a zero-filled snapshot.
 func TestStateRejectsMalformedTelemetry(t *testing.T) {
 	// Field 2 (dec_deg) carries a float with an exponent, which the grammar rejects.
-	line := "2,2,0,0,12.5,1e3,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,1,0,0.004,0,0.0035,0\n"
+	line := "2,2,0,0,12.5,1e3,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,1,0,0.004,0,0.0035,0,0,0\n"
 	c, _ := newClient(t, line)
 	if _, err := c.State(); err == nil {
 		t.Fatal("STATE with an exponent float was accepted")
@@ -25,7 +25,7 @@ func TestStateRejectsMalformedTelemetry(t *testing.T) {
 }
 
 func TestStateRejectsEmptyMandatoryField(t *testing.T) {
-	line := "2,2,0,0,12.5,,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,1,0,0.004,0,0.0035,0\n"
+	line := "2,2,0,0,12.5,,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,1,0,0.004,0,0.0035,0,0,0\n"
 	c, _ := newClient(t, line)
 	if _, err := c.State(); err == nil {
 		t.Fatal("STATE with an empty mandatory field was accepted")
@@ -33,7 +33,7 @@ func TestStateRejectsEmptyMandatoryField(t *testing.T) {
 }
 
 func TestStateRejectsUnknownStateEnum(t *testing.T) {
-	line := "2,2,0,9,12.5,-33,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,1,0,0.004,0,0.0035,0\n"
+	line := "2,2,0,9,12.5,-33,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,1,0,0.004,0,0.0035,0,0,0\n"
 	c, _ := newClient(t, line)
 	if _, err := c.State(); err == nil {
 		t.Fatal("STATE with an unknown state enum was accepted")
@@ -41,7 +41,7 @@ func TestStateRejectsUnknownStateEnum(t *testing.T) {
 }
 
 func TestStateRejectsUnknownTerminationEnum(t *testing.T) {
-	line := "2,2,0,0,12.5,-33,1,0,0,1,0,1,0,1,42,0,7,3,12345,0.004,0,1,0,0.004,0,0.0035,0\n"
+	line := "2,2,0,0,12.5,-33,1,0,0,1,0,1,0,1,42,0,7,3,12345,0.004,0,1,0,0.004,0,0.0035,0,0,0\n"
 	c, _ := newClient(t, line)
 	if _, err := c.State(); err == nil {
 		t.Fatal("STATE with an unknown termination_reason was accepted")
@@ -50,7 +50,7 @@ func TestStateRejectsUnknownTerminationEnum(t *testing.T) {
 
 func TestStateRejectsUnknownPolicyEnum(t *testing.T) {
 	// selected_policy is 0 Fine / 1 High; 2 is out of range.
-	line := "2,2,0,0,12.5,-33,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,2,0,0.004,0,0.0035,0\n"
+	line := "2,2,0,0,12.5,-33,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,2,0,0.004,0,0.0035,0,0,0\n"
 	c, _ := newClient(t, line)
 	if _, err := c.State(); err == nil {
 		t.Fatal("STATE with an unknown selected_policy was accepted")
@@ -59,7 +59,7 @@ func TestStateRejectsUnknownPolicyEnum(t *testing.T) {
 
 func TestStateRejectsUnknownActiveConfigEnum(t *testing.T) {
 	// active_config is 0 Fine / 1 High / 2 none; 3 is out of range.
-	line := "2,2,0,0,12.5,-33,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,1,3,0.004,0,0.0035,0\n"
+	line := "2,2,0,0,12.5,-33,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,1,3,0.004,0,0.0035,0,0,0\n"
 	c, _ := newClient(t, line)
 	if _, err := c.State(); err == nil {
 		t.Fatal("STATE with an unknown active_config was accepted")
@@ -171,5 +171,33 @@ func TestRequestFormattingErrorsAreInvalidRequest(t *testing.T) {
 	}
 	if _, err := numField(strings.Repeat("9", proto.MaxNumField+1)); !invalid(err) {
 		t.Fatal("numField(over-long) not classified invalid_request")
+	}
+}
+
+// TestStateRejectsWrongArity verifies a 24-field (MOUNT v6) STATE is rejected at
+// the arity gate, never silently truncated.
+func TestStateRejectsWrongArity(t *testing.T) {
+	line := "2,2,0,0,12.5,-33,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,1,0,0.004,0,0.0035,0\n"
+	c, _ := newClient(t, line)
+	if _, err := c.State(); err == nil {
+		t.Fatal("24-field STATE accepted as 26-field")
+	}
+}
+
+func TestStateRejectsMalformedPecActive(t *testing.T) {
+	// pec_active is boolean (field 25); a non-boolean value is malformed.
+	line := "2,2,0,0,12.5,-33,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,1,0,0.004,0,0.0035,0,9,0\n"
+	c, _ := newClient(t, line)
+	if _, err := c.State(); err == nil {
+		t.Fatal("STATE with a non-boolean pec_active was accepted")
+	}
+}
+
+func TestStateRejectsMalformedPecVelocity(t *testing.T) {
+	// pec_velocity_dps is a signed float (field 26); exponent notation is malformed.
+	line := "2,2,0,0,12.5,-33,1,0,0,1,0,1,0,1,42,0,2,3,12345,0.004,0,1,0,0.004,0,0.0035,0,0,1e0\n"
+	c, _ := newClient(t, line)
+	if _, err := c.State(); err == nil {
+		t.Fatal("STATE with an exponent pec_velocity_dps was accepted")
 	}
 }

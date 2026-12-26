@@ -1111,6 +1111,8 @@ input::placeholder {
     <nav class="tabs">
       <button x-show="mountConnected" :class="{ active: tab === 'principal' }"
         @click="tab = 'principal'">Mount</button>
+      <button :class="{ active: tab === 'pec' }"
+        @click="tab = 'pec'">PEC</button>
       <button x-show="mountConnected" :class="{ active: tab === 'settings' }"
         @click="tab = 'settings'">Settings</button>
       <button x-show="eaf.detected" :class="{ active: tab === 'enfoque' }" @click="tab = 'enfoque'">Focuser</button>
@@ -1227,6 +1229,51 @@ input::placeholder {
               </div>
             </div>
           </div>
+        </div>
+      </div>
+
+    </section>
+
+        <!-- ═══ PEC ═══ -->
+    <section class="tab-content" x-show="tab === 'pec'">
+
+      <!-- Learning -->
+      <div class="panel">
+        <div class="panel-header"><strong>Learning</strong></div>
+        <div class="coord-row">
+          <button class="primary" @click="pecStart()" :disabled="!mountConnected || pecRunning()">Start</button>
+          <button @click="pecPause()" :disabled="!mountConnected || !pecLearning()">Pause</button>
+          <button @click="pecResume()" :disabled="!mountConnected || !pecPaused()">Resume</button>
+          <button @click="pecStop()" :disabled="!mountConnected || !pecRunning()">Stop</button>
+        </div>
+        <div class="star-row">
+          <span class="grow"
+            x-text="pec.status.state + ' · ' + pec.status.observations + ' obs · ' + pec.status.intervals + ' intervals · ' + pec.status.span_sec + ' s'"></span>
+        </div>
+        <div class="star-row" x-show="pec.status.pier_side">
+          <span class="hint grow" x-text="'pier side ' + pec.status.pier_side"></span>
+        </div>
+        <div class="star-row">
+          <button @click="pecExport()" :disabled="pec.status.state !== 'stopped' || pec.status.observations === 0">Export CSV</button>
+        </div>
+        <div class="star-row" x-show="pec.error">
+          <span class="sensor-error grow" x-text="pec.error"></span>
+        </div>
+      </div>
+
+      <!-- Learned Model (later checkpoint) -->
+      <div class="panel">
+        <div class="panel-header"><strong>Learned Model</strong></div>
+        <div class="star-row">
+          <span class="hint grow">Available in a later checkpoint.</span>
+        </div>
+      </div>
+
+      <!-- Compensation and Safety (later checkpoint) -->
+      <div class="panel">
+        <div class="panel-header"><strong>Compensation and Safety</strong></div>
+        <div class="star-row">
+          <span class="hint grow">Available in a later checkpoint.</span>
         </div>
       </div>
 
@@ -2499,6 +2546,76 @@ if (typeof module !== 'undefined' && module.exports) {
 
 'use strict';
 
+/* PEC tab: supervised periodic-error-correction learning (CP4.2.1 — capture only).
+ * Three functional sections: Learning (implemented), Learned Model, and
+ * Compensation and Safety (later checkpoints). */
+function pecTab() {
+    const app = () => window.go.ui.App;
+
+    return {
+        pec: {
+            status: { state: 'idle', observations: 0, intervals: 0, span_sec: 0, pier_side: '' },
+            error: '',
+        },
+
+        fetchPecStatus() {
+            app().PecStatus().then(s => {
+                if (s) this.pec.status = s;
+            }).catch(() => {});
+        },
+
+        pecRunning() {
+            return this.pec.status.state === 'learning' || this.pec.status.state === 'paused';
+        },
+        pecLearning() {
+            return this.pec.status.state === 'learning';
+        },
+        pecPaused() {
+            return this.pec.status.state === 'paused';
+        },
+
+        /* Run a lifecycle action, surface its error, and refresh the status. */
+        pecRun(action, name) {
+            this.pec.error = '';
+            action().then(() => this.fetchPecStatus())
+                .catch(err => {
+                    this.pec.error = err ? String(err) : name + ' failed';
+                });
+        },
+
+        pecStart() { this.pecRun(() => app().StartPecLearning(), 'Start'); },
+        pecPause() { this.pecRun(() => app().PausePecLearning(), 'Pause'); },
+        pecResume() { this.pecRun(() => app().ResumePecLearning(), 'Resume'); },
+        pecStop() { this.pecRun(() => app().StopPecLearning(), 'Stop'); },
+
+        pecExport() {
+            this.pec.error = '';
+            app().ExportPecSession().then(csv => {
+                const blob = new Blob([csv], { type: 'text/csv' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'pec_session.csv';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }).catch(err => {
+                this.pec.error = err ? String(err) : 'Export failed';
+            });
+        },
+    };
+}
+
+/* Browser: expose a global; node:test: CommonJS export (mirrors app-logic.js). */
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = pecTab;
+} else {
+    globalThis.pecTab = pecTab;
+}
+
+'use strict';
+
 /* Settings tab: location/guide-rate drafts and persistence, the "set current position as"
  * reference/limit controls, and their admission predicates. The drafts are initialized and
  * kept in sync with the shared server settings by app.js's fetchStatus. */
@@ -3176,6 +3293,7 @@ function tabMixin(name) {
 }
 
 const createMountTab = tabMixin('mount');
+const createPecTab = tabMixin('pec');
 const createSettingsTab = tabMixin('settings');
 const createFocuserTab = tabMixin('focuser');
 const createFanTab = tabMixin('fan');
@@ -3389,6 +3507,7 @@ function mountApp() {
         normalizeTab() {
             const visible = [];
             if (this.mountConnected) visible.push('principal', 'settings');
+            visible.push('pec');  // always visible (export survives disconnect)
             if (this.eaf.detected) visible.push('enfoque');
             if (this.eaf.fan_detected) visible.push('fan');
             if (this.eaf.amb_detected) visible.push('ambiente');
@@ -3407,13 +3526,15 @@ function mountApp() {
             this.fetchBrightStars();
             this.fetchNina();
             this.fetchDualScopeConfig();
-            setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); }, 1000);
+            this.fetchPecStatus();
+            setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); this.fetchPecStatus(); }, 1000);
         },
     };
 
     return Object.assign(
         shared,
         createMountTab(),
+        createPecTab(),
         createSettingsTab(),
         createFocuserTab(),
         createFanTab(),

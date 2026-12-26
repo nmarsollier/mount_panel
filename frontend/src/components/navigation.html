@@ -2,6 +2,8 @@
     <nav class="tabs">
       <button x-show="mountConnected" :class="{ active: tab === 'principal' }"
         @click="tab = 'principal'">Mount</button>
+      <button :class="{ active: tab === 'pec' }"
+        @click="tab = 'pec'">PEC</button>
       <button x-show="mountConnected" :class="{ active: tab === 'settings' }"
         @click="tab = 'settings'">Settings</button>
       <button x-show="eaf.detected" :class="{ active: tab === 'enfoque' }" @click="tab = 'enfoque'">Focuser</button>

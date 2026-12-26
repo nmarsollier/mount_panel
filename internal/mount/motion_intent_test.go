@@ -506,7 +506,7 @@ func TestStopSerializesBehindHeldOperation(t *testing.T) {
 	}
 }
 
-// stateFields returns the 24 STATE success fields for a commandPort responder, so a
+// stateFields returns the 26 STATE success fields for a commandPort responder, so a
 // gated concurrency regression can serve deterministic STATE responses.
 func stateFields(state, maintained, moveRa, moveDec, pgRa, pgDec, posUncertain, power, opID, term int) []string {
 	return []string{
@@ -516,6 +516,7 @@ func stateFields(state, maintained, moveRa, moveDec, pgRa, pgDec, posUncertain, 
 		strconv.Itoa(posUncertain), strconv.Itoa(power), strconv.Itoa(opID),
 		"0", strconv.Itoa(term), "3", "9999", "0.000000000", "0.000000000",
 		"0", "2", "0.000000000", "0.000000000", "0.000000000", "0.000000000",
+		"0", "0.000000000",
 	}
 }
 

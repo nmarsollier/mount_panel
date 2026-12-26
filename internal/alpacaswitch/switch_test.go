@@ -136,10 +136,10 @@ func setMountForSwitch(t *testing.T, line string) *scriptedPort {
 	return p
 }
 
-// mountStateLine builds a 24-field STATE (rest, boot 9999) with the given
+// mountStateLine builds a 26-field STATE (rest, boot 9999) with the given
 // selected_policy (0=Fine, 1=High) and active_config none (2).
 func mountStateLine(policy int) string {
-	return fmt.Sprintf("2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000,%d,2,0.000000000,0.000000000,0.000000000,0.000000000\n", policy)
+	return fmt.Sprintf("2,1,0,0,12.500000,-33.000000,0,0,0,0,0,0,0,1,0,0,0,3,9999,0.000000000,0.000000000,%d,2,0.000000000,0.000000000,0.000000000,0.000000000,0,0.000000000\n", policy)
 }
 
 // setNoMount installs a disconnected mount singleton so the Fine/High policy

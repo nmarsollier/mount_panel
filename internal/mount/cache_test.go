@@ -99,11 +99,11 @@ func configReads(p *scriptedPort) int {
 	return n
 }
 
-// stateResp builds an 24-field STATE response with the given request id, state,
+// stateResp builds a 26-field STATE response with the given request id, state,
 // tracking_maintained and config_rev (boot 9999). ra_deg/dec_deg are fixed
 // mechanical positions (12.5 / -33.0).
 func stateResp(id, state, maintained, configRev int) string {
-	return fmt.Sprintf("2,%d,0,%d,12.500000,-33.000000,%d,0,0,0,0,0,0,1,0,0,0,%d,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000\n",
+	return fmt.Sprintf("2,%d,0,%d,12.500000,-33.000000,%d,0,0,0,0,0,0,1,0,0,0,%d,9999,0.000000000,0.000000000,0,2,0.000000000,0.000000000,0.000000000,0.000000000,0,0.000000000\n",
 		id, state, maintained, configRev)
 }
 
