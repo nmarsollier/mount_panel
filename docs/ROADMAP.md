@@ -74,7 +74,7 @@ initiative out of order.
 | STOW01 | Configurable storage position (mechanical stow) | — | **Completed — owner-accepted and closed** (CP0 approved; CP1 implemented and reviewed; CP2 physically validated and owner-accepted) — see [`analysis/STOW01_CP0_DESIGN.md`](analysis/STOW01_CP0_DESIGN.md) |
 | NINA01 | NINA Framing Assistant integration (send bright star; AST06 polar ordering) | — | Implemented — owner functionally validated; final closure pending owner test results — see [`analysis/NINA01_CP0_DESIGN.md`](analysis/NINA01_CP0_DESIGN.md) |
 | NINA02 | Dual Scope Alignment (calibrate main/guidescope optical offset; adjusted guidescope coordinates) | NINA01 (reuse `internal/nina`) | **Implementation + automated validation complete; physical validation pending** — see [`analysis/NINA02_CP0_DESIGN.md`](analysis/NINA02_CP0_DESIGN.md) |
-| PEC01 | RA-only periodic-error correction (firmware execution; gateway learning/model/activation) | MOUNT v7 (firmware CP0–CP2 host-validated) | CP3.1 gateway MOUNT v7 migration **closed — owner-validated**; CP4.0 learning-algorithm design **accepted**; CP4.1 offline prototype **validated** (direct unguided PE + synthetic command-only recovery; real guided command-only pending); CP4.2 gateway service + UI **approved**; CP4.2.1 supervised capture **in progress** — see [`analysis/PEC01_CP4_2_DESIGN.md`](analysis/PEC01_CP4_2_DESIGN.md) |
+| PEC01 | RA-only periodic-error correction (firmware execution; gateway learning/model/activation) | MOUNT v7 (firmware CP0–CP2 host-validated) | CP3.1 gateway MOUNT v7 migration **closed — owner-validated**; CP4.0 learning-algorithm design **accepted**; CP4.1 offline prototype **validated**; CP4.2.1 supervised capture **field-validated** (6095 commands matched PHD2; command-only reconstruction feasible); CP4.2.2a learning engine **implemented — pending review** — see [`analysis/PEC01_CP4_2_DESIGN.md`](analysis/PEC01_CP4_2_DESIGN.md) |
 
 ## Pending Initiatives
 
@@ -387,10 +387,12 @@ perfect mechanical alignment between the two optical axes.
 
 **Status:** CP3.1 (gateway MOUNT v7 migration) **closed — owner-validated** (host regression/race/vet
 green; physical integration pending). CP4.0 (learning-algorithm design) **accepted**; CP4.1 (isolated
-offline prototype, `tools/pec_prototype/`) **validated** — the **direct unguided PE** prediction and the
-**synthetic command-only recovery** are confirmed, while the **real guided command-only reconstruction**
-remains pending; CP4.2 (gateway PEC service + operator UI) **approved**; **CP4.2.1 supervised capture is
-in progress**. The firmware owns mathematical evaluation, motion admission and execution (PEC01
+offline prototype, `tools/pec_prototype/`) **validated**; CP4.2.1 supervised capture **field-validated** —
+6095 captured PulseGuide commands matched their PHD2 guide-log corrections in direction and duration,
+demonstrating **command-only reconstruction feasibility** with real observations (not compensated
+guiding performance). CP4.2.2a (isolated mathematical learning engine) is **implemented and pending
+independent review and owner validation**. The firmware
+owns mathematical evaluation, motion admission and execution (PEC01
 CP0–CP2, implemented and host-validated in `mount_firmware`); the gateway owns learning, model
 persistence, phase estimation, confidence and activation decisions (future checkpoints). See
 [`analysis/PEC01_CP4_2_DESIGN.md`](analysis/PEC01_CP4_2_DESIGN.md) and

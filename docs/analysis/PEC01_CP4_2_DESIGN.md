@@ -5,12 +5,12 @@ build, test, Git or hardware operation is authorized by this document.** Design 
 **Initiative:** PEC01. CP4.0 (supervised learning design) is accepted; CP4.1 (isolated offline
 prototype) validated the **direct unguided PE prediction** (the clean Guiding Assistant intervals) and
 the **synthetic command-only recovery** (periods ≈ injected, amplitudes within tolerance,
-shared-time-shift phase recovery ≈ ground truth). The **real guided command-only reconstruction**
-remains pending (the available GA logs carry no executed corrections). This checkpoint designs the
-**gateway PEC service and its operator control UI**; CP4.2.1 is scoped to **supervised observation
-capture** (the numerical algorithm is ported later).
+shared-time-shift phase recovery ≈ ground truth). CP4.2.1 (**supervised observation capture**) is
+field-validated; CP4.2.2a (**isolated learning engine**) is implemented in `internal/pec`
+(`fit.go`/`learn.go`) and is pending independent review and owner validation. CP4.2.2b (model
+management/persistence) and CP4.2.3 (activation + safety) remain deferred.
 **Owner of this work:** `mount_panel` (gateway).
-**Date:** 2026-12-26.
+**Date:** 2026-12-27.
 
 ---
 
@@ -62,7 +62,7 @@ consistent with how `mount` already owns stow, policy and tracking.
 
 ---
 
-## 3. `internal/pec` — capture (this checkpoint) and algorithm (later)
+## 3. `internal/pec` — capture (CP4.2.1) and learning engine (CP4.2.2a)
 
 One file per use case; package-level functions; structs only where there is real state (the capture
 session).
@@ -71,18 +71,78 @@ session).
   correlation) and a monotonic elapsed time (numerical analysis), mechanical position (`ra_deg`),
   signed velocity, the **requested** duration (ms), and the pre-pulse session identity (pier side,
   boot id, tracking state, position uncertainty). An accepted request is **not** proof of executed
-  displacement. `Component`/`Model` (gain + ≤8 components + pier-side metadata) is the later
-  accepted-model shape; `Snapshot` is the capture status.
+  displacement. `Component`/`Model` (gain + ≤8 components + pier-side metadata) is the accepted-model
+  shape; `Snapshot` is the capture status.
 - **`session.go`** — `Session` (the supervised capture state machine + a bounded, interval-split
   observation buffer): `Start` / `Pause` / `Resume` / `Stop` / `Observe` / `Split` / `Finalize` /
   `Snapshot`. Lifecycle transitions return errors (a repeated Start never destroys an active capture);
   a **total observation limit stops collection explicitly**; `Observe` stamps the monotonic elapsed
   time; O(1) append; no fitting in the capture path.
+- **`fit.go`** — the CP4.2.2a learning-engine primitives: causal displacement reconstruction, the
+  joint harmonic-family least-squares fit, fundamental discovery, and the shared Gaussian-elimination
+  least-squares solver.
+- **`learn.go`** — `Fit`: input validation, fundamental discovery, component selection, refit on
+  training data, firmware-envelope verification, and held-out validation.
 
-**Deferred (not ported in CP4.2.1).** `fit.go`, `phase.go`, `validate.go` — the CP4.1 joint
-harmonic-family fit, shared-time-shift phase recovery and validation. They are ported in a later
-sub-checkpoint once capture has been field-tested and the captured data validated against PHD2
-GuideLogs.
+**Deferred.** `phase.go` (shared-time-shift phase recovery) and `validate.go` (activation-time
+validation) — CP4.2.3.
+
+### 3.1 CP4.2.2a learning engine (implemented)
+
+The `Fit` engine implements the CP4.1 joint harmonic-family pipeline over one continuous interval
+(one pier side; East and West fitted independently, discontinuous intervals are never concatenated):
+
+- **Causal reconstruction.** The correction from a pulse is applied after its pre-pulse position is
+  captured, so the disturbance estimate at an observation is the negated cumulative correction of the
+  pulses **before** it (one-frame delay). Each pulse's effective duration is bounded by the
+  inter-observation gap (D19 replacement). The training reconstruction is computed from training
+  observations only, never held-out ones. A gap with no pulse is **no evidence**, never a measured
+  zero disturbance: the cumulative correction simply stays flat across the gap.
+- **Input validation and coverage.** `Fit` rejects (never repairs) intervals that are non-finite,
+  have invalid tracking or an uncertain reference, carry an **unknown or inconsistent pier side** or
+  boot identity, or show non-chronological / non-monotonic timing and angle (equal or backward elapsed
+  time, or an angle reversal). The held-out window must span **at least one full fundamental cycle**
+  of angular coverage, otherwise validation coverage is insufficient.
+- **Fundamental discovery.** A logarithmic grid search over candidate axis-degree fundamentals is
+  followed by **independent refinement of each competing coarse local minimum** around its own fixed
+  origin. Each refined candidate's retained harmonic family is then **canonicalized** by the common
+  divisor of its retained harmonic indices, so a doubled/tripled fundamental whose extra harmonics are
+  unused collapses onto its shorter equivalent (preserving the physical component periods, amplitudes
+  and phases). Competing families are compared by residual quality penalized by component count
+  (BIC), preferring the shortest statistically supported fundamental; a genuinely longer fundamental
+  whose additional harmonics are all supported is preserved. The minimum-cycle and period bounds are
+  enforced throughout, held-out data is never involved, and no device-specific period is assumed.
+- **Component selection.** Harmonic components are ranked by amplitude and retained greedily to
+  minimize the **Bayesian information criterion** — a criterion that rewards residual improvement and
+  charges the two parameters each harmonic adds. The comparison baseline is the **offset-plus-linear-
+  drift (no-harmonic)** model, so the first harmonic is accepted only if it improves on drift alone,
+  and an empty retained set is a valid outcome. A harmonic is considered only when it clears both the
+  absolute amplitude floor and a **noise-relative floor** (amplitude ≥ the full-fit residual RMS), so
+  sub-noise components — including drift-leakage artifacts — never define the model or the fundamental.
+- **Refit + metrics.** The retained set is refitted on **training data only**; `TrainingRMS` is the
+  residual of the retained model. Held-out validation follows CP4.1: linear offset/drift is projected
+  out independently from the uncorrected and corrected validation signals, with no periodic parameters
+  fitted on validation data; the extrapolated mean-drift error is reported separately
+  (`DriftErrorRMS`).
+- **Numerical validity.** Before success is reported, every retained component and every metric is
+  checked for finiteness and range; a NaN improvement (or any non-finite metric) yields an explicit
+  insufficient-evidence reason, so `Sufficient()` can never report an empty or invalid model as usable.
+- **Firmware compatibility and gain.** The retained model is verified against MOUNT v7 (`count ≤ 8`,
+  amplitude `≥ 0` arc-sec, period `≥ 0.01` axis degrees, finite phase). The aggregate derivative
+  envelope `Σ(A_k/3600)·(2π/P_k)` and the maximum admissible gain under the `0.10` envelope are
+  reported. The `Model` carries the **full-gain** model (Gain = 1.0); `HeldOutRMS`/`Improvement` are
+  full-gain figures only — the achievable compensation at a reduced gain (`MaxGain < 1`) may differ in
+  either direction (full-gain improvement is not an upper bound on it), and is resolved by the deferred
+  gain-selection and activation checkpoints. An envelope over the limit degrades the admissible gain;
+  it never rejects an otherwise valid model.
+- **Metrics caveat.** Every metric (`TrainingRMS`, `HeldOutRMS`, `Improvement`, …) describes the
+  **reconstructed correction demand**, a proxy for the mechanical disturbance — never measured guiding
+  performance.
+- **Performance.** The design matrix is allocated once and reused across the 280 fundamental
+  candidates, and residuals are derived from it rather than re-evaluated, but the dominant cost is the
+  normal-equations arithmetic (`O(n·m²)` per candidate, `m = 2 + 2·maxHarmonics`). At the 200,000-
+  observation capture limit this is roughly `280 · 2·10⁵ · 18² ≈ 1.8·10¹⁰` multiply-adds for discovery
+  alone; representative ~3,000-observation captures fit in about a second (`BenchmarkFit`).
 
 ---
 
@@ -198,10 +258,14 @@ CP4.2.1 `ui.App` bindings: `PecStatus`, `StartPecLearning`, `PausePecLearning`, 
 
 ## 7. Affected files
 
-- `internal/pec/*.go` *(new)* — `model.go` (types) and `session.go` (capture state machine); the
-  fit/phase/validate algorithm files are deferred to CP4.2.2.
+- `internal/pec/*.go` *(new)* — `model.go` (types), `session.go` (capture state machine),
+  `fit.go`/`learn.go` (the CP4.2.2a `Fit` engine). `phase.go`/`validate.go` are deferred to CP4.2.3.
 - `internal/pec/session_test.go` *(new)* — lifecycle, interval split, total capacity, disconnect
   finalize, elapsed stamping.
+- `internal/pec/learn_test.go` *(new)* — causal reconstruction, harmonic 1/2/4 and weak-fundamental
+  recovery, invalid/non-finite/discontinuous rejection, flat/degrading rejection, minimum-cycle
+  constraints, training isolation, retained-component metrics, firmware-envelope verification, and
+  real West/East CSV recovery with header/parsing/interval validation.
 - `internal/mount/pec.go` *(new)* — the service (lifecycle, capture hook, CSV export, transition split).
 - `internal/mount/pec_test.go` *(new)* — invalid-observation exclusion, split, CSV export.
 - `internal/mount/guide.go` — the RA-pulse capture hook.
@@ -218,15 +282,41 @@ CP4.2.1 `ui.App` bindings: `PecStatus`, `StartPecLearning`, `PausePecLearning`, 
 
 Split so **supervised capture is field-testable before fitting or activation exists**:
 
-- **CP4.2.1 — Supervised capture (this checkpoint).** `internal/pec` capture (`Observation` + bounded,
-  interval-split `Session`), the PulseGuide hook, the Start/Pause/Resume/Stop lifecycle, the PEC status
-  in the UI, and CSV export of a stopped session. **No fitting, no persistence, no activation.**
-  *Field-testable: the operator collects a session and exports it for offline validation against PHD2
-  GuideLogs; the numerical algorithm is ported in a later sub-checkpoint.*
-- **CP4.2.2 — Fit + model management + persistence.** Port `fit.go`/`phase.go`/`validate.go`;
-  Evaluate / Accept / Discard; the `config.json` `pec` field (per `device_id`, pier-side metadata).
+- **CP4.2.1 — Supervised capture — field-validated (closed).** `internal/pec` capture (Observation +
+  bounded, interval-split Session), the PulseGuide hook, the Start/Pause/Resume/Stop lifecycle, the
+  dedicated PEC tab, and CSV export of a stopped session. Field-validated on H300 (reduction 303:1):
+  6095 captured PulseGuide commands matched their PHD2 guide-log corrections in direction and
+  duration, demonstrating **command-only reconstruction feasibility** with real observations (not
+  compensated guiding performance).
+- **CP4.2.2a — Isolated learning engine (implemented — pending review).** The pure `internal/pec`
+  mathematical engine (`Fit`): causal reconstruction of cumulative signed correction displacement,
+  fundamental discovery in axis degrees (joint harmonic family, minimum-cycle bounds, shortest-
+  fundamental tie-break), linear least-squares fit (offset + drift + harmonics), BIC component
+  selection, refit on training data only, and strictly disjoint held-out validation. No UI,
+  persistence, activation or adaptation.
+- **CP4.2.2b — Model management + persistence.** Evaluate / Accept / Discard and the `config.json`
+  `pec` field (per `device_id`, pier-side metadata).
 - **CP4.2.3 — Activation + safety.** Phase recovery + validation, enable/disable + gain, the circuit
   breaker, and meridian-flip phase invalidation.
+
+### CP4.2.1 field-validation evidence
+
+Owner-executed on H300 (reduction 303:1), captures in `docs/analysis/` (`pec_session_west.csv`,
+`pec_session_east.csv`, with `PHD2_GuideLog_2026-12-26_223614.txt` and its DebugLog):
+
+| Metric | West pier | East pier |
+|---|---:|---:|
+| Observations | 2871 | 3224 |
+| Capture duration | 7245 s | 7495 s |
+| Fundamental period | 855.49 s | 855.06 s |
+| Guided RA RMS | 0.876 ″ | 1.012 ″ |
+| Guided DEC RMS | 0.443 ″ | 0.444 ″ |
+| Held-out reconstructed periodic RMS (before) | 14.86 ″ | 17.74 ″ |
+| Held-out reconstructed periodic RMS (after) | 6.69 ″ | 5.26 ″ |
+
+All 6095 captured commands matched their corresponding PHD2 guide-log corrections in direction and
+duration. These results establish **command-only reconstruction feasibility with real observations**;
+they do **not** demonstrate compensated guiding performance.
 
 ---
 
@@ -252,12 +342,21 @@ Split so **supervised capture is field-testable before fitting or activation exi
 
 - `internal/pec/session_test.go` — lifecycle validation, interval split, total capacity, disconnect
   finalize, and monotonic-elapsed stamping.
+- `internal/pec/learn_test.go` — causal reconstruction (sign and one-frame timing), harmonic 1/2/4 and
+  weak-fundamental recovery, recovered phase against a causal fixture, invalid/non-finite/unknown-pier/
+  discontinuity rejection, held-out coverage rejection, flat/degrading rejection, the minimum-cycle
+  invariant asserted after refinement, training isolation (components identical even when a corrupted
+  held-out makes the second fit unusable), retained-component metric accuracy, firmware-envelope
+  verification (including an over-limit envelope that degrades gain without rejecting), and real
+  West/East CSV recovery with header/parsing/interval validation, reporting periods, amplitudes, RMS
+  metrics, improvement and maximum gain. `BenchmarkFit` measures the ~3,000-observation capture scale.
 - `internal/mount/pec_test.go` — invalid-observation exclusion, the transition split, and CSV export.
-- (Later checkpoints add the fit/phase/validate synthetic fixtures, the enable/circuit-breaker
-  scripted-port tests, and the config round-trip.)
+- (Later checkpoints add the phase/validate fixtures, the enable/circuit-breaker scripted-port tests,
+  and the config round-trip.)
 - Frontend `node --test` — the PEC tab's control gating and binding wiring.
-- Hardware-free `go build ./...`, `go vet`, `go test ./...`, `go test -race ./...`; accessory
-  regression unchanged. No physical/CDC validation at this checkpoint.
+- Hardware-free `go build ./...`, `go vet`, `go test ./...`, `go test -race ./...`, and
+  `go test -bench=BenchmarkFit -benchmem -run=^$ ./internal/pec/`; accessory regression unchanged. No
+  physical/CDC validation at this checkpoint.
 
 ---
 
