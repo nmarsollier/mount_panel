@@ -226,17 +226,17 @@ function mountApp() {
         /* Move to the first visible tab when the active one's device disconnects.
          * Statistics is available when any of the three accessory devices is
          * connected (its temperature chart aggregates all three); the vibration
-         * chart inside it remains gated on AMB. Tools is always visible, so the
-         * list is never empty. */
+         * chart inside it remains gated on AMB. Nina is always visible (first
+         * tab), so the list is never empty. PEC is mount-owned, so it is only
+         * shown while a mount is connected. */
         normalizeTab() {
             const visible = [];
-            if (this.mountConnected) visible.push('principal', 'settings');
-            visible.push('pec');  // always visible (export survives disconnect)
+            visible.push('tools');
+            if (this.mountConnected) visible.push('principal', 'pec', 'settings');
             if (this.eaf.detected) visible.push('enfoque');
             if (this.eaf.fan_detected) visible.push('fan');
             if (this.eaf.amb_detected) visible.push('ambiente');
             if (this.eaf.detected || this.eaf.fan_detected || this.eaf.amb_detected) visible.push('vibraciones');
-            visible.push('tools');
             if (!visible.includes(this.tab)) this.tab = visible[0];
         },
 
