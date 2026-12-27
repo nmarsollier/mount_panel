@@ -309,6 +309,52 @@ func (a *App) ExportPecSession() (string, error) {
 	return mount.Get().ExportPecSession()
 }
 
+// EvaluatePec fits the stopped capture into per-pier-side candidate models (CP4.2.2b).
+func (a *App) EvaluatePec() (mount.PecModels, error) {
+	return mount.Get().EvaluatePec()
+}
+
+// AcceptPec persists the evaluated candidate for a pier side as the accepted model.
+func (a *App) AcceptPec(pierSide string) error {
+	return mount.Get().AcceptPec(pierSide)
+}
+
+// DiscardPec clears the candidate without touching the accepted model.
+func (a *App) DiscardPec() {
+	mount.Get().DiscardPec()
+}
+
+// PecModels returns the Learned Model view (candidate + accepted models).
+func (a *App) PecModels() mount.PecModels {
+	return mount.Get().PecModels()
+}
+
+// StartPecRecovery begins collecting fresh observations for runtime phase recovery
+// (CP4.2.3b).
+func (a *App) StartPecRecovery() error {
+	return mount.Get().StartPecRecovery()
+}
+
+// EnablePec activates PEC after explicit operator authorization (CP4.2.3b).
+func (a *App) EnablePec() error {
+	return mount.Get().EnablePec()
+}
+
+// DisablePec withdraws PEC (CP4.2.3b).
+func (a *App) DisablePec() error {
+	return mount.Get().DisablePec()
+}
+
+// SetPecGain sets the operator's compensation gain (CP4.2.3b).
+func (a *App) SetPecGain(g float64) error {
+	return mount.Get().SetPecGain(g)
+}
+
+// PecRuntime returns the activation state machine status (CP4.2.3b).
+func (a *App) PecRuntime() mount.PecRuntimeView {
+	return mount.Get().PecRuntime()
+}
+
 // FocusMove moves the focuser a relative number of steps.
 func (a *App) FocusMove(delta int64) error {
 	return eaf.Get().MoveBy(delta)

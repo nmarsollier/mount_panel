@@ -52,7 +52,7 @@ func (m *Mount) PulseGuide(direction, durationMs int) error {
 	// pre-pulse STATE s is still valid here and the send succeeded (accepted);
 	// an accepted request is not proof of executed displacement.
 	if axis == 0 {
-		m.pecObserve(pec.Observation{
+		o := pec.Observation{
 			SendWallClockMs:   sendTime.UnixMilli(),
 			AcceptWallClockMs: acceptTime.UnixMilli(),
 			PhaseDeg:          s.RaDeg,
@@ -62,7 +62,18 @@ func (m *Mount) PulseGuide(direction, durationMs int) error {
 			BootID:            s.BootID,
 			Tracking:          s.TrackingMaintained,
 			Uncertain:         s.PositionUncertain,
-		})
+		}
+		// Never collect learning observations while PEC is (or may be) compensating:
+		// use the actual pre-pulse STATE.PecActive plus the runtime state.
+		if !m.pecCompensating() && !s.PecActive {
+			m.pecObserve(o)
+		}
+		// Feed the runtime activation service (phase recovery + circuit breaker); a
+		// non-empty trip reason withdraws PEC under the already-held opMu (never
+		// re-acquiring it — see pecWithdrawLocked).
+		if reason := m.pecFeedRuntime(o, s.PecActive); reason != "" {
+			m.pecWithdrawLocked(reason)
+		}
 	}
 	return nil
 }

@@ -25,19 +25,138 @@
         </div>
       </div>
 
-      <!-- Learned Model (later checkpoint) -->
+      <!-- Learned Model (CP4.2.2b) -->
       <div class="panel">
-        <div class="panel-header"><strong>Learned Model</strong></div>
-        <div class="star-row">
-          <span class="hint grow">Available in a later checkpoint.</span>
+        <div class="panel-header"><strong>Learned Model</strong><span class="hint">reconstructed periodic error, not measured guiding</span></div>
+        <div class="coord-row">
+          <button class="primary" @click="pecEvaluate()" :disabled="pec.status.state !== 'stopped' || pec.busy">Evaluate</button>
+          <button @click="pecDiscard()" :disabled="!pecHasCandidate() || pec.busy">Discard</button>
+        </div>
+        <div class="star-row" x-show="pec.busy">
+          <span class="hint grow">Working…</span>
+        </div>
+        <div class="star-row" x-show="pec.error">
+          <span class="sensor-error grow" x-text="pec.error"></span>
+        </div>
+
+        <!-- Candidate models (not yet accepted) -->
+        <template x-for="c in pecCandidates()" :key="'cand-' + c.side">
+          <div class="pec-model">
+            <div class="pec-model-head">
+              <span class="grow" x-text="'Candidate · pier ' + c.data.pier"></span>
+              <button class="primary" @click="pecAccept(c.side)" :disabled="!c.data.suitable || pec.busy">Accept</button>
+            </div>
+            <div class="pec-chart">
+              <svg viewBox="0 0 600 160" preserveAspectRatio="none">
+                <polyline class="pec-line" :points="pecCurvePoints(c.data)"></polyline>
+              </svg>
+            </div>
+            <div class="pec-scale" x-text="'0° → ' + fmt(c.data.fundamental_deg, 3, '° axis phase · ') + fmt(pecPeakToPeak(c.data), 1, '″ peak-to-peak')"></div>
+            <div class="pec-stats">
+              <div class="pec-stat"><span class="hint">Fundamental</span><span x-text="fmt(c.data.fundamental_deg, 4, '°')"></span></div>
+              <div class="pec-stat"><span class="hint">Components</span><span x-text="c.data.components.length"></span></div>
+              <div class="pec-stat"><span class="hint">Observations</span><span x-text="c.data.observations"></span></div>
+              <div class="pec-stat"><span class="hint">Span</span><span x-text="fmt(c.data.span_deg, 1, '°')"></span></div>
+              <div class="pec-stat"><span class="hint">Cycles</span><span x-text="fmt(c.data.cycles, 1, '')"></span></div>
+              <div class="pec-stat"><span class="hint">Training RMS</span><span x-text="fmt(c.data.training_rms, 2, '″')"></span></div>
+              <div class="pec-stat"><span class="hint">Held-out base</span><span x-text="fmt(c.data.held_out_base_rms, 2, '″')"></span></div>
+              <div class="pec-stat"><span class="hint">Held-out corrected</span><span x-text="fmt(c.data.held_out_rms, 2, '″')"></span></div>
+              <div class="pec-stat"><span class="hint">Improvement</span><span x-text="fmt(c.data.improvement * 100, 1, '%')"></span></div>
+              <div class="pec-stat"><span class="hint">Mean drift</span><span x-text="fmt(c.data.mean_drift_per_deg, 3, '″/°')"></span></div>
+              <div class="pec-stat"><span class="hint">Max gain</span><span x-text="fmt(c.data.max_gain, 2, '')"></span></div>
+            </div>
+            <div class="pec-comps">
+              <template x-for="(cp, i) in c.data.components" :key="c.side + '-c-' + i">
+                <div class="pec-comp">
+                  <span class="hint" x-text="'#' + (i + 1)"></span>
+                  <span x-text="fmt(cp.amplitude_arcsec, 2, '″')"></span>
+                  <span x-text="fmt(cp.period_deg, 4, '°')"></span>
+                  <span x-text="fmt(cp.phase_rad, 3, ' rad')"></span>
+                </div>
+              </template>
+            </div>
+            <div class="star-row" x-show="!c.data.suitable">
+              <span class="sensor-error grow" x-text="'Unsuitable: ' + c.data.reasons.join('; ')"></span>
+            </div>
+          </div>
+        </template>
+
+        <!-- Accepted (stored) models -->
+        <template x-for="a in pecAccepted()" :key="'acc-' + a.side">
+          <div class="pec-model accepted">
+            <div class="pec-model-head">
+              <span class="grow" x-text="'Accepted · pier ' + a.data.pier"></span>
+              <span class="hint" x-text="pecLearnedAt(a.data)"></span>
+            </div>
+            <div class="pec-chart">
+              <svg viewBox="0 0 600 160" preserveAspectRatio="none">
+                <polyline class="pec-line" :points="pecCurvePoints(a.data)"></polyline>
+              </svg>
+            </div>
+            <div class="pec-scale" x-text="'0° → ' + fmt(a.data.fundamental_deg, 3, '° axis phase · ') + fmt(pecPeakToPeak(a.data), 1, '″ peak-to-peak')"></div>
+            <div class="pec-stats">
+              <div class="pec-stat"><span class="hint">Fundamental</span><span x-text="fmt(a.data.fundamental_deg, 4, '°')"></span></div>
+              <div class="pec-stat"><span class="hint">Components</span><span x-text="a.data.components.length"></span></div>
+              <div class="pec-stat"><span class="hint">Observations</span><span x-text="a.data.observations"></span></div>
+              <div class="pec-stat"><span class="hint">Span</span><span x-text="fmt(a.data.span_deg, 1, '°')"></span></div>
+              <div class="pec-stat"><span class="hint">Cycles</span><span x-text="fmt(a.data.cycles, 1, '')"></span></div>
+              <div class="pec-stat"><span class="hint">Training RMS</span><span x-text="fmt(a.data.training_rms, 2, '″')"></span></div>
+              <div class="pec-stat"><span class="hint">Held-out base</span><span x-text="fmt(a.data.held_out_base_rms, 2, '″')"></span></div>
+              <div class="pec-stat"><span class="hint">Held-out corrected</span><span x-text="fmt(a.data.held_out_rms, 2, '″')"></span></div>
+              <div class="pec-stat"><span class="hint">Improvement</span><span x-text="fmt(a.data.improvement * 100, 1, '%')"></span></div>
+              <div class="pec-stat"><span class="hint">Mean drift</span><span x-text="fmt(a.data.mean_drift_per_deg, 3, '″/°')"></span></div>
+              <div class="pec-stat"><span class="hint">Max gain</span><span x-text="fmt(a.data.max_gain, 2, '')"></span></div>
+            </div>
+            <div class="pec-comps">
+              <template x-for="(cp, i) in a.data.components" :key="a.side + '-a-' + i">
+                <div class="pec-comp">
+                  <span class="hint" x-text="'#' + (i + 1)"></span>
+                  <span x-text="fmt(cp.amplitude_arcsec, 2, '″')"></span>
+                  <span x-text="fmt(cp.period_deg, 4, '°')"></span>
+                  <span x-text="fmt(cp.phase_rad, 3, ' rad')"></span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+
+        <div class="star-row" x-show="!pecHasCandidate() && pecAccepted().length === 0 && !pec.busy">
+          <span class="hint grow">No model yet — evaluate a stopped learning session.</span>
         </div>
       </div>
 
-      <!-- Compensation and Safety (later checkpoint) -->
+      <!-- Compensation and Safety (CP4.2.3b) -->
       <div class="panel">
         <div class="panel-header"><strong>Compensation and Safety</strong></div>
+        <div class="coord-row">
+          <button class="primary" @click="pecStartRecovery()" :disabled="!mountConnected || pecRecovering() || pecActive()">Start recovery</button>
+          <button class="primary" @click="pecEnable()" :disabled="!mountConnected || !pecValidated() || pecActive()">Enable</button>
+          <button @click="pecDisable()" :disabled="!mountConnected || pec.runtime.state === 'disabled'">Disable</button>
+        </div>
         <div class="star-row">
-          <span class="hint grow">Available in a later checkpoint.</span>
+          <span class="grow" x-text="'state: ' + pec.runtime.state + ' · firmware: ' + pec.runtime.firmware_active"></span>
+        </div>
+        <div class="star-row" x-show="pecRecovering()">
+          <span class="hint grow"
+            x-text="'recovering · ' + pec.runtime.recovery_obs + ' obs · ' + pec.runtime.recovery_span_sec.toFixed(0) + ' s'"></span>
+        </div>
+        <div class="star-row" x-show="pec.runtime.state === 'validated'">
+          <span class="hint grow"
+            x-text="'phase confidence ' + (pec.runtime.phase_confidence * 100).toFixed(0) + '% · predicted improvement ' + (pec.runtime.improvement * 100).toFixed(1) + '%'"></span>
+        </div>
+        <div class="star-row">
+          <label class="hint">Gain</label>
+          <input type="range" min="0" max="1" step="0.05" x-model.number="pec.runtime.gain" @change="pecSetGain()" :disabled="pecActive()">
+          <span class="grow" x-text="pec.runtime.gain"></span>
+        </div>
+        <div class="star-row" x-show="pec.runtime.withdrawal_reason">
+          <span class="sensor-error grow" x-text="'withdrawn: ' + pec.runtime.withdrawal_reason"></span>
+        </div>
+        <div class="star-row" x-show="pec.runtime.error">
+          <span class="sensor-error grow" x-text="pec.runtime.error"></span>
+        </div>
+        <div class="star-row" x-show="pec.error">
+          <span class="sensor-error grow" x-text="pec.error"></span>
         </div>
       </div>
 

@@ -148,6 +148,19 @@ type Mount struct {
 	// It is a value (not a pointer) so a zero-value Mount is safe to use.
 	pec pec.Session
 
+	// pecAccepted is the persisted accepted PEC models, keyed by device_id then
+	// pier side (D-PEC7), mirrored in memory from config.json. pecEval is the
+	// in-memory candidate evaluation tagged with the capture generation (pecGen)
+	// and capture identity it was evaluated against, so a stale result is never
+	// accepted after a session or device change. pecCaptureID binds the active
+	// capture to the mount identity it was started under and survives disconnect.
+	pecAccepted  map[string]map[string]pec.AcceptedModel
+	pecEval      *pecEval
+	pecGen       uint64
+	pecCaptureID pecCaptureID
+	pecRT        pecRuntime // the runtime activation state machine (CP4.2.3b)
+	pecRunSeq    uint64     // monotonic runtime generation (recovery/activation lifecycle)
+
 	// limitsMu serializes the SetLimits-from-current read-modify-write (fresh STATE
 	// + cached CONFIG → CONFIG_LIMITS) so two concurrent setters cannot each read a
 	// stale limit set and overwrite the other's update.
@@ -185,6 +198,10 @@ func Init() {
 		if stow == nil {
 			stow = map[string]StowAxisDeg{}
 		}
+		pecAccepted := cfg.Pec
+		if pecAccepted == nil {
+			pecAccepted = map[string]map[string]pec.AcceptedModel{}
+		}
 		inst = &Mount{
 			configFile:           path,
 			selectedTrackingRate: 0,
@@ -192,6 +209,7 @@ func Init() {
 			guideRateRa:          *cfg.GuideRateRa,
 			guideRateDec:         *cfg.GuideRateDec,
 			stow:                 stow,
+			pecAccepted:          pecAccepted,
 			configLoadFailed:     loadFailed,
 			stateCache:           statecache.New[*mountproto.StateResponse](),
 			configCache:          statecache.New[*mountproto.ConfigResponse](),
@@ -202,6 +220,7 @@ func Init() {
 			inst.site.elevation = *cfg.SiteElevation
 		}
 		go inst.connectStartup()
+		go inst.startPecSupervisor()
 	})
 }
 
@@ -220,6 +239,7 @@ func NewForTest(conn *mountproto.Client, bootID uint32, meridianFlip bool, caps 
 		guideRateRa:  defaultGuideRate,
 		guideRateDec: defaultGuideRate,
 		stow:         map[string]StowAxisDeg{},
+		pecAccepted:  map[string]map[string]pec.AcceptedModel{},
 		stateCache:   statecache.New[*mountproto.StateResponse](),
 		configCache:  statecache.New[*mountproto.ConfigResponse](),
 	}
@@ -364,6 +384,11 @@ func (m *Mount) disconnectLocked(c *mountproto.Client) {
 		}
 		m.resetCaches()
 		m.pec.Finalize()
+		m.pecEval = nil
+		m.pecGen++
+		m.markPecDisabledLocked("disconnected")
+		m.pecRT.firmwareActive = nil // do not carry activation evidence into a new connection
+		m.pecRunSeq++
 	}
 	m.mu.Unlock()
 }

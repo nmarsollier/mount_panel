@@ -108,6 +108,7 @@ func (m *Mount) slewToLocked(ra, dec float64) error {
 		// A slew is a lifecycle discontinuity for PEC capture (position jump, and a
 		// possible meridian flip).
 		m.pecSplit()
+		m.invalidatePecPhase("slew")
 	}
 	m.invalidateState(cap.c)
 	m.onSessionError(cap.c, err)

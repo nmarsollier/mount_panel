@@ -24,5 +24,6 @@ func (m *Mount) Stop() error {
 	}
 	m.clearAuth(c)
 	m.invalidateState(c)
+	m.invalidatePecPhase("stop")
 	return nil
 }

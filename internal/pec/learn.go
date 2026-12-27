@@ -82,18 +82,18 @@ type Coverage struct {
 // not an upper bound on it — and is resolved only by the deferred gain-selection and
 // activation checkpoints.
 type FitResult struct {
-	Model           Model
-	FundamentalDeg  float64
-	Coverage        Coverage
-	MeanDriftPerDeg float64 // mean-rate drift (arcsec per axis degree), separate from PEC
-	Envelope        float64 // derivative envelope at full gain (Σ (A/3600)·(2π/P))
-	MaxGain         float64 // maximum firmware-admissible gain under the 0.10 envelope (≤ 1)
-	TrainingRMS     float64 // residual RMS of the retained full-gain model (arcsec)
-	HeldOutRMS      float64 // held-out corrected periodic RMS at full gain (arcsec)
-	HeldOutBaseRMS  float64 // held-out uncorrected periodic RMS (arcsec)
-	DriftErrorRMS   float64 // extrapolated mean-drift error (arcsec)
-	Improvement     float64 // full-gain held-out improvement 1 - HeldOutRMS/HeldOutBaseRMS
-	Reasons         []string
+	Model           Model    `json:"model"`
+	FundamentalDeg  float64  `json:"fundamental_deg"`
+	Coverage        Coverage `json:"coverage"`
+	MeanDriftPerDeg float64  `json:"mean_drift_per_deg"` // mean-rate drift (arcsec per axis degree), separate from PEC
+	Envelope        float64  `json:"envelope"`           // derivative envelope at full gain (Σ (A/3600)·(2π/P))
+	MaxGain         float64  `json:"max_gain"`           // maximum firmware-admissible gain under the 0.10 envelope (≤ 1)
+	TrainingRMS     float64  `json:"training_rms"`       // residual RMS of the retained full-gain model (arcsec)
+	HeldOutRMS      float64  `json:"held_out_rms"`       // held-out corrected periodic RMS at full gain (arcsec)
+	HeldOutBaseRMS  float64  `json:"held_out_base_rms"`  // held-out uncorrected periodic RMS (arcsec)
+	DriftErrorRMS   float64  `json:"drift_error_rms"`    // extrapolated mean-drift error (arcsec)
+	Improvement     float64  `json:"improvement"`        // full-gain held-out improvement 1 - HeldOutRMS/HeldOutBaseRMS
+	Reasons         []string `json:"reasons,omitempty"`
 }
 
 // Sufficient reports whether the fit produced a usable model: no reasons AND a

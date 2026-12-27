@@ -54,5 +54,6 @@ func (m *Mount) FindHome() error {
 	}
 	m.clearAuth(c)
 	m.invalidateState(c)
+	m.invalidatePecPhase("home")
 	return nil
 }

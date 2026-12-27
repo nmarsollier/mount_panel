@@ -9,11 +9,24 @@ import (
 )
 
 // StartPecLearning begins a supervised PEC learning session (capture only). It
-// refuses to destroy an active capture.
+// refuses to destroy an active capture, refuses to start without a known mount
+// identity (the handshake device_id), and binds the capture to that identity so it
+// can never be evaluated or accepted as a different profile. Starting supersedes any
+// prior candidate evaluation.
 func (m *Mount) StartPecLearning() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.pec.Start()
+	id := m.captureIdentityLocked()
+	if id.deviceID == "" {
+		return errPecNoIdentity
+	}
+	if err := m.pec.Start(); err != nil {
+		return err
+	}
+	m.pecCaptureID = id
+	m.pecEval = nil
+	m.pecGen++
+	return nil
 }
 
 // PausePecLearning excludes an unsuitable span: collection stops and the open

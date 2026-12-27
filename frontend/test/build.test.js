@@ -38,6 +38,7 @@ test('build embeds every source input verbatim (dollar-sign sequences preserved)
         'src/components/navigation.html',
         'src/components/disconnect-modal.html',
         'src/tabs/mount.html',
+        'src/tabs/pec.html',
         'src/tabs/settings.html',
         'src/tabs/focuser.html',
         'src/tabs/fan.html',
@@ -45,6 +46,7 @@ test('build embeds every source input verbatim (dollar-sign sequences preserved)
         'src/tabs/statistics.html',
         'src/tabs/tools.html',
         'src/tabs/mount.js',
+        'src/tabs/pec.js',
         'src/tabs/settings.js',
         'src/tabs/focuser.js',
         'src/tabs/fan.js',
@@ -66,6 +68,7 @@ test('the assembled application script parses (no top-level redeclarations)', ()
     const jsSources = [
         'src/app-logic.js',
         'src/tabs/mount.js',
+        'src/tabs/pec.js',
         'src/tabs/settings.js',
         'src/tabs/focuser.js',
         'src/tabs/fan.js',

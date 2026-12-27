@@ -8,7 +8,7 @@ import (
 )
 
 func TestPecObserveExcludesInvalid(t *testing.T) {
-	m := NewForTest(nil, 0, true, nil)
+	m := NewForTest(nil, 0, true, pecTestCaps())
 	if err := m.StartPecLearning(); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestPecObserveExcludesInvalid(t *testing.T) {
 }
 
 func TestPecSplitFromTransitions(t *testing.T) {
-	m := NewForTest(nil, 0, true, nil)
+	m := NewForTest(nil, 0, true, pecTestCaps())
 	if err := m.StartPecLearning(); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestPecSplitFromTransitions(t *testing.T) {
 }
 
 func TestExportPecSession(t *testing.T) {
-	m := NewForTest(nil, 0, true, nil)
+	m := NewForTest(nil, 0, true, pecTestCaps())
 	if err := m.StartPecLearning(); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestExportPecSession(t *testing.T) {
 }
 
 func TestExportOnlyFromStopped(t *testing.T) {
-	m := NewForTest(nil, 0, true, nil)
+	m := NewForTest(nil, 0, true, pecTestCaps())
 	if err := m.StartPecLearning(); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestExportOnlyFromStopped(t *testing.T) {
 func TestExportAfterFinalize(t *testing.T) {
 	// A disconnected mount (nil client) still holds the finalized capture, so export
 	// remains available without reconnecting.
-	m := NewForTest(nil, 0, true, nil)
+	m := NewForTest(nil, 0, true, pecTestCaps())
 	if err := m.StartPecLearning(); err != nil {
 		t.Fatal(err)
 	}
@@ -97,20 +97,17 @@ func TestExportAfterFinalize(t *testing.T) {
 
 func TestMountZeroValuePec(t *testing.T) {
 	// A Mount constructed directly (not via NewForTest) has a zero-value pec
-	// session, which must behave as idle without a nil-pointer panic.
+	// session, which must behave as idle without a nil-pointer panic, and must
+	// refuse learning without a mount identity (capture provenance).
 	var m Mount
 	if got := m.PecStatus().State; got != "idle" {
 		t.Fatalf("zero-value pec state = %q, want idle", got)
 	}
-	if err := m.StartPecLearning(); err != nil {
-		t.Fatalf("Start on zero-value pec: %v", err)
-	}
-	m.pecObserve(pec.Observation{Tracking: true, Uncertain: false, SendWallClockMs: 1})
-	if err := m.StopPecLearning(); err != nil {
-		t.Fatalf("Stop: %v", err)
+	if err := m.StartPecLearning(); err == nil {
+		t.Fatal("start on a zero-value mount without identity accepted")
 	}
 	m.pec.Finalize() // the disconnect path; must not panic on a value field
-	if got := m.PecStatus().State; got != "stopped" {
-		t.Fatalf("state = %q, want stopped", got)
+	if got := m.PecStatus().State; got != "idle" {
+		t.Fatalf("state after finalize = %q, want idle", got)
 	}
 }

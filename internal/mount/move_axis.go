@@ -30,6 +30,7 @@ func (m *Mount) MoveAxis(axis int, rate float64) error {
 	m.storeAuth(c, uint8(axis), rate, authID)
 	m.invalidateState(c)
 	if rate != 0 {
+		m.invalidatePecPhase("manual movement")
 		m.ensureRenewal(c)
 		m.kickRenewal(c)
 	}

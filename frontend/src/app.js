@@ -251,7 +251,9 @@ function mountApp() {
             this.fetchNina();
             this.fetchDualScopeConfig();
             this.fetchPecStatus();
-            setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); this.fetchPecStatus(); }, 1000);
+            this.fetchPecModels();
+            this.fetchPecRuntime();
+            setInterval(() => { this.fetchStatus(); this.fetchEAFStatus(); this.fetchMoveSpeeds(); this.fetchVibrationHistory(); this.fetchMovementHistory(); this.fetchTemperatureHistory(); this.fetchPecStatus(); this.fetchPecModels(); this.fetchPecRuntime(); }, 1000);
         },
     };
 

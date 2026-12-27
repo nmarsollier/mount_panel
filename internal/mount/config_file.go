@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/nmarsollier/mount_panel/internal/pec"
 )
 
 // defaultGuideRate is the gateway-owned guide-rate default (deg/s): 0.5× the
@@ -46,14 +48,16 @@ func configPath() string {
 // distinguished from a valid zero; guide rates default to defaultGuideRate. Stow
 // holds one mechanical storage position per mount, keyed by the mount's handshake
 // device_id (profile id); its coordinates are nullable so an explicit zero is
-// distinguished from a missing coordinate.
+// distinguished from a missing coordinate. Pec holds the accepted PEC models,
+// keyed by device_id then pier side (D-PEC7); only accepted models are persisted.
 type config struct {
-	SiteLat       *float64               `json:"site_lat"`
-	SiteLon       *float64               `json:"site_lon"`
-	SiteElevation *float64               `json:"site_elevation"`
-	GuideRateRa   *float64               `json:"guide_rate_ra"`
-	GuideRateDec  *float64               `json:"guide_rate_dec"`
-	Stow          map[string]StowAxisDeg `json:"stow"`
+	SiteLat       *float64                               `json:"site_lat"`
+	SiteLon       *float64                               `json:"site_lon"`
+	SiteElevation *float64                               `json:"site_elevation"`
+	GuideRateRa   *float64                               `json:"guide_rate_ra"`
+	GuideRateDec  *float64                               `json:"guide_rate_dec"`
+	Stow          map[string]StowAxisDeg                 `json:"stow"`
+	Pec           map[string]map[string]pec.AcceptedModel `json:"pec"`
 }
 
 // StowAxisDeg is one stored mechanical storage position in axis degrees. The
@@ -165,6 +169,12 @@ func saveConfigTo(cfg config, path string) error {
 func (m *Mount) currentConfig() config {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	return m.currentConfigLocked()
+}
+
+// currentConfigLocked reads the in-memory astronomical state. Caller holds mu
+// (read or write).
+func (m *Mount) currentConfigLocked() config {
 	return config{
 		SiteLat:       m.site.lat,
 		SiteLon:       m.site.lon,
@@ -172,6 +182,7 @@ func (m *Mount) currentConfig() config {
 		GuideRateRa:   float64Ptr(m.guideRateRa),
 		GuideRateDec:  float64Ptr(m.guideRateDec),
 		Stow:          m.stow,
+		Pec:           m.pecAccepted,
 	}
 }
 
@@ -183,6 +194,13 @@ func (m *Mount) updateConfig(next config) error {
 		return err
 	}
 	m.mu.Lock()
+	m.publishConfigLocked(next)
+	m.mu.Unlock()
+	return nil
+}
+
+// publishConfigLocked publishes a persisted configuration to memory. Caller holds mu.
+func (m *Mount) publishConfigLocked(next config) {
 	latChanged := next.SiteLat != nil && (m.site.lat == nil || *m.site.lat != *next.SiteLat)
 	lonChanged := next.SiteLon != nil && (m.site.lon == nil || *m.site.lon != *next.SiteLon)
 	if next.SiteLat != nil {
@@ -203,12 +221,13 @@ func (m *Mount) updateConfig(next config) error {
 	if next.Stow != nil {
 		m.stow = next.Stow
 	}
+	if next.Pec != nil {
+		m.pecAccepted = next.Pec
+	}
 	if latChanged || lonChanged {
 		m.sync = nil
 		m.astroRev++
 	}
-	m.mu.Unlock()
-	return nil
 }
 
 func float64Ptr(v float64) *float64 { return &v }
