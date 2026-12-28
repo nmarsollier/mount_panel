@@ -329,13 +329,7 @@ func (a *App) PecModels() mount.PecModels {
 	return mount.Get().PecModels()
 }
 
-// StartPecRecovery begins collecting fresh observations for runtime phase recovery
-// (CP4.2.3b).
-func (a *App) StartPecRecovery() error {
-	return mount.Get().StartPecRecovery()
-}
-
-// EnablePec activates PEC after explicit operator authorization (CP4.2.3b).
+// EnablePec authorizes PEC for the whole observing session (CP4.2.4b).
 func (a *App) EnablePec() error {
 	return mount.Get().EnablePec()
 }

@@ -18,12 +18,16 @@ func (m *Mount) Stop() error {
 	m.mu.Lock()
 	m.stopEpoch++
 	m.mu.Unlock()
+	// Revoke authorization locally BEFORE the STOP, without any PEC communication, so
+	// the revocation survives even a failed STOP. The firmware withdrawal is attempted
+	// after the STOP, never before it.
+	m.revokePecLocal("stop")
 	if err := c.Stop(); err != nil {
 		m.onSessionError(c, err)
 		return err
 	}
 	m.clearAuth(c)
 	m.invalidateState(c)
-	m.invalidatePecPhase("stop")
+	m.revokePecFirmware("stop")
 	return nil
 }

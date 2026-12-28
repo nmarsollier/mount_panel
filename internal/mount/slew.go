@@ -93,6 +93,10 @@ func (m *Mount) slewToLocked(ra, dec float64) error {
 		return invalidOperation("astronomical context changed during planning")
 	}
 
+	// Withdraw PEC before the incompatible movement (best-effort; the firmware's motion
+	// admission terminates PEC if the withdrawal cannot be confirmed).
+	m.pecWithdrawBeforeMotionLocked()
+
 	if trackingState(s) {
 		rate := m.currentTrackingRaRateDps()
 		err = cap.c.SlewAndTrack(dest.RaAxisDeg, dest.DecAxisDeg, rate, 0)
@@ -106,9 +110,22 @@ func (m *Mount) slewToLocked(ra, dec float64) error {
 		// disturbs no motion, so the authorization is preserved on error.
 		m.clearAuth(cap.c)
 		// A slew is a lifecycle discontinuity for PEC capture (position jump, and a
-		// possible meridian flip).
+		// possible meridian flip); the capture interval split is independent of PEC
+		// authorization.
 		m.pecSplit()
-		m.invalidatePecPhase("slew")
+		// Only an authorized PEC session needs the post-slew STATE (for the D33
+		// operation_id) and the suspension; a disabled session skips the extra read and
+		// preserves the original command sequence.
+		m.mu.RLock()
+		authorized := m.pecRT.authorized
+		m.mu.RUnlock()
+		if authorized {
+			var opID uint32
+			if s2, serr := m.loadStateLocked(cap.c); serr == nil {
+				opID = s2.OperationID
+			}
+			m.suspendPecSlew("slew", opID)
+		}
 	}
 	m.invalidateState(cap.c)
 	m.onSessionError(cap.c, err)
@@ -161,23 +178,29 @@ func (m *Mount) AbortSlew() error {
 	case "slewing":
 		// Finite slew (SLEW_TO, or the positioning phase of SLEW_AND_TRACK): stop
 		// completely. Tracking was not established, so nothing is restored.
+		// Revoke authorization before the STOP (no PEC communication), so it survives a
+		// failed STOP; the firmware withdrawal runs after.
+		m.revokePecLocal("abort slew")
 		if err := cap.c.Stop(); err != nil {
 			m.onSessionError(cap.c, err)
 			return err
 		}
 		m.clearAuth(cap.c)
 		m.invalidateState(cap.c)
+		m.revokePecFirmware("abort slew")
 		return nil
 
 	case "tracking":
 		if !s.TrackingMaintained {
 			// Manual-only continuous motion (independent MoveAxis): stop completely.
+			m.revokePecLocal("abort slew")
 			if err := cap.c.Stop(); err != nil {
 				m.onSessionError(cap.c, err)
 				return err
 			}
 			m.clearAuth(cap.c)
 			m.invalidateState(cap.c)
+			m.revokePecFirmware("abort slew")
 			return nil
 		}
 		// Maintained tracking. A timed correction has no explicit cancel command,
@@ -219,12 +242,16 @@ func (m *Mount) AbortSlew() error {
 // REST, valid mechanical reference, acceptable power, no limit/fault termination,
 // and the same (non-replaced) session. Caller holds opMu.
 func (m *Mount) abortPreservingTracking(cap sessionCapture, s *mountproto.StateResponse) error {
+	// Revoke authorization before the STOP (no PEC communication), so it survives a
+	// failed STOP; the firmware withdrawal runs after.
+	m.revokePecLocal("abort slew")
 	if err := cap.c.Stop(); err != nil {
 		m.onSessionError(cap.c, err)
 		return err
 	}
 	m.clearAuth(cap.c)
 	m.invalidateState(cap.c)
+	m.revokePecFirmware("abort slew")
 
 	s2, err := m.loadStateLocked(cap.c)
 	if err != nil {

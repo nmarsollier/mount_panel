@@ -125,7 +125,7 @@ func betterCandidate(r, cur pec.FitResult) bool {
 // refuses a stale, absent or unsuitable candidate, and preserves the existing
 // accepted model until the replacement is successfully persisted.
 func (m *Mount) AcceptPec(pierSide string) error {
-	// opMu serializes model replacement with StartPecRecovery and EnablePec, so a
+	// opMu serializes model replacement with EnablePec/DisablePec, so a
 	// replacement can never race with firmware activation. Lock order is
 	// opMu → configMu → mu; no numerical fitting happens under the lock.
 	m.opMu.Lock()
@@ -187,9 +187,24 @@ func (m *Mount) AcceptPec(pierSide string) error {
 		return err
 	}
 	m.publishConfigLocked(next)
-	// A replaced accepted model invalidates any recovered phase (recovering/validated).
-	if m.pecRT.state == pecActRecovering || m.pecRT.state == pecActValidated {
-		m.markPecDisabledLocked("model replaced")
+	// A replaced accepted model revokes any session authorization. Ordinary acceptance
+	// while PEC is disabled is a no-op; while authorized (recovering/suspended/active),
+	// the runtime always goes to withdrawing so only a fresh STATE can confirm
+	// inactivity — stale firmwareActive evidence never bypasses the withdrawal.
+	// Caller holds mu.
+	if m.pecRT.authorized || m.pecRT.state != pecActDisabled {
+		m.pecRT.authorized = false
+		m.pecRT.result = nil
+		m.pecRT.recovery = nil
+		m.pecRT.recoveryCount = 0
+		m.pecRT.lastRecoveryCount = 0
+		m.pecRT.monitor = nil
+		m.pecRT.opID = 0
+		m.pecRT.awaitingSlew = false
+		m.pecRT.withdrawalReason = "model replaced"
+		m.pecRT.state = pecActWithdrawing
+		m.pecRT.firmwareActive = nil
+		m.pecRT.lastWithdrawAttempt = time.Now()
 		m.pecRunSeq++
 	}
 	return nil

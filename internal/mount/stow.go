@@ -128,6 +128,7 @@ func (m *Mount) goToStowLocked() error {
 	}
 	m.clearAuth(cap.c)
 	m.invalidateState(cap.c)
+	m.revokePec("go to stow")
 	return nil
 }
 

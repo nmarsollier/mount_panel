@@ -11,29 +11,31 @@ import (
 )
 
 // Circuit-breaker and recovery thresholds (documented and justified in the design
-// §4.7). PulseGuide correction effort is a proxy: it is neither measured guide-star
+// §4.7/§8). PulseGuide correction effort is a proxy: it is neither measured guide-star
 // RMS nor a cloud/star-loss detector, and missing commands are unavailable evidence,
 // never proof of good guiding.
 const (
-	pecMonitorWindowSec     = 300.0 // baseline/monitor window (5 minutes)
-	pecDegradationFactor    = 2.0   // trip when the monitor effort reaches 2× the baseline
-	pecMinWindowPulses      = 10    // minimum pulses for a window to count as evidence
-	pecMinCoverageFrac      = 0.5   // minimum elapsed-time coverage before "sustained" applies
-	pecMaxSilenceSec        = 300.0 // prolonged no-evidence (5 minutes) withdraws
-	pecRecoveryMinObs       = 100   // minimum observations before the recovery is attempted
-	pecMaxRecoveryObs       = 10000 // bound the recovery buffer
-	pecSuperviseInterval    = time.Second
+	pecMonitorWindowSec      = 300.0 // baseline/monitor window (5 minutes)
+	pecDegradationFactor     = 2.0   // trip when the monitor effort reaches 2× the baseline
+	pecMinWindowPulses       = 10    // minimum pulses for a window to count as evidence
+	pecMinCoverageFrac       = 0.5   // minimum elapsed-time coverage before "sustained" applies
+	pecMaxSilenceSec         = 300.0 // prolonged no-evidence (5 minutes) withdraws
+	pecRecoveryMinObs        = 100   // minimum observations before the recovery is attempted
+	pecMaxRecoveryObs        = 10000 // bound the rolling recovery buffer
+	pecSuperviseInterval     = time.Second
 	pecWithdrawRetryInterval = 5 * time.Second
 )
 
-// pecActState is the runtime activation state.
+// pecActState is the firmware-compensation state. Session authorization is the separate
+// `authorized` field on pecRuntime; `recovering`/`active`/`suspended` are authorized,
+// `disabled`/`withdrawing`/`faulted` are not.
 type pecActState uint8
 
 const (
 	pecActDisabled pecActState = iota
 	pecActRecovering
-	pecActValidated
 	pecActActive
+	pecActSuspended
 	pecActWithdrawing
 	pecActFaulted
 )
@@ -45,10 +47,10 @@ func (s pecActState) String() string {
 	switch s {
 	case pecActRecovering:
 		return "recovering"
-	case pecActValidated:
-		return "validated"
 	case pecActActive:
 		return "active"
+	case pecActSuspended:
+		return "suspended"
 	case pecActWithdrawing:
 		return "withdrawing"
 	case pecActFaulted:
@@ -65,28 +67,38 @@ type pecEffortSample struct {
 	absDisp float64
 }
 
-// pecRuntime is the activation state machine (guarded by mu).
+// pecRuntime is the activation state machine (guarded by mu). authorized is the
+// operator's session-level intent; state is what the gateway is doing to the firmware.
 type pecRuntime struct {
-	state              pecActState
-	gain               float64
-	model              *pec.AcceptedModel // the selected accepted model (a copy)
-	result             *pec.PhaseResult   // the last RecoverPhase result (nil until attempted)
-	recovery           []pec.Observation
-	lastRecoveryLen    int       // de-duplicates the recovery attempt
-	monoStart          time.Time // recovery monotonic reference (ElapsedMs stamping)
-	firmwareActive     *bool     // nil = unknown, true/false = confirmed from STATE
-	baseline           float64   // circuit-breaker baseline effort (arcsec/s)
-	monitor            []pecEffortSample
-	lastPulseAt        time.Time // last pulse monotonic (silence + window)
-	lastWithdrawAttempt time.Time // bounded withdrawal retry
-	withdrawalReason   string
-	deviceID           string
-	pierSide           string
-	bootID             uint32 // bound at recovery start
+	authorized bool
+	state      pecActState
+	gain       float64
+	model      *pec.AcceptedModel // the selected accepted model for the current side (a copy)
+	result     *pec.PhaseResult   // the last RecoverPhase result (nil until attempted)
+	recovery   []pec.Observation  // bounded rolling recovery window (ordered, continuous)
+	// recoveryCount is the total observations appended since the current recovery span
+	// began; lastRecoveryCount is the value at the last RecoverPhase attempt. Together
+	// they trigger a bounded number of attempts, each on new evidence, without relying
+	// on the window length (which stays fixed once full).
+	recoveryCount     uint64
+	lastRecoveryCount uint64
+	monoStart         time.Time // recovery monotonic reference (ElapsedMs stamping)
+	firmwareActive    *bool     // nil = unknown, true/false = confirmed from STATE
+	baseline          float64   // circuit-breaker baseline effort (arcsec/s)
+	monitor           []pecEffortSample
+	lastPulseAt       time.Time // last pulse monotonic (silence + window)
+	lastWithdrawAttempt time.Time
+	withdrawalReason  string
+	deviceID          string
+	pierSide          string
+	bootID            uint32 // bound at recovery start
+	opID              uint32 // the slew operation_id captured at suspension (D33 completion)
+	awaitingSlew      bool   // true = suspended awaiting a finite positioning; false = tracking pause
 }
 
 // PecRuntimeView is the Compensation and Safety UI snapshot.
 type PecRuntimeView struct {
+	Authorized       bool    `json:"authorized"`
 	State            string  `json:"state"`
 	Gain             float64 `json:"gain"`
 	PhaseConfidence  float64 `json:"phase_confidence"`
@@ -107,164 +119,112 @@ type pecEligible struct {
 	state    *mountproto.StateResponse
 }
 
-// StartPecRecovery begins collecting fresh RA observations for phase recovery. It
-// binds the current connection, boot identity, device and pier side, selects the
-// accepted model for that identity, and refuses when the admission prerequisites
-// (PEC disabled, maintained sidereal Fine tracking, power, valid reference, no
-// manual/finite motion) are not met. It never overwrites an active or unresolved
-// runtime.
-func (m *Mount) StartPecRecovery() error {
+// EnablePec authorizes PEC for the whole observing session. Early authorization
+// requires only a connection, a known device identity, basic safety (not in error,
+// power), and an accepted model for the device (any pier side); the full activation
+// eligibility (§7) is checked later, at automatic activation. It refuses while a
+// supervised learning session is unfinished, and never overwrites an unresolved runtime.
+func (m *Mount) EnablePec() error {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
-	el, err := m.pecEligibilityLocked()
+	m.mu.RLock()
+	learning := m.pec.State() == pec.StateLearning || m.pec.State() == pec.StatePaused
+	m.mu.RUnlock()
+	if learning {
+		return invalidOperation("PEC enable refused: a supervised learning session is in progress")
+	}
+	el, err := m.pecEarlyAdmissionLocked()
 	if err != nil {
 		return err
 	}
 	m.mu.Lock()
-	if m.pecRT.state == pecActActive || m.pecRT.state == pecActWithdrawing || m.pecRT.state == pecActFaulted {
+	if m.pecRT.state == pecActWithdrawing || m.pecRT.state == pecActFaulted {
 		m.mu.Unlock()
-		return invalidOperation("PEC recovery refused: activation unresolved")
+		return invalidOperation("PEC enable refused: activation unresolved")
+	}
+	if m.pecRT.authorized {
+		// Idempotent: a repeated Enable never overwrites an existing authorized runtime
+		// (which may be recovering, suspended or active with in-flight evidence).
+		m.mu.Unlock()
+		return nil
+	}
+	// Preserve the operator-selected session gain across (re)authorization.
+	gain := m.pecRT.gain
+	if gain <= 0 {
+		gain = defaultPecGain
 	}
 	m.pecRunSeq++
 	m.pecRT = pecRuntime{
-		state:     pecActRecovering,
-		gain:      defaultPecGain,
-		model:     el.model,
-		deviceID:  el.deviceID,
-		pierSide:  el.pierSide,
-		bootID:    el.state.BootID,
-		monoStart: time.Now(),
+		authorized: true,
+		state:      pecActRecovering,
+		gain:       gain,
+		deviceID:   el.deviceID,
+		bootID:     el.state.BootID,
+		monoStart:  time.Now(),
 	}
 	m.mu.Unlock()
 	return nil
 }
 
-// EnablePec activates PEC after explicit operator authorization. It sends
-// PEC_CONFIG with the recovered components and the exact gain RecoverPhase
-// validated, then PEC_ENABLE 1, and confirms activation through STATE before
-// entering active.
-func (m *Mount) EnablePec() error {
-	m.opMu.Lock()
-	defer m.opMu.Unlock()
-	el, err := m.pecEligibilityLocked()
-	if err != nil {
-		return err
-	}
-
-	m.mu.RLock()
-	state := m.pecRT.state
-	result := m.pecRT.result
-	model := m.pecRT.model
-	deviceID := m.pecRT.deviceID
-	pierSide := m.pecRT.pierSide
-	bootID := m.pecRT.bootID
-	m.mu.RUnlock()
-
-	if state != pecActValidated || result == nil {
-		return fmt.Errorf("PEC enable refused: no validated phase (state %s)", state)
-	}
-	if model == nil || el.deviceID != deviceID || el.pierSide != pierSide || el.state.BootID != bootID {
-		return fmt.Errorf("PEC enable refused: validated phase is stale")
-	}
-	// Zero gain is explicit "disabled": nothing to activate.
-	effectiveGain := result.Gain
-	if effectiveGain <= 0 {
-		return fmt.Errorf("PEC enable refused: zero gain disables compensation")
-	}
-
-	comps := make([]mountproto.PecComponent, len(result.Components))
-	for i, c := range result.Components {
-		comps[i] = mountproto.PecComponent{AmplitudeArcsec: c.AmplitudeArcsec, PeriodDeg: c.PeriodDeg, PhaseRad: c.PhaseRad}
-	}
-
-	if err := el.cap.PecConfig(effectiveGain, comps); err != nil {
-		m.onSessionError(el.cap, err)
-		m.pecFault("PEC_CONFIG failed")
-		return err
-	}
-	m.invalidateState(el.cap)
-	if err := el.cap.PecEnable(true); err != nil {
-		m.onSessionError(el.cap, err)
-		// Activation may have succeeded despite a lost ACK: attempt to confirm.
-		if s, serr := m.loadStateLocked(el.cap); serr == nil && s.PecActive {
-			m.pecActivate(effectiveGain, true)
-			return nil
-		}
-		m.pecUnresolved("PEC_ENABLE 1 failed")
-		return err
-	}
-	m.invalidateState(el.cap)
-
-	s, err := m.loadStateLocked(el.cap)
-	if err != nil || !s.PecActive {
-		if err == nil {
-			err = fmt.Errorf("PEC enable not confirmed by firmware STATE")
-		}
-		m.pecUnresolved("PEC enable not confirmed by firmware STATE")
-		return err
-	}
-	m.pecActivate(effectiveGain, true)
-	return nil
-}
-
-// DisablePec withdraws PEC deterministically. While recovering or validated it
-// cancels without a firmware command (PEC was never activated); while active,
-// withdrawing or faulted it sends PEC_ENABLE 0 and confirms. It propagates errors.
+// DisablePec revokes session authorization and withdraws the firmware using confirmed
+// evidence, never assuming recovering/suspended implies the firmware is inactive. It is
+// operable in every state, including withdrawing/faulted. It propagates errors.
 func (m *Mount) DisablePec() error {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
-	m.mu.RLock()
-	state := m.pecRT.state
-	m.mu.RUnlock()
-	switch state {
-	case pecActRecovering, pecActValidated:
-		m.mu.Lock()
-		m.markPecDisabledLocked("operator disabled")
-		m.pecRunSeq++
-		m.mu.Unlock()
-		return nil
-	case pecActActive, pecActWithdrawing, pecActFaulted:
-		return m.pecWithdrawLocked("operator disabled")
-	default:
-		return nil
-	}
+	m.revokePecLocal("operator disabled")
+	return m.revokePecFirmware("operator disabled")
 }
 
-// SetPecGain sets the operator's compensation gain, applied at the next enable. A
-// gain change invalidates a validated result; zero gain explicitly disables
-// compensation; a gain change is refused while compensation is active or withdrawal
-// is unresolved. It is serialized under opMu with activation and withdrawal.
+// SetPecGain sets the operator's compensation gain, applied at the next activation. A
+// gain change invalidates a recovered result; zero gain explicitly disables
+// compensation; a gain change is refused while compensation is active or withdrawal is
+// unresolved. It is serialized under opMu with activation and withdrawal.
 func (m *Mount) SetPecGain(g float64) error {
 	if !isFinite(g) || g < 0 || g > 1 {
 		return invalidValue("PEC gain out of range (0-1)")
 	}
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.pecRT.state == pecActActive || m.pecRT.state == pecActWithdrawing || m.pecRT.state == pecActFaulted {
+	m.mu.RLock()
+	state := m.pecRT.state
+	m.mu.RUnlock()
+	if state == pecActActive || state == pecActWithdrawing || state == pecActFaulted {
 		return invalidOperation("PEC gain change refused: activation unresolved")
 	}
+	if g == 0 {
+		// Zero gain is explicit "disabled": store the zero gain under mu, then revoke
+		// with a confirmed firmware withdrawal (never mark disabled on unconfirmed
+		// firmware evidence).
+		m.mu.Lock()
+		m.pecRT.gain = 0
+		m.mu.Unlock()
+		m.revokePecLocal("zero gain")
+		return m.revokePecFirmware("zero gain")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if g == m.pecRT.gain {
 		return nil
 	}
 	m.pecRT.gain = g
-	if g == 0 {
-		m.markPecDisabledLocked("zero gain")
-	} else if m.pecRT.state == pecActRecovering || m.pecRT.state == pecActValidated {
-		// A gain change invalidates the in-flight or validated result, and resets the
-		// de-duplication counter so a discarded calculation is retried at the new gain.
+	if m.pecRT.state == pecActRecovering {
+		// A gain change invalidates the in-flight result and resets the de-duplication
+		// counters so a discarded calculation is retried at the new gain.
 		m.pecRT.result = nil
-		m.pecRT.state = pecActRecovering
-		m.pecRT.lastRecoveryLen = 0
+		m.pecRT.recovery = nil
+		m.pecRT.recoveryCount = 0
+		m.pecRT.lastRecoveryCount = 0
 	}
+	// A gain change during `suspended` does not change the state: the suspension's
+	// finite-positioning completion check is preserved, only the gain is recorded.
 	m.pecRunSeq++
 	return nil
 }
 
 // PecRuntime returns the activation status for the UI. It is a read-only accessor;
-// recovery completion and the circuit breaker are driven by the background
-// supervisor, never by UI polling.
+// recovery completion and the circuit breaker are driven by the background supervisor,
+// never by UI polling.
 func (m *Mount) PecRuntime() PecRuntimeView {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -275,6 +235,7 @@ func (m *Mount) PecRuntime() PecRuntimeView {
 func (m *Mount) pecRuntimeViewLocked() PecRuntimeView {
 	rt := &m.pecRT
 	v := PecRuntimeView{
+		Authorized:       rt.authorized,
 		State:            rt.state.String(),
 		Gain:             rt.gain,
 		WithdrawalReason: rt.withdrawalReason,
@@ -303,8 +264,39 @@ func (m *Mount) pecRuntimeViewLocked() PecRuntimeView {
 	return v
 }
 
-// pecEligibilityLocked reads the admission prerequisites and a fresh STATE under
-// opMu, rejecting an identity without an accepted model or an ineligible mount.
+// pecEarlyAdmissionLocked checks the early-authorization prerequisites (a connection, a
+// known identity, basic safety, and an accepted model for the device) and returns a
+// fresh STATE. The full eligibility is checked separately, at activation.
+func (m *Mount) pecEarlyAdmissionLocked() (pecEligible, error) {
+	cap := m.captureSession()
+	if cap.c == nil {
+		return pecEligible{}, errNotConnected
+	}
+	if cap.caps == nil || cap.caps.DeviceID == "" {
+		return pecEligible{}, invalidOperation("PEC refused: mount identity unavailable")
+	}
+	s, err := m.loadStateLocked(cap.c)
+	if err != nil {
+		return pecEligible{}, err
+	}
+	if s.State == "error" {
+		return pecEligible{}, invalidOperation("PEC refused: mount is in error state")
+	}
+	if !s.Power {
+		return pecEligible{}, invalidOperation("PEC refused: power lost")
+	}
+	m.mu.RLock()
+	bySide := m.pecAccepted[cap.caps.DeviceID]
+	m.mu.RUnlock()
+	if len(bySide) == 0 {
+		return pecEligible{}, invalidOperation("PEC refused: no accepted model for device " + cap.caps.DeviceID)
+	}
+	return pecEligible{cap: cap.c, deviceID: cap.caps.DeviceID, state: s}, nil
+}
+
+// pecEligibilityLocked reads the full activation admission prerequisites and a fresh
+// STATE under opMu, rejecting an identity without an accepted model for the current
+// pier side or an ineligible mount. Compensation is never applied until this passes.
 func (m *Mount) pecEligibilityLocked() (pecEligible, error) {
 	cap := m.captureSession()
 	if cap.c == nil {
@@ -369,15 +361,34 @@ func (m *Mount) pecEligibilityLocked() (pecEligible, error) {
 	return pecEligible{cap: cap.c, deviceID: cap.caps.DeviceID, pierSide: pier, model: model, state: s}, nil
 }
 
+// selectPecModel binds the accepted model for the current pier side (nil when none).
+func (m *Mount) selectPecModel(deviceID, pierSide string) *pec.AcceptedModel {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	bySide := m.pecAccepted[deviceID]
+	if bySide == nil {
+		return nil
+	}
+	if a, ok := bySide[pierSide]; ok {
+		cp := a
+		return &cp
+	}
+	return nil
+}
+
 // pecActivate transitions to active, recording the applied gain and the confirmed
-// firmware-active evidence, and (re)initializes the silence timer. The circuit-
-// breaker baseline (from the PEC-disabled recovery) is preserved.
+// firmware-active evidence, and (re)initializes the silence timer. The circuit-breaker
+// baseline (from the PEC-disabled recovery) is preserved.
 func (m *Mount) pecActivate(gain float64, firmwareActive bool) {
 	m.mu.Lock()
 	m.pecRT.state = pecActActive
 	m.pecRT.gain = gain
 	m.pecRT.monitor = nil
 	m.pecRT.recovery = nil
+	m.pecRT.recoveryCount = 0
+	m.pecRT.lastRecoveryCount = 0
+	// result is retained so the validated phase confidence/improvement stay visible
+	// in the UI while compensation is active.
 	m.pecRT.withdrawalReason = ""
 	m.pecRT.lastPulseAt = time.Now()
 	fa := firmwareActive
@@ -387,10 +398,11 @@ func (m *Mount) pecActivate(gain float64, firmwareActive bool) {
 	log.Printf("Mount: PEC active (gain %.2f)", gain)
 }
 
-// pecUnresolved transitions to withdrawing with an unresolved outcome (a lost ACK or
-// an unconfirmed STATE); the supervisor keeps reconciling until it is established.
+// pecUnresolved transitions to withdrawing with an unresolved outcome (a lost ACK or an
+// unconfirmed STATE); the supervisor keeps reconciling until it is established.
 func (m *Mount) pecUnresolved(reason string) {
 	m.mu.Lock()
+	m.pecRT.authorized = false
 	m.pecRT.state = pecActWithdrawing
 	m.pecRT.withdrawalReason = reason
 	m.pecRT.firmwareActive = nil
@@ -417,7 +429,12 @@ func (m *Mount) pecSupervise() {
 	m.mu.RUnlock()
 	switch state {
 	case pecActRecovering:
+		m.reconcileAuthorized()
+		m.bindPecModel()
 		m.maybeCompleteRecovery()
+	case pecActSuspended:
+		m.reconcileAuthorized()
+		m.maybeResumeSuspended()
 	case pecActActive:
 		m.reconcileActive()
 	case pecActWithdrawing, pecActFaulted:
@@ -425,18 +442,90 @@ func (m *Mount) pecSupervise() {
 	}
 }
 
+// reconcileAuthorized supervises an authorized-but-not-active runtime (recovering or
+// suspended) for safety and firmware-compensation failures: a communication failure, a
+// reboot, an ERROR state, power loss, or an unexpected firmware PEC activation revokes
+// authorization. Temporary lack of tracking, a missing pier-side model and insufficient
+// observations remain recoverable and are not revoked. Reuses the same opMu/fresh-STATE
+// mechanism as reconcileActive; it is not a new task.
+func (m *Mount) reconcileAuthorized() {
+	m.mu.RLock()
+	if m.pecRT.state != pecActRecovering && m.pecRT.state != pecActSuspended {
+		m.mu.RUnlock()
+		return
+	}
+	bootID := m.pecRT.bootID
+	gen := m.pecRunSeq
+	m.mu.RUnlock()
+
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	m.mu.RLock()
+	if m.pecRT.state != pecActRecovering && m.pecRT.state != pecActSuspended {
+		m.mu.RUnlock()
+		return
+	}
+	if m.pecRT.bootID != bootID || m.pecRunSeq != gen {
+		m.mu.RUnlock()
+		return // superseded
+	}
+	m.mu.RUnlock()
+
+	cap := m.captureSession()
+	if cap.c == nil {
+		return
+	}
+	s, err := m.loadStateLocked(cap.c)
+	if err != nil {
+		// A communication failure invalidates any previously stored evidence.
+		m.mu.Lock()
+		m.pecRT.firmwareActive = nil
+		m.mu.Unlock()
+		m.revokePec("communication failure during supervision")
+		return
+	}
+	if s.BootID != bootID {
+		m.revokePec("firmware restarted")
+		return
+	}
+	if s.State == "error" {
+		m.revokePec("firmware fault")
+		return
+	}
+	if !s.Power {
+		m.revokePec("power lost")
+		return
+	}
+	if s.PositionUncertain {
+		m.revokePec("position uncertain")
+		return
+	}
+	if s.PecActive {
+		// Update the stored evidence from the fresh STATE before revoking, so the
+		// withdrawal is never skipped on stale inactive evidence.
+		m.mu.Lock()
+		fa := true
+		m.pecRT.firmwareActive = &fa
+		m.mu.Unlock()
+		m.revokePec("firmware PEC active unexpectedly")
+		return
+	}
+}
+
 // maybeCompleteRecovery completes an in-progress recovery when new observations have
-// accumulated, running RecoverPhase outside the mount lock. The result (including
-// unsuccessful reasons) is stored only if the recovery is still current.
+// accumulated, running RecoverPhase outside the mount lock. A sufficient result is
+// auto-activated (re-checking authorization and generation under opMu); an
+// insufficient result keeps waiting (never activates). The result is stored only if the
+// recovery is still current.
 func (m *Mount) maybeCompleteRecovery() {
 	m.mu.Lock()
 	if m.pecRT.state != pecActRecovering || m.pecRT.model == nil ||
-		len(m.pecRT.recovery) < pecRecoveryMinObs ||
-		len(m.pecRT.recovery) <= m.pecRT.lastRecoveryLen {
+		m.pecRT.recoveryCount <= m.pecRT.lastRecoveryCount ||
+		len(m.pecRT.recovery) < pecRecoveryMinObs {
 		m.mu.Unlock()
 		return
 	}
-	m.pecRT.lastRecoveryLen = len(m.pecRT.recovery)
+	m.pecRT.lastRecoveryCount = m.pecRT.recoveryCount
 	snapshot := append([]pec.Observation(nil), m.pecRT.recovery...)
 	model := *m.pecRT.model
 	deviceID := m.pecRT.deviceID
@@ -447,28 +536,483 @@ func (m *Mount) maybeCompleteRecovery() {
 	r := pec.RecoverPhase(model, snapshot, deviceID, pec.PhaseOptions{InitialGain: gain})
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.pecRT.state != pecActRecovering || m.pecRunSeq != gen {
+		m.mu.Unlock()
 		return // superseded by a cancellation, restart, gain change or lifecycle change
 	}
 	m.pecRT.result = &r // publish reasons even when unsuccessful
 	if r.Sufficient() {
-		m.pecRT.state = pecActValidated
 		m.pecRT.baseline = effortOf(snapshot)
-		return
 	}
-	if len(snapshot) >= pecMaxRecoveryObs {
-		// The buffer is exhausted without a successful recovery: an explicit
-		// insufficient-evidence outcome rather than waiting indefinitely.
-		m.pecRT.state = pecActFaulted
-		m.pecRT.withdrawalReason = "recovery buffer exhausted: insufficient evidence"
-		m.pecRT.firmwareActive = nil
+	m.mu.Unlock()
+
+	if r.Sufficient() {
+		m.activatePec()
 	}
 }
 
-// reconcileActive supervises an active runtime under opMu: it detects prolonged
-// silence and withdraws, and otherwise reconciles the firmware state from a fresh
-// STATE read, clearing confirmed evidence when communication fails.
+// activatePec auto-activates from a sufficient recovered phase, re-checking
+// authorization, generation, identity, model, gain and full eligibility under opMu
+// immediately before PEC_CONFIG/PEC_ENABLE. A command failure faults (never auto-rearms).
+func (m *Mount) activatePec() {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	el, err := m.pecEligibilityLocked()
+	if err != nil {
+		return // not yet eligible: keep waiting (recovering)
+	}
+
+	m.mu.RLock()
+	authorized := m.pecRT.authorized
+	state := m.pecRT.state
+	result := m.pecRT.result
+	deviceID := m.pecRT.deviceID
+	pierSide := m.pecRT.pierSide
+	bootID := m.pecRT.bootID
+	m.mu.RUnlock()
+
+	if !authorized || state != pecActRecovering || result == nil || !result.Sufficient() {
+		return
+	}
+	if el.deviceID != deviceID || el.pierSide != pierSide || el.state.BootID != bootID {
+		return // stale: side or boot changed
+	}
+	effectiveGain := result.Gain
+	if effectiveGain <= 0 {
+		return // zero gain disables compensation
+	}
+
+	comps := make([]mountproto.PecComponent, len(result.Components))
+	for i, c := range result.Components {
+		comps[i] = mountproto.PecComponent{AmplitudeArcsec: c.AmplitudeArcsec, PeriodDeg: c.PeriodDeg, PhaseRad: c.PhaseRad}
+	}
+
+	if err := el.cap.PecConfig(effectiveGain, comps); err != nil {
+		m.onSessionError(el.cap, err)
+		m.pecFault("PEC_CONFIG failed")
+		return
+	}
+	m.invalidateState(el.cap)
+	if err := el.cap.PecEnable(true); err != nil {
+		m.onSessionError(el.cap, err)
+		if s, serr := m.loadStateLocked(el.cap); serr == nil && s.PecActive {
+			m.pecActivate(effectiveGain, true)
+			return
+		}
+		m.pecUnresolved("PEC_ENABLE 1 failed")
+		return
+	}
+	m.invalidateState(el.cap)
+
+	s, err := m.loadStateLocked(el.cap)
+	if err != nil || !s.PecActive {
+		m.pecUnresolved("PEC enable not confirmed by firmware STATE")
+		return
+	}
+	m.pecActivate(effectiveGain, true)
+}
+
+// maybeResumeSuspended re-enters recovery from a suspension once the suspension's
+// finite positioning completed cleanly (D33) and the mount is eligible again. It never
+// resumes after a limit/fault/stopped termination, a firmware restart, a superseded or
+// missing operation identity, and it re-selects the accepted model for the current side.
+func (m *Mount) maybeResumeSuspended() {
+	m.mu.RLock()
+	if m.pecRT.state != pecActSuspended || !m.pecRT.authorized {
+		m.mu.RUnlock()
+		return
+	}
+	m.mu.RUnlock()
+
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	m.mu.RLock()
+	if m.pecRT.state != pecActSuspended || !m.pecRT.authorized {
+		m.mu.RUnlock()
+		return
+	}
+	bootID := m.pecRT.bootID
+	deviceID := m.pecRT.deviceID
+	opID := m.pecRT.opID
+	awaitingSlew := m.pecRT.awaitingSlew
+	gen := m.pecRunSeq
+	m.mu.RUnlock()
+
+	// An ordinary tracking-pause suspension (not awaiting a slew) resumes only via the
+	// clean tracking-on hook, never here. A missing/zero slew operation id is never a
+	// completion and is never mistaken for an ordinary tracking pause.
+	if !awaitingSlew || opID == 0 {
+		return
+	}
+
+	cap := m.captureSession()
+	if cap.c == nil {
+		return
+	}
+	s, err := m.loadStateLocked(cap.c)
+	if err != nil {
+		m.mu.Lock()
+		m.pecRT.firmwareActive = nil // communication failed; clear evidence
+		m.mu.Unlock()
+		return
+	}
+
+	// D33 contract: never resume after an abnormal termination or a firmware restart.
+	if s.BootID != bootID {
+		m.revokePec("firmware restarted during suspension")
+		return
+	}
+	switch s.TerminationReason {
+	case "stopped", "limit", "fault":
+		m.revokePec("slew terminated: " + s.TerminationReason)
+		return
+	}
+	// Match the admitted principal operation identity; a superseded (or missing)
+	// operation is never a completion, and a missing/zero id is never a success.
+	if s.OperationID != opID {
+		return
+	}
+	// The finite positioning must actually have completed. A clean completion leaves
+	// termination NONE for SLEW_AND_TRACK (tracking established) or COMPLETED for
+	// SLEW_TO (at REST); both are non-abnormal and are gated on maintained tracking
+	// below, so a completed SLEW_TO waits for the subsequent TRACKING.
+	if !s.PositioningCompleted {
+		return
+	}
+	if !s.TrackingMaintained {
+		return // SLEW_TO completed to REST: wait for the tracking-on hook
+	}
+
+	pier := pierSideLabel(sideOfPier(s, cap.meridianFlip))
+	model := m.selectPecModel(deviceID, pier)
+	if model == nil {
+		// Remain uncompensated and expose the reason; never use the opposite side.
+		m.mu.Lock()
+		if m.pecRT.state == pecActSuspended && m.pecRunSeq == gen {
+			m.pecRT.withdrawalReason = "no accepted model for pier side " + pier
+		}
+		m.mu.Unlock()
+		return
+	}
+
+	m.mu.Lock()
+	if m.pecRT.state != pecActSuspended || m.pecRunSeq != gen {
+		m.mu.Unlock()
+		return
+	}
+	m.pecRT.state = pecActRecovering
+	m.pecRT.model = model
+	m.pecRT.pierSide = pier
+	m.pecRT.deviceID = deviceID
+	m.pecRT.recovery = nil
+	m.pecRT.recoveryCount = 0
+	m.pecRT.lastRecoveryCount = 0
+	m.pecRT.result = nil
+	m.pecRT.opID = 0
+	m.pecRT.withdrawalReason = ""
+	m.mu.Unlock()
+}
+
+// suspendPecSlew suspends compensation for an admitted slew, capturing the slew's
+// operation_id for D33 completion tracking. It clears the phase and recovery evidence.
+// Caller holds opMu. bootID is the bound device boot (re-checked on resume).
+func (m *Mount) suspendPecSlew(reason string, opID uint32) {
+	m.mu.Lock()
+	if m.pecRT.state != pecActRecovering && m.pecRT.state != pecActActive && m.pecRT.state != pecActSuspended {
+		m.mu.Unlock()
+		return
+	}
+	m.pecRT.state = pecActSuspended
+	m.pecRT.result = nil
+	m.pecRT.recovery = nil
+	m.pecRT.recoveryCount = 0
+	m.pecRT.lastRecoveryCount = 0
+	m.pecRT.opID = opID
+	m.pecRT.awaitingSlew = true
+	m.pecRT.withdrawalReason = reason
+	// The slew's motion admission may have withdrawn PEC: keep the confirmed-inactive
+	// evidence only if it is already known; otherwise the firmware state is unknown.
+	if m.pecRT.firmwareActive == nil || *m.pecRT.firmwareActive {
+		m.pecRT.firmwareActive = nil
+	}
+	m.pecRunSeq++
+	m.mu.Unlock()
+}
+
+// suspendPec suspends compensation for a recoverable reason other than a slew (an
+// ordinary tracking pause). It clears phase and recovery evidence and keeps the
+// authorization. Caller holds opMu.
+func (m *Mount) suspendPec(reason string) {
+	m.mu.Lock()
+	if m.pecRT.state != pecActRecovering && m.pecRT.state != pecActActive && m.pecRT.state != pecActSuspended {
+		m.mu.Unlock()
+		return
+	}
+	m.pecRT.state = pecActSuspended
+	m.pecRT.result = nil
+	m.pecRT.recovery = nil
+	m.pecRT.recoveryCount = 0
+	m.pecRT.lastRecoveryCount = 0
+	m.pecRT.opID = 0
+	m.pecRT.awaitingSlew = false
+	m.pecRT.withdrawalReason = reason
+	if m.pecRT.firmwareActive == nil || *m.pecRT.firmwareActive {
+		m.pecRT.firmwareActive = nil
+	}
+	m.pecRunSeq++
+	m.mu.Unlock()
+}
+
+// revokePecLocal clears authorization and invalidates the recovery generation without
+// any firmware communication (safe before an emergency STOP). It always keeps the
+// compensation state unresolved (withdrawing): only a fresh STATE (in revokePecFirmware)
+// can confirm inactivity — cached firmwareActive evidence may be stale and must never
+// skip the withdrawal. Caller holds opMu.
+func (m *Mount) revokePecLocal(reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.pecRT.authorized && m.pecRT.state == pecActDisabled {
+		return // already revoked
+	}
+	m.pecRT.authorized = false
+	m.pecRT.result = nil
+	m.pecRT.recovery = nil
+	m.pecRT.recoveryCount = 0
+	m.pecRT.lastRecoveryCount = 0
+	m.pecRT.monitor = nil
+	m.pecRT.opID = 0
+	m.pecRT.awaitingSlew = false
+	m.pecRT.withdrawalReason = reason
+	m.pecRT.state = pecActWithdrawing
+	m.pecRT.firmwareActive = nil
+	m.pecRT.lastWithdrawAttempt = time.Now()
+	m.pecRunSeq++
+}
+
+// revokePecFirmware performs the firmware withdrawal after the motion command, using a
+// fresh STATE for confirmed evidence. Caller holds opMu. A communication failure keeps
+// the withdrawal unresolved for reconciliation (never a confirmed-idle transition).
+func (m *Mount) revokePecFirmware(reason string) error {
+	m.mu.RLock()
+	if m.pecRT.state == pecActDisabled {
+		m.mu.RUnlock()
+		return nil // already confirmed disabled
+	}
+	m.mu.RUnlock()
+	cap := m.captureSession()
+	if cap.c == nil {
+		m.mu.Lock()
+		m.markPecDisabledLocked(reason)
+		m.pecRT.firmwareActive = nil
+		m.mu.Unlock()
+		return nil
+	}
+	s, err := m.loadStateLocked(cap.c)
+	if err != nil {
+		m.mu.Lock()
+		m.pecRT.authorized = false
+		m.pecRT.state = pecActWithdrawing
+		m.pecRT.withdrawalReason = reason
+		m.pecRT.lastWithdrawAttempt = time.Now()
+		m.pecRT.firmwareActive = nil
+		m.mu.Unlock()
+		return err
+	}
+	if s.PecActive {
+		return m.pecWithdrawLocked(reason)
+	}
+	m.mu.Lock()
+	m.markPecDisabledLocked(reason)
+	fa := false
+	m.pecRT.firmwareActive = &fa
+	m.pecRunSeq++
+	m.mu.Unlock()
+	return nil
+}
+
+// revokePec revokes session authorization for a safety or fault reason: it clears the
+// local authorization immediately, then withdraws the firmware using confirmed evidence.
+// Caller holds opMu.
+func (m *Mount) revokePec(reason string) {
+	m.revokePecLocal(reason)
+	_ = m.revokePecFirmware(reason)
+}
+
+// pecWithdrawBeforeMotionLocked best-effort withdraws PEC (PEC_ENABLE 0) before an
+// ordinary slew is admitted. Caller holds opMu. If the withdrawal cannot be confirmed it
+// marks firmware compensation unknown (never confirmed inactive) and lets the firmware's
+// motion admission terminate PEC; the supervisor reconciles the outcome later.
+func (m *Mount) pecWithdrawBeforeMotionLocked() {
+	m.mu.RLock()
+	state := m.pecRT.state
+	m.mu.RUnlock()
+	if state != pecActActive {
+		return // not compensating; nothing to withdraw
+	}
+	cap := m.captureSession()
+	if cap.c == nil {
+		return
+	}
+	if err := cap.c.PecEnable(false); err != nil {
+		m.onSessionError(cap.c, err)
+		return
+	}
+	m.invalidateState(cap.c)
+	if s, serr := m.loadStateLocked(cap.c); serr == nil && !s.PecActive {
+		fa := false
+		m.mu.Lock()
+		m.pecRT.firmwareActive = &fa
+		m.mu.Unlock()
+	} else {
+		m.mu.Lock()
+		m.pecRT.firmwareActive = nil
+		m.mu.Unlock()
+	}
+}
+
+// resumePecFromTrackingLocked re-enters recovery when a clean TRACKING (re)establishment
+// occurs while suspended. preTracking is the fresh STATE read before the TRACKING command
+// was admitted, so the suspended slew's completion evidence (operation_id,
+// positioning_completed, termination_reason) is verified before TRACKING replaces the
+// principal operation identity. An ordinary tracking-pause suspension (not awaiting a
+// slew) resumes directly; a slew suspension resumes only on verified clean completion. It
+// re-selects the current-side model and never uses the opposite side. Caller holds opMu.
+func (m *Mount) resumePecFromTrackingLocked(preTracking *mountproto.StateResponse) {
+	m.mu.RLock()
+	if m.pecRT.state != pecActSuspended || !m.pecRT.authorized {
+		m.mu.RUnlock()
+		return
+	}
+	deviceID := m.pecRT.deviceID
+	bootID := m.pecRT.bootID
+	opID := m.pecRT.opID
+	awaitingSlew := m.pecRT.awaitingSlew
+	m.mu.RUnlock()
+
+	if preTracking.BootID != bootID {
+		m.revokePec("firmware restarted during suspension")
+		return
+	}
+	if awaitingSlew {
+		// Verify the suspended slew's completion from the pre-TRACKING evidence before
+		// TRACKING replaces it. An abnormal termination revokes; a superseded or missing
+		// operation identity, or an incomplete positioning, never resumes.
+		switch preTracking.TerminationReason {
+		case "stopped", "limit", "fault":
+			m.revokePec("slew terminated: " + preTracking.TerminationReason)
+			return
+		}
+		if opID == 0 || preTracking.OperationID != opID || !preTracking.PositioningCompleted {
+			return
+		}
+	}
+	// A missing/zero slew operation id is never interpreted as an ordinary tracking
+	// pause; it is handled above (a slew suspension with an unobserved operation never
+	// resumes).
+
+	cap := m.captureSession()
+	if cap.c == nil {
+		return
+	}
+	pier := pierSideLabel(sideOfPier(preTracking, cap.meridianFlip))
+	model := m.selectPecModel(deviceID, pier)
+
+	m.mu.Lock()
+	if m.pecRT.state != pecActSuspended {
+		m.mu.Unlock()
+		return
+	}
+	m.pecRT.state = pecActRecovering
+	m.pecRT.pierSide = pier
+	if model == nil {
+		m.pecRT.model = nil
+		m.pecRT.withdrawalReason = "no accepted model for pier side " + pier
+	} else {
+		m.pecRT.model = model
+		m.pecRT.withdrawalReason = ""
+		m.pecRT.monoStart = time.Now()
+	}
+	m.pecRT.recovery = nil
+	m.pecRT.recoveryCount = 0
+	m.pecRT.lastRecoveryCount = 0
+	m.pecRT.result = nil
+	m.pecRT.opID = 0
+	m.pecRT.awaitingSlew = false
+	m.mu.Unlock()
+}
+
+// bindPecModel binds the accepted model for the current pier side at the start of a
+// recovery, when early authorization left it unbound. It is idempotent and never uses
+// the opposite side.
+func (m *Mount) bindPecModel() {
+	m.mu.RLock()
+	if m.pecRT.state != pecActRecovering || m.pecRT.model != nil {
+		m.mu.RUnlock()
+		return
+	}
+	deviceID := m.pecRT.deviceID
+	bootID := m.pecRT.bootID
+	gen := m.pecRunSeq
+	m.mu.RUnlock()
+
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	// Re-check state, boot identity and generation immediately after acquiring opMu,
+	// before any communication or revocation, so a stale bind cannot act on a
+	// superseded runtime.
+	m.mu.RLock()
+	if m.pecRT.state != pecActRecovering || m.pecRT.model != nil ||
+		m.pecRT.bootID != bootID || m.pecRunSeq != gen {
+		m.mu.RUnlock()
+		return
+	}
+	m.mu.RUnlock()
+
+	cap := m.captureSession()
+	if cap.c == nil {
+		return
+	}
+	s, err := m.loadStateLocked(cap.c)
+	if err != nil {
+		m.mu.Lock()
+		m.pecRT.firmwareActive = nil
+		m.mu.Unlock()
+		return
+	}
+	if s.BootID != bootID {
+		m.revokePec("firmware restarted")
+		return
+	}
+	if s.PecActive {
+		// The firmware is unexpectedly compensating before activation: revoke.
+		m.revokePec("firmware PEC active during recovery")
+		return
+	}
+	pier := pierSideLabel(sideOfPier(s, cap.meridianFlip))
+	model := m.selectPecModel(deviceID, pier)
+
+	m.mu.Lock()
+	// Re-check the generation so a stale bind cannot commit after a cancellation or a
+	// new authorization.
+	if m.pecRT.state != pecActRecovering || m.pecRT.model != nil || m.pecRunSeq != gen {
+		m.mu.Unlock()
+		return
+	}
+	m.pecRT.pierSide = pier
+	if model == nil {
+		m.pecRT.withdrawalReason = "no accepted model for pier side " + pier
+	} else {
+		m.pecRT.model = model
+		m.pecRT.withdrawalReason = ""
+		m.pecRT.monoStart = time.Now()
+	}
+	m.mu.Unlock()
+}
+
+// reconcileActive supervises an active runtime under opMu: it detects prolonged silence
+// and withdraws, and otherwise reconciles the firmware state from a fresh STATE read,
+// revoking on safety failures (communication fault, reboot, ERROR, power loss, loss of
+// reference) and clearing confirmed evidence when communication fails.
 func (m *Mount) reconcileActive() {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
@@ -480,6 +1024,7 @@ func (m *Mount) reconcileActive() {
 	}
 	silent := !m.pecRT.lastPulseAt.IsZero() &&
 		time.Since(m.pecRT.lastPulseAt).Seconds() > pecMaxSilenceSec
+	bootID := m.pecRT.bootID
 	m.mu.RUnlock()
 
 	if silent {
@@ -497,8 +1042,27 @@ func (m *Mount) reconcileActive() {
 	s, err := m.loadStateLocked(cap.c)
 	if err != nil {
 		m.mu.Lock()
-		m.pecRT.firmwareActive = nil // communication failed; clear evidence
+		m.pecRT.firmwareActive = nil // communication failed; invalidate previous evidence
 		m.mu.Unlock()
+		m.revokePec("communication failure during supervision")
+		return
+	}
+
+	// Safety checks that revoke (revokePec takes mu, so these run without holding mu).
+	if s.BootID != bootID {
+		m.revokePec("firmware restarted")
+		return
+	}
+	if s.State == "error" {
+		m.revokePec("firmware fault")
+		return
+	}
+	if !s.Power {
+		m.revokePec("power lost")
+		return
+	}
+	if s.PositionUncertain {
+		m.revokePec("position uncertain")
 		return
 	}
 
@@ -539,7 +1103,6 @@ func (m *Mount) reconcileUnresolved() {
 	if !due {
 		return
 	}
-	// Advance the retry timestamp even if the subsequent communication fails.
 	m.mu.Lock()
 	m.pecRT.lastWithdrawAttempt = time.Now()
 	m.mu.Unlock()
@@ -549,11 +1112,11 @@ func (m *Mount) reconcileUnresolved() {
 	_ = m.pecWithdrawLocked(reason)
 }
 
-// pecFeedRuntime feeds an accepted RA pulse to the runtime: it accumulates the
-// recovery buffer while recovering, and updates the circuit-breaker window while
-// active. firmwarePecActive is the pre-pulse STATE pec_active evidence, used to
-// exclude compensated observations from recovery. It returns a non-empty reason
-// when the circuit breaker must trip.
+// pecFeedRuntime feeds an accepted RA pulse to the runtime: it accumulates the rolling
+// recovery window while recovering, and updates the circuit-breaker window while
+// active. firmwarePecActive is the pre-pulse STATE pec_active evidence, used to exclude
+// compensated observations from recovery. It returns a non-empty reason when the
+// circuit breaker must trip.
 func (m *Mount) pecFeedRuntime(o pec.Observation, firmwarePecActive bool) string {
 	if !o.Tracking || o.Uncertain {
 		return ""
@@ -563,14 +1126,20 @@ func (m *Mount) pecFeedRuntime(o pec.Observation, firmwarePecActive bool) string
 	rt := &m.pecRT
 	switch rt.state {
 	case pecActRecovering:
-		if firmwarePecActive {
-			return "" // compensated observation: never feed the recovery buffer
-		}
-		if len(rt.recovery) >= pecMaxRecoveryObs {
-			return "" // bounded buffer; the recovery should have completed
+		if firmwarePecActive || rt.model == nil {
+			return "" // compensated, or not yet bound: never feed the recovery buffer
 		}
 		o.ElapsedMs = time.Since(rt.monoStart).Milliseconds()
 		rt.recovery = append(rt.recovery, o)
+		if len(rt.recovery) > pecMaxRecoveryObs {
+			// Bounded rolling window: drop the oldest half, preserving order and
+			// continuity, so new evidence still triggers a fresh attempt.
+			drop := len(rt.recovery) - pecMaxRecoveryObs
+			if drop < len(rt.recovery) {
+				rt.recovery = append([]pec.Observation(nil), rt.recovery[drop:]...)
+			}
+		}
+		rt.recoveryCount++
 		return ""
 	case pecActActive:
 		disp := math.Abs(o.VelocityDps) * float64(o.DurationMs) / 1000.0 * 3600.0
@@ -582,8 +1151,8 @@ func (m *Mount) pecFeedRuntime(o pec.Observation, firmwarePecActive bool) string
 	}
 }
 
-// pecTripReasonLocked detects a sustained degradation over the monitor window.
-// Caller holds mu.
+// pecTripReasonLocked detects a sustained degradation over the monitor window. Caller
+// holds mu.
 func (m *Mount) pecTripReasonLocked() string {
 	rt := &m.pecRT
 	cutoff := rt.lastPulseAt.Add(-pecMonitorWindowSec * time.Second)
@@ -619,6 +1188,7 @@ func (m *Mount) pecWithdrawLocked(reason string) error {
 		m.mu.Unlock()
 		return nil
 	}
+	m.pecRT.authorized = false
 	m.pecRT.state = pecActWithdrawing
 	m.pecRT.withdrawalReason = reason
 	m.pecRT.lastWithdrawAttempt = time.Now()
@@ -662,9 +1232,11 @@ func (m *Mount) pecWithdrawLocked(reason string) error {
 	return nil
 }
 
-// pecFault transitions the runtime to faulted with a reason (a failed command).
+// pecFault transitions the runtime to faulted with a reason (a failed command). It
+// revokes authorization and never auto-rearms.
 func (m *Mount) pecFault(reason string) {
 	m.mu.Lock()
+	m.pecRT.authorized = false
 	m.pecRT.state = pecActFaulted
 	m.pecRT.withdrawalReason = reason
 	m.pecRT.firmwareActive = nil
@@ -673,38 +1245,24 @@ func (m *Mount) pecFault(reason string) {
 	log.Printf("WARN Mount: PEC fault: %s", reason)
 }
 
-// markPecDisabledLocked returns the runtime to disabled, clearing the transient
-// state. Caller holds mu.
+// markPecDisabledLocked returns the runtime to disabled (not authorized), clearing the
+// transient state. Caller holds mu.
 func (m *Mount) markPecDisabledLocked(reason string) {
+	m.pecRT.authorized = false
 	m.pecRT.state = pecActDisabled
 	m.pecRT.result = nil
 	m.pecRT.recovery = nil
+	m.pecRT.recoveryCount = 0
+	m.pecRT.lastRecoveryCount = 0
 	m.pecRT.monitor = nil
+	m.pecRT.opID = 0
+	m.pecRT.awaitingSlew = false
 	m.pecRT.withdrawalReason = reason
-}
-
-// invalidatePecPhase marks the recovered phase stale; if PEC was active it withdraws
-// (PEC_ENABLE 0) before returning to disabled. Caller holds opMu.
-func (m *Mount) invalidatePecPhase(reason string) {
-	m.mu.RLock()
-	state := m.pecRT.state
-	m.mu.RUnlock()
-	switch state {
-	case pecActActive, pecActWithdrawing, pecActFaulted:
-		_ = m.pecWithdrawLocked(reason)
-	default:
-		m.mu.Lock()
-		m.markPecDisabledLocked(reason)
-		m.pecRT.firmwareActive = nil
-		m.pecRunSeq++
-		m.mu.Unlock()
-	}
 }
 
 // pecCompensating reports whether the firmware may currently be applying PEC, so the
 // learning capture can avoid collecting compensated observations: during active,
-// withdrawing (unresolved) and faulted states, or when the firmware is confirmed
-// active.
+// withdrawing (unresolved) and faulted states, or when the firmware is confirmed active.
 func (m *Mount) pecCompensating() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -714,6 +1272,14 @@ func (m *Mount) pecCompensating() bool {
 		return true
 	}
 	return rt.firmwareActive != nil && *rt.firmwareActive
+}
+
+// pecAuthorized reports whether the session authorization is currently held. It is used
+// for the mutual exclusion with supervised learning.
+func (m *Mount) pecAuthorized() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.pecRT.authorized
 }
 
 // effortOf computes the absolute correction effort (arcsec/s) of a pulse run.

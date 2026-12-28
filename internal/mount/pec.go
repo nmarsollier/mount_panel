@@ -14,8 +14,15 @@ import (
 // can never be evaluated or accepted as a different profile. Starting supersedes any
 // prior candidate evaluation.
 func (m *Mount) StartPecLearning() error {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Supervised learning and authorized PEC are mutually exclusive: never start a
+	// capture while PEC is authorized or its compensation state is unresolved.
+	if m.pecRT.authorized || m.pecRT.state == pecActWithdrawing || m.pecRT.state == pecActFaulted {
+		return invalidOperation("PEC learning refused: PEC authorization active or unresolved")
+	}
 	id := m.captureIdentityLocked()
 	if id.deviceID == "" {
 		return errPecNoIdentity
@@ -38,10 +45,16 @@ func (m *Mount) PausePecLearning() error {
 }
 
 // ResumePecLearning resumes collection in a new interval (the pause gap is not
-// bridged).
+// bridged). It is serialized with EnablePec under opMu so a resume never races a PEC
+// authorization, preserving the mutual exclusion.
 func (m *Mount) ResumePecLearning() error {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.pecRT.authorized || m.pecRT.state == pecActWithdrawing || m.pecRT.state == pecActFaulted {
+		return invalidOperation("PEC learning refused: PEC authorization active or unresolved")
+	}
 	return m.pec.Resume()
 }
 

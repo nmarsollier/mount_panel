@@ -15,11 +15,20 @@ const maxEnvFactor = 0.10
 const minPeriodDeg = 0.01
 
 // noiseFloorRatio is the minimum component amplitude, relative to the full-harmonic
-// residual RMS (the noise floor), for a harmonic to be considered "supported". A
-// component smaller than the residual noise is treated as not supported, so a longer
-// fundamental cannot be justified by sub-noise harmonics that leak in from imperfect
-// drift separation or numerical noise.
+// residual RMS (the noise floor), for a non-fundamental harmonic to be considered
+// "supported". A component smaller than the residual noise is treated as not
+// supported, so a longer fundamental cannot be justified by sub-noise harmonics that
+// leak in from imperfect drift separation or numerical noise.
 const noiseFloorRatio = 1.0
+
+// fundamentalNoiseFloorRatio is the noise-relative floor for the fundamental harmonic
+// (k=1) only. It is lower than noiseFloorRatio because the fundamental has the fewest
+// independent cycles (the largest relative amplitude uncertainty), so a genuine
+// fundamental can sit below the full-fit residual RMS yet still be supported by its
+// strong harmonics (e.g. an 8.4″ fundamental under a 10.2″ floor). It is not zero: a
+// sub-harmonic leaked by a doubled representation (typically well below the floor,
+// e.g. 3.3″ under 7.9″) must never justify a spurious longer fundamental.
+const fundamentalNoiseFloorRatio = 0.5
 
 // FitOptions configures the supervised model fit. Zero values select the defaults.
 type FitOptions struct {
@@ -306,10 +315,11 @@ func validateFitResult(r FitResult) []string {
 // criterion (BIC). BIC rewards residual improvement and charges the two parameters
 // each harmonic adds, so a component is retained only when it improves the fit by
 // more than its complexity cost; the comparison is against the offset-plus-linear-drift
-// (no-harmonic) baseline. A harmonic is considered only when it clears both the
-// absolute amplitude floor and the noise-relative floor (amplitude ≥ fullRms ·
-// noiseFloorRatio), so sub-noise components never define the model. An empty retained
-// set is a valid result.
+// (no-harmonic) baseline. A harmonic is considered only when it clears the absolute
+// amplitude floor; a non-fundamental harmonic (k > 1) must additionally clear the full
+// noise-relative floor (amplitude ≥ fullRms · noiseFloorRatio), while the fundamental
+// (k = 1) clears a lower floor (fundamentalNoiseFloorRatio), so sub-noise components
+// never define the model. An empty retained set is a valid result.
 func selectComponents(theta, d []float64, fund float64, fullAmps []float64, fullRms float64, opts FitOptions) []int {
 	n := len(theta)
 	order := make([]int, len(fullAmps))
@@ -325,7 +335,18 @@ func selectComponents(theta, d []float64, fund float64, fullAmps []float64, full
 	var bestSet []int
 	cur := make([]int, 0, len(fullAmps))
 	for _, k := range order {
-		if fullAmps[k-1] < opts.MinAmplitude || fullAmps[k-1] < noiseFloorRatio*fullRms {
+		if fullAmps[k-1] < opts.MinAmplitude {
+			continue
+		}
+		// The fundamental harmonic anchors the family: it is retained on a lower
+		// noise-relative floor because its fewest cycles give it the largest amplitude
+		// uncertainty, but it is never exempt from the noise floor entirely (see
+		// fundamentalNoiseFloorRatio).
+		ratio := noiseFloorRatio
+		if k == 1 {
+			ratio = fundamentalNoiseFloorRatio
+		}
+		if fullAmps[k-1] < ratio*fullRms {
 			continue
 		}
 		cur = append(cur, k)

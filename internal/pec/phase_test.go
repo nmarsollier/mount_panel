@@ -228,8 +228,8 @@ func TestPhaseRecoveryRealEvidence(t *testing.T) {
 		file string
 		side string
 	}{
-		{"../../docs/analysis/pec_session_west.csv", "west"},
-		{"../../docs/analysis/pec_session_east.csv", "east"},
+		{"../../docs/analysis/pec_session_20261228_west.csv", "west"},
+		{"../../docs/analysis/pec_session_20261228_east.csv", "east"},
 	}
 	for _, tc := range cases {
 		obs, err := loadCSV(tc.file)

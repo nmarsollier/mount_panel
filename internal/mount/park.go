@@ -17,6 +17,7 @@ func (m *Mount) Park() error {
 	}
 	m.clearAuth(c)
 	m.invalidateState(c)
+	m.revokePec("park")
 	return nil
 }
 
@@ -54,6 +55,6 @@ func (m *Mount) FindHome() error {
 	}
 	m.clearAuth(c)
 	m.invalidateState(c)
-	m.invalidatePecPhase("home")
+	m.revokePec("home")
 	return nil
 }

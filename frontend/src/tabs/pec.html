@@ -125,22 +125,21 @@
         </div>
       </div>
 
-      <!-- Compensation and Safety (CP4.2.3b) -->
+      <!-- Compensation and Safety (CP4.2.4b) -->
       <div class="panel">
         <div class="panel-header"><strong>Compensation and Safety</strong></div>
         <div class="coord-row">
-          <button class="primary" @click="pecStartRecovery()" :disabled="!mountConnected || pecRecovering() || pecActive()">Start recovery</button>
-          <button class="primary" @click="pecEnable()" :disabled="!mountConnected || !pecValidated() || pecActive()">Enable</button>
-          <button @click="pecDisable()" :disabled="!mountConnected || pec.runtime.state === 'disabled'">Disable</button>
+          <button class="primary" @click="pecEnable()" :disabled="!mountConnected || pecAuthorized()">Enable</button>
+          <button @click="pecDisable()" :disabled="!mountConnected || !pecDisableAvailable()">Disable</button>
         </div>
         <div class="star-row">
-          <span class="grow" x-text="'state: ' + pec.runtime.state + ' · firmware: ' + pec.runtime.firmware_active"></span>
+          <span class="grow" x-text="'authorized: ' + pec.runtime.authorized + ' · state: ' + pec.runtime.state + ' · firmware: ' + pec.runtime.firmware_active"></span>
         </div>
-        <div class="star-row" x-show="pecRecovering()">
+        <div class="star-row" x-show="pecRecovering() || pecSuspended()">
           <span class="hint grow"
-            x-text="'recovering · ' + pec.runtime.recovery_obs + ' obs · ' + pec.runtime.recovery_span_sec.toFixed(0) + ' s'"></span>
+            x-text="pec.runtime.state + ' · ' + pec.runtime.recovery_obs + ' obs · ' + pec.runtime.recovery_span_sec.toFixed(0) + ' s'"></span>
         </div>
-        <div class="star-row" x-show="pec.runtime.state === 'validated'">
+        <div class="star-row" x-show="pecActive()">
           <span class="hint grow"
             x-text="'phase confidence ' + (pec.runtime.phase_confidence * 100).toFixed(0) + '% · predicted improvement ' + (pec.runtime.improvement * 100).toFixed(1) + '%'"></span>
         </div>

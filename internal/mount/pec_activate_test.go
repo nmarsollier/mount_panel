@@ -36,12 +36,29 @@ func pecSeedAccepted(m *Mount) {
 }
 
 // stateRespPec builds a 26-field STATE response with a chosen pec_active flag.
-// dec_deg -33 → west side for a German equatorial; boot_id 1 matches the caps;
-// selected_policy 0 and active_config 0 are both Fine (active_config 2 is "none").
+// dec_deg -33 → west side for a German equatorial; boot_id 1; Fine policy/config.
 func stateRespPec(id, state, maintained, configRev, pecActive int) string {
 	return "2," + itoa(id) + ",0," + itoa(state) + ",12.500000,-33.000000," + itoa(maintained) +
 		",0,0,0,0,0,0,1,0,0,0," + itoa(configRev) + ",1,0.000000000,0.000000000,0,0," +
 		"0.000000000,0.000000000,0.000000000,0.000000000," + itoa(pecActive) + ",0.000000000\n"
+}
+
+// stateRespPecD33 builds a STATE with an explicit D33 operation tuple (operation_id,
+// positioning_completed, termination_reason) and boot id, for the slew-completion tests.
+func stateRespPecD33(id, state, maintained, power, opID, posCompleted, termReason, bootID, pecActive int) string {
+	return "2," + itoa(id) + ",0," + itoa(state) + ",12.500000,-33.000000," + itoa(maintained) +
+		",0,0,0,0,0,0," + itoa(power) + "," + itoa(opID) + "," + itoa(posCompleted) + "," + itoa(termReason) +
+		",0," + itoa(bootID) + ",0.000000000,0.000000000,0,0," +
+		"0.000000000,0.000000000,0.000000000,0.000000000," + itoa(pecActive) + ",0.000000000\n"
+}
+
+// pecRecoveredResult is a sufficient PhaseResult fixture for the auto-activation tests.
+func pecRecoveredResult() *pec.PhaseResult {
+	return &pec.PhaseResult{
+		Components: []pec.Component{{AmplitudeArcsec: 10, PeriodDeg: 3.5, PhaseRad: 0.5}},
+		MaxGain:    1.0,
+		Gain:       0.5,
+	}
 }
 
 func itoa(v int) string {
@@ -70,8 +87,6 @@ func TestPecEffortOf(t *testing.T) {
 
 func TestPecTripReason(t *testing.T) {
 	base := time.Now()
-	// Sustained degradation: 10 pulses of 40″ over 180 s → 2.22 ″/s ≥ 2× a 1 ″/s
-	// baseline, with adequate (≥150 s) elapsed-time coverage.
 	var m Mount
 	m.pecRT.baseline = 1.0
 	for i := 0; i < 10; i++ {
@@ -82,7 +97,6 @@ func TestPecTripReason(t *testing.T) {
 		t.Fatal("sustained degradation not detected")
 	}
 
-	// A modest effort below the threshold must not trip.
 	var m2 Mount
 	m2.pecRT.baseline = 10.0
 	for i := 0; i < 10; i++ {
@@ -93,7 +107,6 @@ func TestPecTripReason(t *testing.T) {
 		t.Fatal("sub-threshold effort tripped the breaker")
 	}
 
-	// Too few pulses is unavailable evidence, never a trip.
 	var m3 Mount
 	m3.pecRT.baseline = 1.0
 	m3.pecRT.monitor = []pecEffortSample{{at: base, absDisp: 999}}
@@ -102,7 +115,6 @@ func TestPecTripReason(t *testing.T) {
 		t.Fatal("sparse window tripped the breaker")
 	}
 
-	// Insufficient elapsed-time coverage (a short burst) is not "sustained".
 	var m4 Mount
 	m4.pecRT.baseline = 1.0
 	for i := 0; i < 10; i++ {
@@ -130,35 +142,73 @@ func TestPecSetGainValidation(t *testing.T) {
 	}
 }
 
-func TestPecStartRecoveryRequiresConnectionAndModel(t *testing.T) {
-	// No connection.
-	m := newPecTestMount(t)
-	if err := m.StartPecRecovery(); err == nil {
-		t.Fatal("start recovery without connection accepted")
+func TestPecEnableEarlyAuthorization(t *testing.T) {
+	// Early authorization: Enable requires only a connection, identity, basic safety
+	// and an accepted model for the device — not tracking/guiding/eligibility.
+	m, _ := newPecActivateMount(t, stateRespPec(1, 2, 1, 0, 0))
+	pecSeedAccepted(m)
+	if err := m.EnablePec(); err != nil {
+		t.Fatalf("EnablePec: %v", err)
 	}
-
-	// Connected but no accepted model.
-	m2, _ := newPecActivateMount(t, stateRespPec(1, 2, 1, 0, 0))
-	if err := m2.StartPecRecovery(); err == nil || !strings.Contains(err.Error(), "no accepted model") {
-		t.Fatalf("start recovery without model = %v, want no accepted model", err)
+	m.mu.RLock()
+	authorized, state := m.pecRT.authorized, m.pecRT.state
+	m.mu.RUnlock()
+	if !authorized || state != pecActRecovering {
+		t.Fatalf("authorized=%v state=%v, want authorized recovering", authorized, state)
 	}
 }
 
-func TestPecEnableRefusedWithoutValidatedPhase(t *testing.T) {
+func TestPecEnableRefusedWithoutModel(t *testing.T) {
+	m, _ := newPecActivateMount(t, stateRespPec(1, 2, 1, 0, 0))
+	if err := m.EnablePec(); err == nil || !strings.Contains(err.Error(), "no accepted model") {
+		t.Fatalf("EnablePec = %v, want no accepted model", err)
+	}
+}
+
+func TestPecEnableRefusedWithoutConnection(t *testing.T) {
 	m := newPecTestMount(t)
 	if err := m.EnablePec(); err == nil {
 		t.Fatal("enable without connection accepted")
 	}
 }
 
+func TestPecEnableRefusedDuringLearning(t *testing.T) {
+	m, _ := newPecActivateMount(t, stateRespPec(1, 2, 1, 0, 0))
+	pecSeedAccepted(m)
+	if err := m.StartPecLearning(); err != nil {
+		t.Fatalf("StartPecLearning: %v", err)
+	}
+	if err := m.EnablePec(); err == nil || !strings.Contains(err.Error(), "learning") {
+		t.Fatalf("EnablePec during learning = %v, want learning refusal", err)
+	}
+}
+
+func TestPecStartLearningRefusedWhileAuthorized(t *testing.T) {
+	m := newPecTestMount(t)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActRecovering}
+	m.mu.Unlock()
+	if err := m.StartPecLearning(); err == nil || !strings.Contains(err.Error(), "authorization") {
+		t.Fatalf("StartPecLearning while authorized = %v, want refusal", err)
+	}
+}
+
 func TestPecFeedRecoveryAccumulates(t *testing.T) {
 	m := newPecTestMount(t)
-	m.pecRT = pecRuntime{state: pecActRecovering}
+	m.mu.Lock()
+	m.pecRT = pecRuntime{
+		state: pecActRecovering, authorized: true, monoStart: time.Now(),
+		model: &pec.AcceptedModel{Model: pec.Model{Gain: 1, PierSide: "west", Components: []pec.Component{{AmplitudeArcsec: 10, PeriodDeg: 3.5, PhaseRad: 0.5}}}, FundamentalDeg: 3.5, MaxGain: 1.0},
+	}
+	m.mu.Unlock()
 	for i := 0; i < 3; i++ {
 		m.pecFeedRuntime(pec.Observation{Tracking: true, Uncertain: false, PierSide: "west", ElapsedMs: int64(i) * 1000, VelocityDps: 0.01, DurationMs: 100}, false)
 	}
 	if len(m.pecRT.recovery) != 3 {
 		t.Fatalf("recovery buffer = %d, want 3", len(m.pecRT.recovery))
+	}
+	if m.pecRT.recoveryCount != 3 {
+		t.Fatalf("recoveryCount = %d, want 3", m.pecRT.recoveryCount)
 	}
 	// An invalid pulse (no tracking) is not accumulated.
 	m.pecFeedRuntime(pec.Observation{Tracking: false, PierSide: "west", ElapsedMs: 4000}, false)
@@ -172,31 +222,50 @@ func TestPecFeedRecoveryAccumulates(t *testing.T) {
 	}
 }
 
-func TestPecEnableScripted(t *testing.T) {
+func TestPecRollingBufferBounded(t *testing.T) {
+	// A full rolling buffer stays bounded while new evidence still triggers fresh
+	// recovery attempts (the count advances, the length does not grow unbounded).
+	m := newPecTestMount(t)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{
+		state: pecActRecovering, authorized: true, monoStart: time.Now(),
+		model: &pec.AcceptedModel{Model: pec.Model{Gain: 1, PierSide: "west", Components: []pec.Component{{AmplitudeArcsec: 10, PeriodDeg: 3.5, PhaseRad: 0.5}}}, FundamentalDeg: 3.5, MaxGain: 1.0},
+	}
+	m.mu.Unlock()
+	for i := 0; i < pecMaxRecoveryObs+50; i++ {
+		m.pecFeedRuntime(pec.Observation{Tracking: true, Uncertain: false, PierSide: "west", ElapsedMs: int64(i) * 1000, VelocityDps: 0.01, DurationMs: 100}, false)
+	}
+	if len(m.pecRT.recovery) > pecMaxRecoveryObs {
+		t.Fatalf("recovery buffer = %d, want ≤ %d", len(m.pecRT.recovery), pecMaxRecoveryObs)
+	}
+	if m.pecRT.recoveryCount != pecMaxRecoveryObs+50 {
+		t.Fatalf("recoveryCount = %d, want %d", m.pecRT.recoveryCount, pecMaxRecoveryObs+50)
+	}
+}
+
+func TestPecAutoActivationScripted(t *testing.T) {
 	m, p := newPecActivateMount(t,
-		stateRespPec(1, 2, 1, 0, 0), // eligibility STATE (tracking, west, inactive)
-		"19,2,0\n",                   // PEC_CONFIG ack
-		"20,3,0\n",                   // PEC_ENABLE ack
+		stateRespPec(1, 2, 1, 0, 0),  // eligibility STATE (tracking, west, inactive)
+		"19,2,0\n",                    // PEC_CONFIG ack
+		"20,3,0\n",                    // PEC_ENABLE ack
 		stateRespPec(4, 2, 1, 0, 1), // confirmation STATE (pec_active=1)
 	)
 	pecSeedAccepted(m)
-	// Bypass recovery: seed a validated runtime with a recovered result bound to the
-	// current device, pier and boot identity.
 	m.mu.Lock()
 	m.pecRT = pecRuntime{
-		state:    pecActValidated,
-		gain:     0.5,
-		deviceID: "H300",
-		pierSide: "west",
-		bootID:   1,
-		model:    &pec.AcceptedModel{Model: pec.Model{Gain: 1, Components: []pec.Component{{AmplitudeArcsec: 10, PeriodDeg: 3.5, PhaseRad: 0.5}}, PierSide: "west"}, FundamentalDeg: 3.5, MaxGain: 1.0},
-		result:   &pec.PhaseResult{Components: []pec.Component{{AmplitudeArcsec: 10, PeriodDeg: 3.5, PhaseRad: 0.5}}, MaxGain: 1.0, Gain: 0.5},
+		authorized: true,
+		state:      pecActRecovering,
+		gain:       0.5,
+		deviceID:   "H300",
+		pierSide:   "west",
+		bootID:     1,
+		model:      &pec.AcceptedModel{Model: pec.Model{Gain: 1, Components: []pec.Component{{AmplitudeArcsec: 10, PeriodDeg: 3.5, PhaseRad: 0.5}}, PierSide: "west"}, FundamentalDeg: 3.5, MaxGain: 1.0},
+		result:     pecRecoveredResult(),
 	}
 	m.mu.Unlock()
 
-	if err := m.EnablePec(); err != nil {
-		t.Fatalf("EnablePec: %v", err)
-	}
+	m.activatePec()
+
 	m.mu.RLock()
 	state := m.pecRT.state
 	m.mu.RUnlock()
@@ -209,30 +278,376 @@ func TestPecEnableScripted(t *testing.T) {
 	}
 }
 
-func TestPecDisableScripted(t *testing.T) {
+func TestPecAutoActivationRejectsNonSidereal(t *testing.T) {
+	// Activation (not Enable) enforces the full eligibility; non-sidereal waits.
+	m, _ := newPecActivateMount(t, stateRespPec(1, 2, 1, 0, 0))
+	pecSeedAccepted(m)
+	m.mu.Lock()
+	m.selectedTrackingRate = 1 // lunar
+	m.pecRT = pecRuntime{
+		authorized: true, state: pecActRecovering, gain: 0.5,
+		deviceID: "H300", pierSide: "west", bootID: 1,
+		model:  &pec.AcceptedModel{Model: pec.Model{Gain: 1, Components: []pec.Component{{AmplitudeArcsec: 10, PeriodDeg: 3.5, PhaseRad: 0.5}}, PierSide: "west"}, FundamentalDeg: 3.5, MaxGain: 1.0},
+		result: pecRecoveredResult(),
+	}
+	m.mu.Unlock()
+
+	m.activatePec()
+
+	m.mu.RLock()
+	state := m.pecRT.state
+	m.mu.RUnlock()
+	if state != pecActRecovering {
+		t.Fatalf("state = %v, want recovering (non-sidereal activation rejected)", state)
+	}
+}
+
+func TestPecSuspendSlewAndTrackCompletes(t *testing.T) {
+	// SLEW_AND_TRACK: positioning_completed=true with termination_reason NONE and
+	// maintained tracking. This is the authoritative clean-completion signature.
+	m, _ := newPecActivateMount(t, stateRespPecD33(1, 2, 1, 1, 7, 1, 0, 1, 0))
+	pecSeedAccepted(m)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActSuspended, deviceID: "H300", pierSide: "west", bootID: 1, opID: 7, awaitingSlew: true}
+	m.mu.Unlock()
+
+	m.maybeResumeSuspended()
+
+	m.mu.RLock()
+	state := m.pecRT.state
+	m.mu.RUnlock()
+	if state != pecActRecovering {
+		t.Fatalf("state = %v, want recovering (SLEW_AND_TRACK completion)", state)
+	}
+}
+
+func TestPecSuspendSlewToCompletedWaitsForTracking(t *testing.T) {
+	// SLEW_TO: positioning_completed=true, termination_reason COMPLETED, but READY (no
+	// maintained tracking). The runtime must stay suspended until the tracking-on hook.
+	m, _ := newPecActivateMount(t, stateRespPecD33(1, 0, 0, 1, 7, 1, 1, 1, 0))
+	pecSeedAccepted(m)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActSuspended, deviceID: "H300", pierSide: "west", bootID: 1, opID: 7, awaitingSlew: true}
+	m.mu.Unlock()
+
+	m.maybeResumeSuspended()
+
+	m.mu.RLock()
+	state := m.pecRT.state
+	m.mu.RUnlock()
+	if state != pecActSuspended {
+		t.Fatalf("state = %v, want suspended (SLEW_TO completed but not yet tracking)", state)
+	}
+}
+
+func TestPecSuspendMismatchedOpID(t *testing.T) {
+	// A superseded operation identity is never a completion.
+	m, _ := newPecActivateMount(t, stateRespPecD33(1, 2, 1, 1, 9, 1, 0, 1, 0))
+	pecSeedAccepted(m)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActSuspended, deviceID: "H300", pierSide: "west", bootID: 1, opID: 7, awaitingSlew: true}
+	m.mu.Unlock()
+
+	m.maybeResumeSuspended()
+
+	m.mu.RLock()
+	state := m.pecRT.state
+	m.mu.RUnlock()
+	if state != pecActSuspended {
+		t.Fatalf("state = %v, want suspended (mismatched operation identity)", state)
+	}
+}
+
+func TestPecSuspendZeroOpIDNeverCompletes(t *testing.T) {
+	// A slew suspension whose operation id was not observed (zero) is never a
+	// completion, and is never mistaken for an ordinary tracking pause.
+	m, _ := newPecActivateMount(t, stateRespPecD33(1, 2, 1, 1, 0, 1, 1, 1, 0))
+	pecSeedAccepted(m)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActSuspended, deviceID: "H300", pierSide: "west", bootID: 1, awaitingSlew: true}
+	m.mu.Unlock()
+
+	m.maybeResumeSuspended()
+
+	m.mu.RLock()
+	state := m.pecRT.state
+	m.mu.RUnlock()
+	if state != pecActSuspended {
+		t.Fatalf("state = %v, want suspended (zero operation id)", state)
+	}
+}
+
+func TestPecSuspendRevokesOnLimitFault(t *testing.T) {
+	// A LIMIT/FAULT/STOPPED termination must never auto-resume.
+	for _, term := range []int{2, 3, 4} { // stopped, limit, fault
+		m, _ := newPecActivateMount(t,
+			stateRespPecD33(1, 2, 1, 1, 7, 1, term, 1, 0), // suspension STATE: abnormal
+			stateRespPec(2, 2, 1, 0, 0),                   // withdrawal-confirm STATE: inactive
+		)
+		pecSeedAccepted(m)
+		m.mu.Lock()
+		m.pecRT = pecRuntime{authorized: true, state: pecActSuspended, deviceID: "H300", pierSide: "west", bootID: 1, opID: 7, awaitingSlew: true}
+		m.mu.Unlock()
+
+		m.maybeResumeSuspended()
+
+		m.mu.RLock()
+		state, authorized := m.pecRT.state, m.pecRT.authorized
+		m.mu.RUnlock()
+		if authorized || state != pecActDisabled {
+			t.Fatalf("term=%d: state=%v authorized=%v, want disabled/unauthorized", term, state, authorized)
+		}
+	}
+}
+
+func TestPecSuspendNoModelStaysUncompensated(t *testing.T) {
+	// A clean completion on a side with no accepted model remains suspended and
+	// uncompensated, exposing the reason; the opposite side is never used.
+	m, _ := newPecActivateMount(t, stateRespPecD33(1, 2, 1, 1, 7, 1, 0, 1, 0))
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActSuspended, deviceID: "H300", pierSide: "west", bootID: 1, opID: 7, awaitingSlew: true}
+	m.mu.Unlock()
+
+	m.maybeResumeSuspended()
+
+	m.mu.RLock()
+	state, model, reason := m.pecRT.state, m.pecRT.model, m.pecRT.withdrawalReason
+	m.mu.RUnlock()
+	if state != pecActSuspended {
+		t.Fatalf("state = %v, want suspended", state)
+	}
+	if model != nil {
+		t.Fatalf("model = %v, want nil (no accepted model)", model)
+	}
+	if !strings.Contains(reason, "no accepted model") {
+		t.Fatalf("reason = %q, want no accepted model", reason)
+	}
+}
+
+func TestPecGainChangeDuringSuspension(t *testing.T) {
+	// A gain change while suspended must not bypass the finite-positioning completion
+	// check: the state stays suspended, only the gain is recorded.
+	m := newPecTestMount(t)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActSuspended, gain: 0.5, opID: 7, awaitingSlew: true}
+	m.mu.Unlock()
+
+	if err := m.SetPecGain(0.8); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.RLock()
+	state, gain, opID := m.pecRT.state, m.pecRT.gain, m.pecRT.opID
+	m.mu.RUnlock()
+	if state != pecActSuspended || gain != 0.8 || opID != 7 {
+		t.Fatalf("state=%v gain=%v opID=%v, want suspended/0.8/7 (completion check preserved)", state, gain, opID)
+	}
+}
+
+func TestPecStopFailureRevokes(t *testing.T) {
+	// Revocation must happen even when the STOP command itself fails: the local
+	// authorization is cleared before the STOP, independent of its result.
+	m, p := newPecActivateMount(t, "13,1,2\n") // STOP rejected (INVALID_STATE)
+	pecSeedAccepted(m)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActActive, gain: 0.5}
+	m.mu.Unlock()
+
+	_ = m.Stop()
+
+	m.mu.RLock()
+	authorized := m.pecRT.authorized
+	m.mu.RUnlock()
+	if authorized {
+		t.Fatal("authorization retained after a failed STOP")
+	}
+	if !strings.Contains(p.sent(), "13,1") {
+		t.Fatalf("wire = %q, want the STOP command", p.sent())
+	}
+}
+
+func TestPecSlewToThenTrackingResumes(t *testing.T) {
+	// SLEW_TO completed (READY, positioning_completed, COMPLETED) followed by a clean
+	// TRACKING: the resume verifies the pre-TRACKING completion evidence.
+	m, _ := newPecActivateMount(t,
+		stateRespPecD33(1, 0, 0, 1, 7, 1, 1, 1, 0), // pre-TRACKING STATE: READY, completed, opID=7
+		"6,2,0\n", // TRACKING ack
+	)
+	pecSeedAccepted(m)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActSuspended, deviceID: "H300", pierSide: "west", bootID: 1, opID: 7, awaitingSlew: true}
+	m.mu.Unlock()
+
+	if err := m.SetTracking(true); err != nil {
+		t.Fatalf("SetTracking: %v", err)
+	}
+	m.mu.RLock()
+	state := m.pecRT.state
+	m.mu.RUnlock()
+	if state != pecActRecovering {
+		t.Fatalf("state = %v, want recovering (SLEW_TO + TRACKING)", state)
+	}
+}
+
+func TestPecAbnormalSlewToThenTrackingRevokes(t *testing.T) {
+	// An abnormally terminated SLEW_TO followed by TRACKING must not auto-resume: the
+	// LIMIT termination revokes authorization.
+	m, _ := newPecActivateMount(t,
+		stateRespPecD33(1, 0, 0, 1, 7, 1, 3, 1, 0), // pre-TRACKING STATE: LIMIT
+		"6,2,0\n", // TRACKING ack
+		stateRespPec(3, 2, 1, 0, 0), // withdrawal-confirm STATE: inactive
+	)
+	pecSeedAccepted(m)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActSuspended, deviceID: "H300", pierSide: "west", bootID: 1, opID: 7, awaitingSlew: true}
+	m.mu.Unlock()
+
+	_ = m.SetTracking(true)
+
+	m.mu.RLock()
+	authorized := m.pecRT.authorized
+	m.mu.RUnlock()
+	if authorized {
+		t.Fatal("authorization retained after an abnormal slew + TRACKING")
+	}
+}
+
+func TestPecRepeatedEnableIdempotent(t *testing.T) {
+	// A repeated Enable never overwrites an existing authorized runtime.
+	m, _ := newPecActivateMount(t,
+		stateRespPec(1, 2, 1, 0, 0),
+		stateRespPec(2, 2, 1, 0, 0),
+	)
+	pecSeedAccepted(m)
+	if err := m.EnablePec(); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.RLock()
+	gen := m.pecRunSeq
+	m.mu.RUnlock()
+	if err := m.EnablePec(); err != nil {
+		t.Fatalf("repeated Enable: %v", err)
+	}
+	m.mu.RLock()
+	gen2, authorized, state := m.pecRunSeq, m.pecRT.authorized, m.pecRT.state
+	m.mu.RUnlock()
+	if gen2 != gen || !authorized || state != pecActRecovering {
+		t.Fatalf("gen=%d→%d authorized=%v state=%v, want unchanged authorized recovering", gen, gen2, authorized, state)
+	}
+}
+
+func TestPecZeroGainDuringSuspensionRevokes(t *testing.T) {
+	// Zero gain during a suspension revokes with a confirmed withdrawal (no connection
+	// here marks disabled; a connected mount would confirm via a fresh STATE).
+	m := newPecTestMount(t)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActSuspended, gain: 0.5}
+	m.mu.Unlock()
+	if err := m.SetPecGain(0); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.RLock()
+	state, authorized := m.pecRT.state, m.pecRT.authorized
+	m.mu.RUnlock()
+	if state != pecActDisabled || authorized {
+		t.Fatalf("state=%v authorized=%v, want disabled/unauthorized", state, authorized)
+	}
+}
+
+func TestPecSafetyDuringBoundRecovery(t *testing.T) {
+	// A firmware fault during a model-bound recovery revokes authorization.
+	m, _ := newPecActivateMount(t,
+		stateRespPec(1, 4, 0, 0, 0), // STATE: error
+		stateRespPec(2, 2, 1, 0, 0), // withdrawal-confirm STATE: inactive
+	)
+	pecSeedAccepted(m)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{
+		authorized: true, state: pecActRecovering, deviceID: "H300", bootID: 1,
+		model: &pec.AcceptedModel{Model: pec.Model{Gain: 1, PierSide: "west", Components: []pec.Component{{AmplitudeArcsec: 10, PeriodDeg: 3.5, PhaseRad: 0.5}}}, FundamentalDeg: 3.5, MaxGain: 1.0},
+	}
+	m.mu.Unlock()
+
+	m.reconcileAuthorized()
+
+	m.mu.RLock()
+	authorized := m.pecRT.authorized
+	m.mu.RUnlock()
+	if authorized {
+		t.Fatal("authorization retained after a firmware fault during recovery")
+	}
+}
+
+func TestPecStaleInactiveEvidenceContradicted(t *testing.T) {
+	// A fresh STATE showing PecActive=true must supersede stale firmwareActive=false
+	// evidence, so the withdrawal is attempted (PEC_ENABLE 0) and inactivity confirmed.
 	m, p := newPecActivateMount(t,
-		"20,1,0\n",                   // PEC_ENABLE 0 ack
-		stateRespPec(2, 2, 1, 0, 0), // confirmation STATE (pec_active=0)
+		stateRespPec(1, 2, 1, 0, 1), // reconcileAuthorized STATE: pec_active=1
+		stateRespPec(2, 2, 1, 0, 1), // revokePecFirmware STATE: still pec_active=1
+		"20,3,0\n",                  // PEC_ENABLE 0 ack
+		stateRespPec(4, 2, 1, 0, 0), // confirm STATE: pec_active=0
+	)
+	pecSeedAccepted(m)
+	fa := false // stale inactive evidence
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActSuspended, deviceID: "H300", pierSide: "west", bootID: 1, opID: 7, awaitingSlew: true, firmwareActive: &fa}
+	m.mu.Unlock()
+
+	m.reconcileAuthorized()
+
+	m.mu.RLock()
+	state, authorized := m.pecRT.state, m.pecRT.authorized
+	m.mu.RUnlock()
+	if state != pecActDisabled || authorized {
+		t.Fatalf("state=%v authorized=%v, want disabled/unauthorized", state, authorized)
+	}
+	if !strings.Contains(p.sent(), "20,3,") {
+		t.Fatalf("wire = %q, want PEC_ENABLE 0", p.sent())
+	}
+}
+
+func TestPecDisableScripted(t *testing.T) {
+	// Disable on an active runtime: confirm the firmware is active via a fresh STATE,
+	// then PEC_ENABLE 0 and confirm inactive.
+	m, p := newPecActivateMount(t,
+		stateRespPec(1, 2, 1, 0, 1),  // fresh STATE: pec_active=1 (confirmed active)
+		"20,2,0\n",                   // PEC_ENABLE 0 ack
+		stateRespPec(3, 2, 1, 0, 0), // confirmation STATE (pec_active=0)
 	)
 	m.mu.Lock()
-	m.pecRT = pecRuntime{state: pecActActive, gain: 0.5}
+	m.pecRT = pecRuntime{state: pecActActive, gain: 0.5, authorized: true}
 	m.mu.Unlock()
 	if err := m.DisablePec(); err != nil {
 		t.Fatalf("DisablePec: %v", err)
 	}
 	m.mu.RLock()
-	state := m.pecRT.state
+	state, authorized := m.pecRT.state, m.pecRT.authorized
 	m.mu.RUnlock()
-	if state != pecActDisabled {
-		t.Fatalf("state = %v, want disabled", state)
+	if state != pecActDisabled || authorized {
+		t.Fatalf("state=%v authorized=%v, want disabled/unauthorized", state, authorized)
 	}
-	if !strings.Contains(p.sent(), "20,1,") {
+	if !strings.Contains(p.sent(), "20,2,") {
 		t.Fatalf("wire = %q, want PEC_ENABLE 0", p.sent())
 	}
 }
 
+func TestPecDisableWhileSuspended(t *testing.T) {
+	// Disable remains available while authorized (suspended), without a firmware command.
+	m := newPecTestMount(t)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: true, state: pecActSuspended}
+	m.mu.Unlock()
+	if err := m.DisablePec(); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.RLock()
+	state, authorized := m.pecRT.state, m.pecRT.authorized
+	m.mu.RUnlock()
+	if state != pecActDisabled || authorized {
+		t.Fatalf("state=%v authorized=%v, want disabled/unauthorized", state, authorized)
+	}
+}
+
 func TestPecWithdrawalUnderOpMu(t *testing.T) {
-	// R01: the PulseGuide path holds opMu; pecWithdrawLocked must not re-acquire it.
 	m, p := newPecActivateMount(t,
 		"20,1,0\n",                  // PEC_ENABLE 0 ack
 		stateRespPec(2, 2, 1, 0, 0), // confirmation STATE (pec_active=0)
@@ -257,8 +672,6 @@ func TestPecWithdrawalUnderOpMu(t *testing.T) {
 }
 
 func TestPecSilenceWithdrawal(t *testing.T) {
-	// R02: the supervisor withdraws on prolonged silence, without UI polling or any
-	// further pulse.
 	m, p := newPecActivateMount(t,
 		"20,1,0\n",
 		stateRespPec(2, 2, 1, 0, 0),
@@ -280,53 +693,26 @@ func TestPecSilenceWithdrawal(t *testing.T) {
 }
 
 func TestPecUnexpectedFirmwareDeactivation(t *testing.T) {
-	// R03: the supervisor reconciles an unexpected firmware-side deactivation.
-	m, _ := newPecActivateMount(t, stateRespPec(1, 2, 1, 0, 0)) // pec_active=0
+	m, _ := newPecActivateMount(t, stateRespPec(1, 2, 1, 0, 0)) // pec_active=0, boot_id=1
 	m.mu.Lock()
 	fa := true
-	m.pecRT = pecRuntime{state: pecActActive, firmwareActive: &fa}
+	m.pecRT = pecRuntime{state: pecActActive, authorized: true, bootID: 1, firmwareActive: &fa}
 	m.mu.Unlock()
 
 	m.reconcileActive()
 
 	m.mu.RLock()
-	state := m.pecRT.state
+	state, authorized := m.pecRT.state, m.pecRT.authorized
 	m.mu.RUnlock()
-	if state != pecActDisabled {
-		t.Fatalf("state = %v, want disabled (firmware deactivated)", state)
-	}
-}
-
-func TestPecEnableRejectsStalePhase(t *testing.T) {
-	// R04: a validated phase bound to a stale boot identity is rejected.
-	m, _ := newPecActivateMount(t, stateRespPec(1, 2, 1, 0, 0))
-	pecSeedAccepted(m)
-	m.mu.Lock()
-	m.pecRT = pecRuntime{
-		state: pecActValidated,
-		gain:  0.5,
-		model: &pec.AcceptedModel{Model: pec.Model{Gain: 1, Components: []pec.Component{{AmplitudeArcsec: 10, PeriodDeg: 3.5, PhaseRad: 0.5}}, PierSide: "west"}, FundamentalDeg: 3.5, MaxGain: 1.0},
-		result: &pec.PhaseResult{
-			Components: []pec.Component{{AmplitudeArcsec: 10, PeriodDeg: 3.5, PhaseRad: 0.5}},
-			MaxGain:    1.0,
-			Gain:       0.5,
-		},
-		deviceID: "H300",
-		pierSide: "west",
-		bootID:   999, // stale boot identity
-	}
-	m.mu.Unlock()
-
-	if err := m.EnablePec(); err == nil || !strings.Contains(err.Error(), "stale") {
-		t.Fatalf("EnablePec = %v, want stale phase error", err)
+	if state != pecActDisabled || authorized {
+		t.Fatalf("state=%v authorized=%v, want disabled/unauthorized (firmware deactivated)", state, authorized)
 	}
 }
 
 func TestPecSetGainInvalidates(t *testing.T) {
-	// R05: changing the gain invalidates a validated result for revalidation.
 	m := newPecTestMount(t)
 	m.mu.Lock()
-	m.pecRT = pecRuntime{state: pecActValidated, gain: 0.5, result: &pec.PhaseResult{}}
+	m.pecRT = pecRuntime{authorized: true, state: pecActRecovering, gain: 0.5, result: pecRecoveredResult()}
 	m.mu.Unlock()
 
 	if err := m.SetPecGain(0.8); err != nil {
@@ -341,8 +727,6 @@ func TestPecSetGainInvalidates(t *testing.T) {
 }
 
 func TestPecNoCompensatedLearningContamination(t *testing.T) {
-	// R07: learning capture must not collect observations while compensation may be
-	// applied (active, withdrawing or faulted — including unknown firmware state).
 	m := newPecTestMount(t)
 	for _, st := range []pecActState{pecActActive, pecActWithdrawing, pecActFaulted} {
 		m.mu.Lock()
@@ -361,10 +745,9 @@ func TestPecNoCompensatedLearningContamination(t *testing.T) {
 }
 
 func TestPecDisableDuringRecovery(t *testing.T) {
-	// R01: DisablePec cancels a recovering/validated runtime without a firmware command.
 	m := newPecTestMount(t)
 	m.mu.Lock()
-	m.pecRT = pecRuntime{state: pecActRecovering, recovery: []pec.Observation{{}}}
+	m.pecRT = pecRuntime{authorized: true, state: pecActRecovering, recovery: []pec.Observation{{}}}
 	m.mu.Unlock()
 
 	if err := m.DisablePec(); err != nil {
@@ -379,7 +762,6 @@ func TestPecDisableDuringRecovery(t *testing.T) {
 }
 
 func TestPecZeroGainDisables(t *testing.T) {
-	// R03: zero gain is explicit "disabled"; it must never substitute a non-zero gain.
 	m := newPecTestMount(t)
 	if err := m.SetPecGain(0.5); err != nil {
 		t.Fatal(err)
@@ -396,8 +778,6 @@ func TestPecZeroGainDisables(t *testing.T) {
 }
 
 func TestPecReconcileUnresolvedRetry(t *testing.T) {
-	// R01: an unresolved (still-active) withdrawal is retried by the supervisor until
-	// the firmware confirms inactive. The retry sends PEC_ENABLE 0 before STATE.
 	m, p := newPecActivateMount(t,
 		"20,1,0\n",                   // PEC_ENABLE 0 retry ack (id 1)
 		stateRespPec(2, 2, 1, 0, 0), // STATE: now inactive (id 2)
@@ -419,29 +799,26 @@ func TestPecReconcileUnresolvedRetry(t *testing.T) {
 	}
 }
 
-func TestPecInvalidatePhase(t *testing.T) {
-	// R04: phase invalidation (STOP / slew / tracking-rate) clears a validated phase.
+func TestPecRevokePecClearsPhase(t *testing.T) {
 	m := newPecTestMount(t)
 	m.mu.Lock()
-	m.pecRT = pecRuntime{state: pecActValidated, result: &pec.PhaseResult{}}
+	m.pecRT = pecRuntime{authorized: true, state: pecActRecovering, result: pecRecoveredResult(), recovery: []pec.Observation{{}}}
 	m.mu.Unlock()
 
-	m.invalidatePecPhase("test")
+	m.revokePec("test")
 
 	m.mu.RLock()
-	state := m.pecRT.state
+	state, authorized, result, recovery := m.pecRT.state, m.pecRT.authorized, m.pecRT.result, m.pecRT.recovery
 	m.mu.RUnlock()
-	if state != pecActDisabled {
-		t.Fatalf("state = %v, want disabled", state)
+	if state != pecActDisabled || authorized || result != nil || recovery != nil {
+		t.Fatalf("state=%v authorized=%v result=%v recovery=%v, want cleared", state, authorized, result, recovery)
 	}
 }
 
 func TestPecGainChangeDuringRecovery(t *testing.T) {
-	// R02/R03: a gain change during recovery bumps the runtime generation so a
-	// concurrent recovery commit is rejected as stale.
 	m := newPecTestMount(t)
 	m.mu.Lock()
-	m.pecRT = pecRuntime{state: pecActRecovering, gain: 0.5}
+	m.pecRT = pecRuntime{authorized: true, state: pecActRecovering, gain: 0.5}
 	m.mu.Unlock()
 	before := m.pecRunSeq
 	if err := m.SetPecGain(0.8); err != nil {
@@ -452,39 +829,47 @@ func TestPecGainChangeDuringRecovery(t *testing.T) {
 	}
 }
 
-func TestPecNonSiderealRejected(t *testing.T) {
-	// R04: non-sidereal tracking is rejected.
-	m, _ := newPecActivateMount(t, stateRespPec(1, 2, 1, 0, 0))
-	pecSeedAccepted(m)
-	m.mu.Lock()
-	m.selectedTrackingRate = 1 // lunar
-	m.mu.Unlock()
-	if err := m.StartPecRecovery(); err == nil || !strings.Contains(err.Error(), "sidereal") {
-		t.Fatalf("StartPecRecovery = %v, want sidereal rejection", err)
-	}
-}
-
-func TestPecModelReplacementInvalidates(t *testing.T) {
-	// R04: accepting a replacement model invalidates a recovered (validated) phase.
+func TestPecModelReplacementRevokes(t *testing.T) {
+	// Replacing a model during an authorized PEC session revokes authorization and keeps
+	// the withdrawal unresolved (withdrawing), regardless of any cached firmwareActive
+	// evidence (which may be stale and must never bypass the withdrawal).
 	m := newPecTestMount(t)
 	m.mu.Lock()
-	m.pecRT = pecRuntime{state: pecActValidated, result: &pec.PhaseResult{}}
+	m.pecRT = pecRuntime{authorized: true, state: pecActRecovering, result: pecRecoveredResult()}
 	m.mu.Unlock()
 	setPecEval(m, m.pecGen, "H300", map[string]pec.FitResult{"west": pecSuitableResult("west")})
 	if err := m.AcceptPec("west"); err != nil {
 		t.Fatal(err)
 	}
 	m.mu.RLock()
-	state := m.pecRT.state
+	state, authorized := m.pecRT.state, m.pecRT.authorized
 	m.mu.RUnlock()
-	if state != pecActDisabled {
-		t.Fatalf("state = %v, want disabled (model replaced)", state)
+	if state != pecActWithdrawing || authorized {
+		t.Fatalf("state=%v authorized=%v, want withdrawing/unauthorized", state, authorized)
+	}
+}
+
+func TestPecModelReplacementDisabledNoOp(t *testing.T) {
+	// Ordinary model acceptance while PEC is disabled is a no-op: no authorization is
+	// revoked and no withdrawal is attempted.
+	m := newPecTestMount(t)
+	m.mu.Lock()
+	m.pecRT = pecRuntime{authorized: false, state: pecActDisabled}
+	before := m.pecRunSeq
+	m.mu.Unlock()
+	setPecEval(m, m.pecGen, "H300", map[string]pec.FitResult{"west": pecSuitableResult("west")})
+	if err := m.AcceptPec("west"); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.RLock()
+	state, authorized, runSeq := m.pecRT.state, m.pecRT.authorized, m.pecRunSeq
+	m.mu.RUnlock()
+	if state != pecActDisabled || authorized || runSeq != before {
+		t.Fatalf("state=%v authorized=%v runSeq=%d, want disabled/unauthorized/unchanged", state, authorized, runSeq)
 	}
 }
 
 func TestPecReconcileUnresolvedUpdatesTimestamp(t *testing.T) {
-	// R03: the retry timestamp advances even when STATE cannot be read (disconnected),
-	// so a stale reconciliation is never applied to a newer runtime.
 	m := newPecTestMount(t)
 	m.mu.Lock()
 	m.pecRT = pecRuntime{state: pecActWithdrawing, withdrawalReason: "test", lastWithdrawAttempt: time.Now().Add(-10 * time.Second)}
@@ -499,30 +884,27 @@ func TestPecReconcileUnresolvedUpdatesTimestamp(t *testing.T) {
 	}
 }
 
-func TestPecGainChangeResetsLastRecoveryLen(t *testing.T) {
-	// R03: a gain change during recovery resets the de-duplication counter so a
-	// discarded in-flight calculation is retried at the new gain.
+func TestPecGainChangeResetsRecoveryCounters(t *testing.T) {
 	m := newPecTestMount(t)
 	m.mu.Lock()
-	m.pecRT = pecRuntime{state: pecActRecovering, gain: 0.5, lastRecoveryLen: 500}
+	m.pecRT = pecRuntime{authorized: true, state: pecActRecovering, gain: 0.5, recoveryCount: 500, lastRecoveryCount: 400}
 	m.mu.Unlock()
 	if err := m.SetPecGain(0.8); err != nil {
 		t.Fatal(err)
 	}
 	m.mu.RLock()
-	lrl := m.pecRT.lastRecoveryLen
+	rc, lrc := m.pecRT.recoveryCount, m.pecRT.lastRecoveryCount
 	m.mu.RUnlock()
-	if lrl != 0 {
-		t.Fatalf("lastRecoveryLen = %d, want 0 (reset on gain change)", lrl)
+	if rc != 0 || lrc != 0 {
+		t.Fatalf("recoveryCount=%d lastRecoveryCount=%d, want 0/0 (reset on gain change)", rc, lrc)
 	}
 }
 
 func TestPecDisconnectClearsFirmwareEvidence(t *testing.T) {
-	// R03: disconnect clears stale firmwareActive evidence and bumps the generation.
 	m, _ := newPecActivateMount(t)
 	m.mu.Lock()
 	fa := true
-	m.pecRT = pecRuntime{state: pecActActive, firmwareActive: &fa}
+	m.pecRT = pecRuntime{authorized: true, state: pecActActive, firmwareActive: &fa}
 	before := m.pecRunSeq
 	m.mu.Unlock()
 

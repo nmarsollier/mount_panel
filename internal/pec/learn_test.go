@@ -1,11 +1,9 @@
 package pec
 
 import (
-	"encoding/csv"
 	"fmt"
 	"math"
 	"os"
-	"strconv"
 	"testing"
 )
 
@@ -57,6 +55,32 @@ func newTestRand(seed int64) func() float64 {
 		s ^= s << 17
 		return (float64(s%100000)/100000.0 - 0.5) * 2.0
 	}
+}
+
+// synthDisturbance builds a disturbance signal d over theta with the given harmonic
+// amplitudes (amps[k-1] is harmonic k), a linear drift, and white noise added directly
+// to the disturbance estimate (the realistic "noise floor" a weak fundamental must
+// survive). It exercises discovery against a weak fundamental that sits below the
+// full-fit residual floor, unlike synthInterval whose velocity noise integrates away.
+func synthDisturbance(fundDeg float64, amps, phases []float64, drift, noise float64, n int, seed int64) (theta, d []float64) {
+	rng := newTestRand(seed)
+	const spanDeg = 30.0
+	theta = make([]float64, n)
+	d = make([]float64, n)
+	for i := range d {
+		th := spanDeg * float64(i) / float64(n-1)
+		theta[i] = th
+		d[i] = drift * th
+		for k, A := range amps {
+			if A != 0 {
+				d[i] += A * math.Sin(2*math.Pi*th/(fundDeg/float64(k+1)) + phases[k])
+			}
+		}
+		if noise > 0 {
+			d[i] += rng() * noise
+		}
+	}
+	return theta, d
 }
 
 func near(a, b, tol float64) bool {
@@ -227,6 +251,44 @@ func TestGenuineLongFundamentalPreserved(t *testing.T) {
 	}
 	if !near(r.FundamentalDeg, fund, 0.02*fund) {
 		t.Fatalf("fundamental = %.4f, want ≈%.4f (genuine long fundamental collapsed)", r.FundamentalDeg, fund)
+	}
+}
+
+func TestWeakFundamentalNotCollapsed(t *testing.T) {
+	// A weak fundamental (8.78″) with strong harmonics (13.01″/16.40″) under enough
+	// white noise that the fundamental sits below the full-fit residual floor. Before
+	// CP4.2.4a the full noise-relative floor dropped the fundamental harmonic and
+	// canonicalFamily collapsed the fundamental to its sub-multiple (discarding the
+	// supported long-period component); now the fundamental clears a lower
+	// noise-relative floor and is retained.
+	fund := 3.5666
+	theta, d := synthDisturbance(fund, []float64{8.78, 13.01, 0, 16.40}, []float64{0.3, 1.1, 0, 2.0}, 5.0, 18.0, 3000, 20)
+	span := math.Abs(theta[len(theta)-1] - theta[0])
+
+	got, ok := discoverFundamental(theta, d, span, FitOptions{})
+	if !ok {
+		t.Fatal("discovery failed")
+	}
+	if !near(got, fund, 0.02*fund) {
+		t.Fatalf("fundamental = %.4f, want ≈%.4f (weak fundamental collapsed to a sub-multiple)", got, fund)
+	}
+}
+
+func TestNoisyEvenHarmonicsNotLengthened(t *testing.T) {
+	// A genuinely even-only family — harmonics 1/2 of 1.7833° (i.e. 2/4 of 3.5666°)
+	// under noise — must not be given a spurious longer fundamental by the fundamental
+	// exemption. The doubled 3.5666° candidate's k=1 is sub-harmonic leakage and must
+	// stay below the (lower) fundamental floor.
+	fund := 1.7833
+	theta, d := synthDisturbance(fund, []float64{13.01, 16.40}, []float64{0.3, 1.1}, 5.0, 4.0, 3000, 30)
+	span := math.Abs(theta[len(theta)-1] - theta[0])
+
+	got, ok := discoverFundamental(theta, d, span, FitOptions{})
+	if !ok {
+		t.Fatal("discovery failed")
+	}
+	if !near(got, fund, 0.05*fund) {
+		t.Fatalf("fundamental = %.4f, want ≈%.4f (unsupported longer fundamental introduced)", got, fund)
 	}
 }
 
@@ -489,138 +551,107 @@ func TestHeldOutNoLeakage(t *testing.T) {
 }
 
 func TestRealEvidence(t *testing.T) {
-	cases := []struct {
+	// The 2026-12-28 H300 field captures are the CP4.2.4a regression evidence: each side
+	// must recover the ≈854 s fundamental and its 2nd and 4th harmonics, not collapse to
+	// the 427 s sub-harmonic. The 2026-12-27 captures are optional (skipped until the
+	// owner restores them under date-specific names).
+	required := []struct {
 		file     string
 		wantFund float64
 	}{
-		{"../../docs/analysis/pec_session_west.csv", 3.574},
-		{"../../docs/analysis/pec_session_east.csv", 3.572},
+		{"../../docs/analysis/pec_session_20261228_west.csv", 3.58},
+		{"../../docs/analysis/pec_session_20261228_east.csv", 3.57},
 	}
-	for _, tc := range cases {
-		obs, err := loadCSV(tc.file)
-		if err != nil {
-			if os.IsNotExist(err) {
-				t.Fatalf("%s: %v (required evidence missing)", tc.file, err)
-			}
-			t.Fatalf("%s: %v (malformed evidence)", tc.file, err)
-		}
-		r := Fit(obs, FitOptions{})
-		// Report the recovered model and metrics BEFORE the assertions so a failed case
-		// still exposes the learned components.
-		t.Logf("%s: sufficient=%v fundamental=%.4f° cycles=%.1f obs=%d components=%d pier=%s reasons=%v",
-			tc.file, r.Sufficient(), r.FundamentalDeg, r.Coverage.Cycles, r.Coverage.Observations,
-			len(r.Model.Components), r.Coverage.PierSide, r.Reasons)
-		for i, c := range r.Model.Components {
-			t.Logf("  component %d: A=%.3f″ P=%.4f° φ=%.4f rad", i,
-				c.AmplitudeArcsec, c.PeriodDeg, c.PhaseRad)
-		}
-		t.Logf("  trainRMS=%.3f baseRMS=%.3f heldRMS=%.3f improvement=%.3f maxGain=%.3f envelope=%.4f drift=%.4f",
-			r.TrainingRMS, r.HeldOutBaseRMS, r.HeldOutRMS, r.Improvement, r.MaxGain,
-			r.Envelope, r.MeanDriftPerDeg)
+	optional := []struct {
+		file     string
+		wantFund float64
+	}{
+		{"../../docs/analysis/pec_session_20261227_west.csv", 3.574},
+		{"../../docs/analysis/pec_session_20261227_east.csv", 3.572},
+	}
+	for _, tc := range required {
+		checkRealEvidence(t, tc.file, tc.wantFund, true)
+	}
+	for _, tc := range optional {
+		checkRealEvidence(t, tc.file, tc.wantFund, false)
+	}
+}
 
-		if !r.Sufficient() {
-			t.Fatalf("%s: fit insufficient: %v", tc.file, r.Reasons)
+// checkRealEvidence fits one evidence CSV and asserts the fundamental and its 2nd and
+// 4th harmonics. A missing required fixture fails; a missing optional fixture is
+// skipped (the previous-night captures may not yet be restored).
+func checkRealEvidence(t *testing.T, file string, wantFund float64, required bool) {
+	t.Helper()
+	obs, err := loadCSV(file)
+	if err != nil {
+		if os.IsNotExist(err) {
+			if required {
+				t.Fatalf("%s: %v (required evidence missing)", file, err)
+			}
+			t.Skipf("%s: previous-night evidence not present", file)
 		}
-		if !near(r.FundamentalDeg, tc.wantFund, 0.05*tc.wantFund) {
-			t.Fatalf("%s: fundamental = %.4f, want ≈%.4f", tc.file, r.FundamentalDeg, tc.wantFund)
-		}
-		if r.Improvement <= 0 {
-			t.Fatalf("%s: improvement = %.3f, want > 0", tc.file, r.Improvement)
+		t.Fatalf("%s: %v (malformed evidence)", file, err)
+	}
+	r := Fit(obs, FitOptions{})
+	// Report the recovered model and metrics BEFORE the assertions so a failed case
+	// still exposes the learned components.
+	t.Logf("%s: sufficient=%v fundamental=%.4f° cycles=%.1f obs=%d components=%d pier=%s reasons=%v",
+		file, r.Sufficient(), r.FundamentalDeg, r.Coverage.Cycles, r.Coverage.Observations,
+		len(r.Model.Components), r.Coverage.PierSide, r.Reasons)
+	for i, c := range r.Model.Components {
+		t.Logf("  component %d: A=%.3f″ P=%.4f° φ=%.4f rad", i,
+			c.AmplitudeArcsec, c.PeriodDeg, c.PhaseRad)
+	}
+	t.Logf("  trainRMS=%.3f baseRMS=%.3f heldRMS=%.3f improvement=%.3f maxGain=%.3f envelope=%.4f drift=%.4f",
+		r.TrainingRMS, r.HeldOutBaseRMS, r.HeldOutRMS, r.Improvement, r.MaxGain,
+		r.Envelope, r.MeanDriftPerDeg)
+
+	if !r.Sufficient() {
+		t.Fatalf("%s: fit insufficient: %v", file, r.Reasons)
+	}
+	if !near(r.FundamentalDeg, wantFund, 0.05*wantFund) {
+		t.Fatalf("%s: fundamental = %.4f, want ≈%.4f", file, r.FundamentalDeg, wantFund)
+	}
+	if r.Improvement <= 0 {
+		t.Fatalf("%s: improvement = %.3f, want > 0", file, r.Improvement)
+	}
+	// The model must retain the fundamental and its 2nd and 4th harmonics.
+	for _, period := range []float64{r.FundamentalDeg, r.FundamentalDeg / 2, r.FundamentalDeg / 4} {
+		if !hasComponentPeriod(r.Model.Components, period, 0.02) {
+			t.Fatalf("%s: missing component at period ≈%.4f° in %+v", file, period, r.Model.Components)
 		}
 	}
 }
 
-// loadCSV parses a capture CSV, validating the header, every field, and the interval
-// identity of the rows. It returns an error on any malformed evidence; only a genuinely
-// absent file yields os.ErrNotExist (the caller decides whether it is optional).
+// hasComponentPeriod reports whether any component's period is within tol (relative) of
+// period.
+func hasComponentPeriod(comps []Component, period, tol float64) bool {
+	for _, c := range comps {
+		if math.Abs(c.PeriodDeg-period) <= tol*period {
+			return true
+		}
+	}
+	return false
+}
+
+// loadCSV parses a capture CSV via ParseCSV and requires it to be a single continuous
+// interval (the West/East evidence CSVs are). It returns an error on any malformed
+// evidence; only a genuinely absent file yields os.ErrNotExist (the caller decides
+// whether it is optional).
 func loadCSV(path string) ([]Observation, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	rows, err := csv.NewReader(f).ReadAll()
+	intervals, err := ParseCSV(f)
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 {
-		return nil, fmt.Errorf("capture CSV %s: no header", path)
+	if len(intervals) != 1 {
+		return nil, fmt.Errorf("capture CSV %s: expected one interval, got %d", path, len(intervals))
 	}
-	col := make(map[string]int, len(rows[0]))
-	for i, h := range rows[0] {
-		col[h] = i
-	}
-	required := []string{"interval", "elapsed_ms", "phase_deg", "velocity_dps",
-		"duration_ms", "pier_side", "boot_id", "tracking", "uncertain"}
-	for _, name := range required {
-		if _, ok := col[name]; !ok {
-			return nil, &csvParseErr{path: path, field: name}
-		}
-	}
-
-	out := make([]Observation, 0, len(rows)-1)
-	intervalID := ""
-	for r := 1; r < len(rows); r++ {
-		row := rows[r]
-		if r == 1 {
-			intervalID = row[col["interval"]]
-		} else if row[col["interval"]] != intervalID {
-			return nil, fmt.Errorf("capture CSV %s: row %d interval %q != %q",
-				path, r+1, row[col["interval"]], intervalID)
-		}
-
-		o := Observation{}
-		if o.ElapsedMs, err = strconv.ParseInt(row[col["elapsed_ms"]], 10, 64); err != nil {
-			return nil, csvField(path, "elapsed_ms", r, err)
-		}
-		if o.PhaseDeg, err = strconv.ParseFloat(row[col["phase_deg"]], 64); err != nil {
-			return nil, csvField(path, "phase_deg", r, err)
-		}
-		if o.VelocityDps, err = strconv.ParseFloat(row[col["velocity_dps"]], 64); err != nil {
-			return nil, csvField(path, "velocity_dps", r, err)
-		}
-		var dur uint64
-		if dur, err = strconv.ParseUint(row[col["duration_ms"]], 10, 32); err != nil {
-			return nil, csvField(path, "duration_ms", r, err)
-		}
-		o.DurationMs = uint32(dur)
-		o.PierSide = row[col["pier_side"]]
-		var boot uint64
-		if boot, err = strconv.ParseUint(row[col["boot_id"]], 10, 32); err != nil {
-			return nil, csvField(path, "boot_id", r, err)
-		}
-		o.BootID = uint32(boot)
-		if o.Tracking, err = strconv.ParseBool(row[col["tracking"]]); err != nil {
-			return nil, csvField(path, "tracking", r, err)
-		}
-		if o.Uncertain, err = strconv.ParseBool(row[col["uncertain"]]); err != nil {
-			return nil, csvField(path, "uncertain", r, err)
-		}
-		if i, ok := col["send_wall_clock_ms"]; ok {
-			if o.SendWallClockMs, err = strconv.ParseInt(row[i], 10, 64); err != nil {
-				return nil, csvField(path, "send_wall_clock_ms", r, err)
-			}
-		}
-		if i, ok := col["accept_wall_clock_ms"]; ok {
-			if o.AcceptWallClockMs, err = strconv.ParseInt(row[i], 10, 64); err != nil {
-				return nil, csvField(path, "accept_wall_clock_ms", r, err)
-			}
-		}
-		out = append(out, o)
-	}
-	return out, nil
-}
-
-func csvField(path, field string, row int, err error) error {
-	return fmt.Errorf("capture CSV %s: row %d field %q: %v", path, row+1, field, err)
-}
-
-type csvParseErr struct {
-	path, field string
-}
-
-func (e *csvParseErr) Error() string {
-	return "malformed capture CSV " + e.path + ": missing field " + e.field
+	return intervals[0], nil
 }
 
 // BenchmarkFit measures the Fit engine on a representative ~3,000-observation capture

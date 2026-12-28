@@ -35,9 +35,10 @@ func (m *Mount) SetTracking(enabled bool) error {
 			return err
 		}
 		m.clearAuth(c)
-		// A tracking stop is a lifecycle discontinuity for PEC capture.
+		// A tracking stop is a lifecycle discontinuity for PEC capture; an ordinary
+		// tracking pause suspends (authorization retained), it does not revoke.
 		m.pecSplit()
-		m.invalidatePecPhase("tracking stopped")
+		m.suspendPec("tracking stopped")
 		m.invalidateState(c)
 		return nil
 	}
@@ -59,6 +60,9 @@ func (m *Mount) SetTracking(enabled bool) error {
 		return err
 	}
 	m.invalidateState(c)
+	// A clean tracking (re)establishment while suspended re-enters recovery, verifying
+	// the suspended slew's completion against the pre-TRACKING STATE s.
+	m.resumePecFromTrackingLocked(s)
 	return nil
 }
 
@@ -84,7 +88,7 @@ func (m *Mount) SetTrackingRate(rate int) error {
 
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
-	m.invalidatePecPhase("tracking rate changed")
+	m.revokePec("tracking rate changed")
 	cap := m.captureSession()
 	if cap.c == nil {
 		return nil // not connected: only the setpoint is stored

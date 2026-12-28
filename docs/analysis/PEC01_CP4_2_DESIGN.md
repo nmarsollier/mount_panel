@@ -9,9 +9,14 @@ is **closed — owner-validated**. CP4.2.2b (**model management + persistence**)
 owner-validated** (all owner-executed tests passed). CP4.2.3a (**isolated phase recovery + pre-activation
 validation**) is **closed — owner-validated**. CP4.2.3b (**runtime phase recovery, PEC activation and
 safety**) is implemented in `internal/mount/pec_activate.go` and the PEC tab, and is pending
-independent review and owner validation.
+independent review and owner validation. CP4.2.4a (**harmonic-family discovery fix + offline model
+tool**) is **closed — owner-validated** (real H300 offline: East 854.1 s, 3 components, 62.9 %
+held-out improvement; West 856.7 s, 3 components, 55.3 %) — see
+[`PEC01_CP4_2_4A_DESIGN.md`](PEC01_CP4_2_4A_DESIGN.md). CP4.2.4b (**single-action session
+authorization with automatic flip recovery**) is **implemented and pending review** — see
+[`PEC01_CP4_2_4B_DESIGN.md`](PEC01_CP4_2_4B_DESIGN.md).
 **Owner of this work:** `mount_panel` (gateway).
-**Date:** 2026-12-27.
+**Date:** 2026-12-28.
 
 ---
 
@@ -473,11 +478,28 @@ Split so **supervised capture is field-testable before fitting or activation exi
   The activation state machine (disabled → recovering → validated → active → withdrawing / faulted),
   `PEC_CONFIG`/`PEC_ENABLE` with STATE confirmation, the automatic circuit breaker, and phase
   invalidation (see §4.7), with the Compensation and Safety UI section.
+- **CP4.2.4a — Harmonic-family discovery fix + offline model tool (closed — owner-validated).**
+  Fix `selectComponents` so the fundamental harmonic clears a lower noise-relative floor (half the
+  full-fit residual RMS) than the other harmonics, so a weak-but-supported fundamental is no longer
+  dropped by the full floor (which previously let `canonicalFamily` collapse the fundamental to a
+  sub-multiple) without admitting a spurious longer fundamental; add `internal/pec.ParseCSV` (exported
+  capture-CSV parsing), `internal/pecstore` (JSON-preserving, atomic accepted-model persistence in
+  `config.json`), and the offline `cmd/pecgen` CLI (read-only fit by default, explicit `--accept
+  --config`). Real H300 offline: East 854.1 s, 3 components, 62.9 % held-out improvement; West 856.7 s,
+  3 components, 55.3 %. See [`PEC01_CP4_2_4A_DESIGN.md`](PEC01_CP4_2_4A_DESIGN.md).
+- **CP4.2.4b — Single-action session authorization + automatic flip recovery (implemented — pending
+  review).** One `Enable` authorizes PEC for the whole observing session, separating session
+  authorization from firmware compensation state; the gateway auto-recovers phase, activates, and —
+  after an unattended meridian flip, an ordinary GoTo or a tracking pause — suspends, re-selects the
+  current side's model, re-recovers and re-activates; a bounded rolling recovery window, mutual
+  exclusion with supervised learning, explicit firmware active/inactive/unknown status, and
+  withdraw-before-motion with D33 (`operation_id`/`positioning_completed`/`termination_reason`)
+  completion are implemented. See [`PEC01_CP4_2_4B_DESIGN.md`](PEC01_CP4_2_4B_DESIGN.md).
 
 ### CP4.2.1 field-validation evidence
 
-Owner-executed on H300 (reduction 303:1), captures in `docs/analysis/` (`pec_session_west.csv`,
-`pec_session_east.csv`, with `PHD2_GuideLog_2026-12-26_223614.txt` and its DebugLog):
+Owner-executed on H300 (reduction 303:1), captures in `docs/analysis/` (`pec_session_20261227_west.csv`,
+`pec_session_20261227_east.csv`, with `PHD2_GuideLog_2026-12-26_223614.txt` and its DebugLog):
 
 | Metric | West pier | East pier |
 |---|---:|---:|
@@ -492,6 +514,27 @@ Owner-executed on H300 (reduction 303:1), captures in `docs/analysis/` (`pec_ses
 All 6095 captured commands matched their corresponding PHD2 guide-log corrections in direction and
 duration. These results establish **command-only reconstruction feasibility with real observations**;
 they do **not** demonstrate compensated guiding performance.
+
+### CP4.2.3b field-activation evidence (H300, 2026-12-27/28)
+
+East PEC activation confirmed by the owner at 03:11. The activated model compensated the 427 s and
+213 s harmonics but left the 854 s fundamental uncompensated (the discovery defect fixed in
+CP4.2.4a):
+
+| Metric | Before | After |
+|---|---:|---:|
+| Guided RA RMS | 1.035 ″ | 0.759 ″ |
+| RA guiding effort | — | −30.9 % |
+| 427 s harmonic amplitude | 13.01 ″ | 7.61 ″ |
+| 213 s harmonic amplitude | 16.40 ″ | 7.69 ″ |
+| 854 s fundamental | — | ≈ unchanged (uncompensated) |
+
+Independent analysis of the field-night East CSV: the retained 2-component model held out at
+10.14 ″, while a 3-component alternative including the fundamental held out at 6.45 ″ — evidence that
+the fundamental should have been retained. The full eight-harmonic fit measures the East fundamental
+at **8.44 ″** under a **10.24 ″** residual floor (below it, so the full floor dropped it); the West
+fundamental is **≈8.11 ″** under a **≈8.11 ″** floor (right at the threshold). See
+[`PEC01_CP4_2_4A_DESIGN.md`](PEC01_CP4_2_4A_DESIGN.md).
 
 ---
 

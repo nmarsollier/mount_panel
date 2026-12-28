@@ -11,6 +11,7 @@
 # Generated desktop executables (build outputs, not tracked source)
 /mount_panel
 /mount_panel.exe
+/pecgen
 
 # Test binary, built with `go test -c`
 *.test

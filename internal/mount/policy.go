@@ -25,7 +25,7 @@ func (m *Mount) SelectPolicy(policy uint8) error {
 		return err
 	}
 	m.invalidateState(c)
-	m.invalidatePecPhase("tracking policy changed")
+	m.revokePec("tracking policy changed")
 	return nil
 }
 

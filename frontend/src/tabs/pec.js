@@ -39,7 +39,7 @@ function pecTab() {
         pec: {
             status: { state: 'idle', observations: 0, intervals: 0, span_sec: 0, pier_side: '' },
             models: { device_id: '', candidate: {}, accepted: {} },
-            runtime: { state: 'disabled', gain: 0.5, phase_confidence: 0, improvement: 0, firmware_active: 'unknown', withdrawal_reason: '', recovery_obs: 0, recovery_span_sec: 0, error: '' },
+            runtime: { authorized: false, state: 'disabled', gain: 0.5, phase_confidence: 0, improvement: 0, firmware_active: 'unknown', withdrawal_reason: '', recovery_obs: 0, recovery_span_sec: 0, error: '' },
             busy: false, // a model operation (evaluate/accept/discard) is in flight
             seq: 0,      // stale-response guard: bumped per operation
             error: '',
@@ -160,7 +160,6 @@ function pecTab() {
                 .catch(err => { this.pec.error = err ? String(err) : name + ' failed'; });
         },
 
-        pecStartRecovery() { this.pecRuntimeRun(() => app().StartPecRecovery(), 'Start recovery'); },
         pecEnable() { this.pecRuntimeRun(() => app().EnablePec(), 'Enable'); },
         pecDisable() { this.pecRuntimeRun(() => app().DisablePec(), 'Disable'); },
 
@@ -169,14 +168,24 @@ function pecTab() {
             this.pecRuntimeRun(() => app().SetPecGain(g), 'Set gain');
         },
 
+        pecAuthorized() {
+            return this.pec.runtime.authorized === true;
+        },
         pecRecovering() {
             return this.pec.runtime.state === 'recovering';
         },
-        pecValidated() {
-            return this.pec.runtime.state === 'validated';
+        pecSuspended() {
+            return this.pec.runtime.state === 'suspended';
         },
         pecActive() {
             return this.pec.runtime.state === 'active';
+        },
+        pecDisableAvailable() {
+            // Disable must remain operable while authorized AND in unresolved/faulted
+            // states (to drive the withdrawal to a confirmed-idle outcome).
+            return this.pec.runtime.authorized === true ||
+                this.pec.runtime.state === 'withdrawing' ||
+                this.pec.runtime.state === 'faulted';
         },
 
         /* Candidate entries (one per pier side). */

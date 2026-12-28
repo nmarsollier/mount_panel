@@ -74,7 +74,7 @@ initiative out of order.
 | STOW01 | Configurable storage position (mechanical stow) | — | **Completed — owner-accepted and closed** (CP0 approved; CP1 implemented and reviewed; CP2 physically validated and owner-accepted) — see [`analysis/STOW01_CP0_DESIGN.md`](analysis/STOW01_CP0_DESIGN.md) |
 | NINA01 | NINA Framing Assistant integration (send bright star; AST06 polar ordering) | — | Implemented — owner functionally validated; final closure pending owner test results — see [`analysis/NINA01_CP0_DESIGN.md`](analysis/NINA01_CP0_DESIGN.md) |
 | NINA02 | Dual Scope Alignment (calibrate main/guidescope optical offset; adjusted guidescope coordinates) | NINA01 (reuse `internal/nina`) | **Implementation + automated validation complete; physical validation pending** — see [`analysis/NINA02_CP0_DESIGN.md`](analysis/NINA02_CP0_DESIGN.md) |
-| PEC01 | RA-only periodic-error correction (firmware execution; gateway learning/model/activation) | MOUNT v7 (firmware CP0–CP2 host-validated) | CP3.1 gateway MOUNT v7 migration **closed — owner-validated**; CP4.0 learning-algorithm design **accepted**; CP4.1 offline prototype **validated**; CP4.2.1 supervised capture **field-validated** (6095 commands matched PHD2; command-only reconstruction feasible); CP4.2.2a learning engine **closed — owner-validated**; CP4.2.2b model management + persistence **closed — owner-validated**; CP4.2.3a phase recovery **closed — owner-validated**; CP4.2.3b runtime activation + safety **implemented — pending review** — see [`analysis/PEC01_CP4_2_DESIGN.md`](analysis/PEC01_CP4_2_DESIGN.md) |
+| PEC01 | RA-only periodic-error correction (firmware execution; gateway learning/model/activation) | MOUNT v7 (firmware CP0–CP2 host-validated) | CP3.1 gateway MOUNT v7 migration **closed — owner-validated**; CP4.0 learning-algorithm design **accepted**; CP4.1 offline prototype **validated**; CP4.2.1 supervised capture **field-validated** (6095 commands matched PHD2; command-only reconstruction feasible); CP4.2.2a learning engine **closed — owner-validated**; CP4.2.2b model management + persistence **closed — owner-validated**; CP4.2.3a phase recovery **closed — owner-validated**; CP4.2.3b runtime activation + safety **implemented — pending review**; CP4.2.4a harmonic-family discovery fix + offline model tool **closed — owner-validated**; CP4.2.4b single-action session authorization + automatic flip recovery **implemented — pending review** — see [`analysis/PEC01_CP4_2_DESIGN.md`](analysis/PEC01_CP4_2_DESIGN.md) |
 
 ## Pending Initiatives
 
@@ -395,7 +395,11 @@ guiding performance). CP4.2.2a (isolated mathematical learning engine) is **clos
 + persistence) is **closed — owner-validated** (all owner-executed tests passed). CP4.2.3a (isolated
 phase recovery + pre-activation validation) is **closed — owner-validated**. CP4.2.3b (runtime phase
 recovery, PEC activation and safety) is **implemented and pending independent review and owner
-validation**. The firmware
+validation**. CP4.2.4a (harmonic-family discovery fix + offline `cmd/pecgen` model tool) is
+**closed — owner-validated** (real H300 offline: East 854.1 s, 3 components, 62.9 % held-out
+improvement; West 856.7 s, 3 components, 55.3 %). CP4.2.4b (single-action session authorization with
+automatic flip recovery) is **implemented and pending source review and owner validation** — see
+[`analysis/PEC01_CP4_2_4B_DESIGN.md`](analysis/PEC01_CP4_2_4B_DESIGN.md). The firmware
 owns mathematical evaluation, motion admission and execution (PEC01
 CP0–CP2, implemented and host-validated in `mount_firmware`); the gateway owns learning, model
 persistence, phase estimation, confidence and activation decisions (future checkpoints). See
