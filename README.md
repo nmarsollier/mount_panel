@@ -215,6 +215,15 @@ Go module (`go 1.25.0`) using Wails v2; every Go dependency is fetched by
 `go build` from `go.mod`, so beyond a Go toolchain you only need the platform
 pieces below.
 
+Windows WinGet
+
+```powershell
+$progressPreference = 'silentlyContinue'
+Install-PackageProvider -Name NuGet -Force | Out-Null
+Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery | Out-Null
+Repair-WinGetPackageManager -AllUsers
+```
+
 ### Common
 
 - **Go 1.25+** — required by `go.mod`.
