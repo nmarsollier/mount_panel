@@ -222,19 +222,28 @@ function mountApp() {
             return AppLogic.fmt(v, digits, suffix);
         },
 
+        /* Header location: decimal degrees rendered as degrees + decimal minutes with the
+         * N/S (latitude) and E/W (longitude) hemisphere indicator. */
+        formatLat(deg) {
+            return AppLogic.formatLat(deg);
+        },
+        formatLon(deg) {
+            return AppLogic.formatLon(deg);
+        },
+
         /* Move to the first visible tab when the active one's device disconnects.
          * Statistics is available when any of the three accessory devices is
          * connected (its temperature chart aggregates all three); the vibration
-         * chart inside it remains gated on AMB. Tools is always visible, so the
-         * list is never empty. */
+         * chart inside it remains gated on AMB. Nina is always visible (first
+         * tab), so the list is never empty. */
         normalizeTab() {
             const visible = [];
+            visible.push('tools');
             if (this.mountConnected) visible.push('principal', 'settings');
             if (this.eaf.detected) visible.push('enfoque');
             if (this.eaf.fan_detected) visible.push('fan');
             if (this.eaf.amb_detected) visible.push('ambiente');
             if (this.eaf.detected || this.eaf.fan_detected || this.eaf.amb_detected) visible.push('vibraciones');
-            visible.push('tools');
             if (!visible.includes(this.tab)) this.tab = visible[0];
         },
 

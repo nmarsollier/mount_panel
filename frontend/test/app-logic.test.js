@@ -1248,6 +1248,34 @@ test('formatDecDegrees renders J2000 Dec degrees as signed sexagesimal', () => {
     assert.strictEqual(AppLogic.formatDecDegrees(null), '--:--:--');
 });
 
+// ── Header location presentation (decimal degrees → degrees + decimal minutes) ──
+
+test('formatLat renders decimal degrees as degrees + decimal minutes with the N/S hemisphere', () => {
+    assert.strictEqual(AppLogic.formatLat(-32.88883333), '32° 53.33′ S');
+    assert.strictEqual(AppLogic.formatLat(32.88883333), '32° 53.33′ N');
+    assert.strictEqual(AppLogic.formatLat(0), '0° 00.00′ N');
+    assert.strictEqual(AppLogic.formatLat(null), '—');
+    assert.strictEqual(AppLogic.formatLat(NaN), '—');
+});
+
+test('formatLon renders decimal degrees as degrees + decimal minutes with the E/W hemisphere', () => {
+    assert.strictEqual(AppLogic.formatLon(-68.84166667), '68° 50.50′ W');
+    assert.strictEqual(AppLogic.formatLon(68.84166667), '68° 50.50′ E');
+    assert.strictEqual(AppLogic.formatLon(0), '0° 00.00′ E');
+    assert.strictEqual(AppLogic.formatLon(null), '—');
+});
+
+test('formatLat/formatLon carry minutes to the next degree at 60.00', () => {
+    assert.strictEqual(AppLogic.formatLat(-32.99999999), '33° 00.00′ S');
+    assert.strictEqual(AppLogic.formatLon(-179.99999999), '180° 00.00′ W');
+    assert.strictEqual(AppLogic.formatLat(89.9999999), '90° 00.00′ N');
+});
+
+test('formatLat/formatLon pad minutes to two digits', () => {
+    assert.strictEqual(AppLogic.formatLat(-32.08333333), '32° 05.00′ S');
+    assert.strictEqual(AppLogic.formatLon(-68.00833333), '68° 00.50′ W');
+});
+
 test('distinctInstances requires two selected, distinct endpoints', () => {
     assert.strictEqual(AppLogic.distinctInstances('a', 'b'), true);
     assert.strictEqual(AppLogic.distinctInstances('a', 'a'), false);
