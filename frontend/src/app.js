@@ -223,6 +223,15 @@ function mountApp() {
             return AppLogic.fmt(v, digits, suffix);
         },
 
+        /* Header location: decimal degrees rendered as degrees + decimal minutes with the
+         * N/S (latitude) and E/W (longitude) hemisphere indicator. */
+        formatLat(deg) {
+            return AppLogic.formatLat(deg);
+        },
+        formatLon(deg) {
+            return AppLogic.formatLon(deg);
+        },
+
         /* Move to the first visible tab when the active one's device disconnects.
          * Statistics is available when any of the three accessory devices is
          * connected (its temperature chart aggregates all three); the vibration

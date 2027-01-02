@@ -466,6 +466,21 @@ function formatDecDegrees(deg) {
     return sign + pad2(d) + ':' + pad2(m) + ':' + s.toFixed(2).padStart(5, '0');
 }
 
+/* Render a signed decimal-degree geographic coordinate as "DD° MM.mm′ H", where H is the
+ * hemisphere letter (N/S for latitude, E/W for longitude). Integer degrees plus decimal
+ * minutes to two places, with proper carry so the minutes never read 60.00. */
+function formatGeoCoord(deg, pos, neg) {
+    if (deg == null || isNaN(deg)) return '—';
+    const hemi = deg < 0 ? neg : pos;
+    const total = Math.round(Math.abs(deg) * 6000); // hundredths of an arc-minute
+    const d = Math.floor(total / 6000);
+    const m = total % 6000;                          // 0..5999 hundredths of a minute
+    return d + '° ' + pad2(Math.floor(m / 100)) + '.' + pad2(m % 100) + '′ ' + hemi;
+}
+
+function formatLat(deg) { return formatGeoCoord(deg, 'N', 'S'); }
+function formatLon(deg) { return formatGeoCoord(deg, 'E', 'W'); }
+
 function pad2(n) {
     return String(n).padStart(2, '0');
 }
@@ -551,6 +566,8 @@ const AppLogic = {
     ninaInstanceLabel: ninaInstanceLabel,
     formatRADegrees: formatRADegrees,
     formatDecDegrees: formatDecDegrees,
+    formatLat: formatLat,
+    formatLon: formatLon,
     distinctInstances: distinctInstances,
     instrumentMatches: instrumentMatches,
     dualScopeRestore: dualScopeRestore,

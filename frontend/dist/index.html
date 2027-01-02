@@ -1179,8 +1179,8 @@ input::placeholder {
         <span>State <b x-text="mountState"></b></span>
         <span>Power <b x-text="hasPower ? 'ON' : 'OFF'" :class="{ 'power-off': !hasPower }"></b></span>
         <span>Pier <b x-text="pierSide"></b></span>
-        <span>Lat <b x-text="serverSettings.lat"></b></span>
-        <span>Lon <b x-text="serverSettings.lon"></b></span>
+        <span>Lat <b x-text="formatLat(serverSettings.lat)"></b></span>
+        <span>Lon <b x-text="formatLon(serverSettings.lon)"></b></span>
         <span>Elev <b x-text="serverSettings.elevation"></b>m</span>
       </div>
       <div class="header-info">
@@ -2474,6 +2474,21 @@ function formatDecDegrees(deg) {
     return sign + pad2(d) + ':' + pad2(m) + ':' + s.toFixed(2).padStart(5, '0');
 }
 
+/* Render a signed decimal-degree geographic coordinate as "DD° MM.mm′ H", where H is the
+ * hemisphere letter (N/S for latitude, E/W for longitude). Integer degrees plus decimal
+ * minutes to two places, with proper carry so the minutes never read 60.00. */
+function formatGeoCoord(deg, pos, neg) {
+    if (deg == null || isNaN(deg)) return '—';
+    const hemi = deg < 0 ? neg : pos;
+    const total = Math.round(Math.abs(deg) * 6000); // hundredths of an arc-minute
+    const d = Math.floor(total / 6000);
+    const m = total % 6000;                          // 0..5999 hundredths of a minute
+    return d + '° ' + pad2(Math.floor(m / 100)) + '.' + pad2(m % 100) + '′ ' + hemi;
+}
+
+function formatLat(deg) { return formatGeoCoord(deg, 'N', 'S'); }
+function formatLon(deg) { return formatGeoCoord(deg, 'E', 'W'); }
+
 function pad2(n) {
     return String(n).padStart(2, '0');
 }
@@ -2559,6 +2574,8 @@ const AppLogic = {
     ninaInstanceLabel: ninaInstanceLabel,
     formatRADegrees: formatRADegrees,
     formatDecDegrees: formatDecDegrees,
+    formatLat: formatLat,
+    formatLon: formatLon,
     distinctInstances: distinctInstances,
     instrumentMatches: instrumentMatches,
     dualScopeRestore: dualScopeRestore,
@@ -3905,6 +3922,15 @@ function mountApp() {
         /* Render a sensor reading with fixed decimals, or "—" when absent (null). */
         fmt(v, digits, suffix) {
             return AppLogic.fmt(v, digits, suffix);
+        },
+
+        /* Header location: decimal degrees rendered as degrees + decimal minutes with the
+         * N/S (latitude) and E/W (longitude) hemisphere indicator. */
+        formatLat(deg) {
+            return AppLogic.formatLat(deg);
+        },
+        formatLon(deg) {
+            return AppLogic.formatLon(deg);
         },
 
         /* Move to the first visible tab when the active one's device disconnects.
